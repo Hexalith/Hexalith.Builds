@@ -23,7 +23,7 @@ public sealed class SupportedPlatformPinsCatalogTests
     public void CatalogDefaultsMatchCurrentCatalog()
     {
         XDocument catalog = XDocument.Load(Path.Combine(CompositionTestFiles.RepositoryRoot(), "Props", "Directory.Packages.props"));
-        catalog.Descendants("HexalithEventStoreVersion")
+        catalog.Root!.Elements("PropertyGroup").Elements("HexalithEventStoreVersion")
             .Single(property => ((string?)property.Attribute("Condition"))?.Replace(" ", string.Empty, StringComparison.Ordinal) == "'$(HexalithEventStoreVersion)'==''")
             .Value.Trim().ShouldBe(PlatformVersionCatalog.Current.EventStoreVersion);
         catalog.Descendants("HexalithFrontComposerVersion").Single().Value.Trim().ShouldBe(PlatformVersionCatalog.Current.FrontComposerVersion);
