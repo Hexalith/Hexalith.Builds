@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <!-- The Projects package fixture loads Folders and Tenants into one SDK catalog.
+         Folders needs EventStore 5.6.0 to retry rejected tenant projection writes.
+         Conversations 2.2.1 is the newest compatible release in that SDK cohort. -->
+    <_HexalithSelectCatalogEventStore Condition="'$(HexalithEventStoreVersion)' == ''">true</_HexalithSelectCatalogEventStore>
+    <HexalithEventStoreVersion Condition="'$(HexalithEventStoreVersion)' == ''">5.6.0</HexalithEventStoreVersion>
+    <HexalithConversationsVersion Condition="'$(HexalithConversationsVersion)' == ''">2.2.1</HexalithConversationsVersion>
+  </PropertyGroup>
+</Project>

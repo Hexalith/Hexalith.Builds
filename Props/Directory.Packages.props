@@ -1,5 +1,14 @@
 ﻿<Project>
   <PropertyGroup>
+    <_HexalithProjectsCatalogRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..'))</_HexalithProjectsCatalogRoot>
+  </PropertyGroup>
+  <Import Project="Projects.PackageCompatibility.props"
+          Condition="'$(UseHexalithProjectReferences)' != 'true'
+                  and '$(MSBuildProjectExtension)' == '.csproj'
+                  and Exists('$(_HexalithProjectsCatalogRoot)Hexalith.Projects.CI.slnx')
+                  and $(MSBuildProjectDirectory.StartsWith('$(_HexalithProjectsCatalogRoot)'))
+                  and $([System.Text.RegularExpressions.Regex]::IsMatch('$(MSBuildProjectName)', '^Hexalith\.(Projects|Tenants|Folders|EventStore)(\.|$)'))" />
+  <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled>
     <HexalithVersionsLoaded>true</HexalithVersionsLoaded>
