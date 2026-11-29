@@ -48,6 +48,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "8bff132b15500a47a8d655ca8df668efac6d80ed1e9136ec7bb8710effaf828d"
   },
+  "eventstore/5.7.1": {
+    "repository": "Hexalith.EventStore",
+    "version": "5.7.1",
+    "commit": "cc768bd17988dad90b8b2382fb65f1bf5bf26989",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "8bff132b15500a47a8d655ca8df668efac6d80ed1e9136ec7bb8710effaf828d"
+  },
   "folders/2.1.0": {
     "repository": "Hexalith.Folders",
     "version": "2.1.0",
@@ -62,10 +69,24 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "bd3c5a501e95813c8fef795c6fd1e6d3bc12f9326b50012a0b2e22ce2008efbe"
   },
+  "folders/2.3.1": {
+    "repository": "Hexalith.Folders",
+    "version": "2.3.1",
+    "commit": "e6b2c914af26b8da1367058cc436ea6859b9a6e8",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "bd3c5a501e95813c8fef795c6fd1e6d3bc12f9326b50012a0b2e22ce2008efbe"
+  },
   "mcpcli/3.0.0": {
     "repository": "Hexalith.McpCli",
     "version": "3.0.0",
     "commit": "63df6d2b1e96bda795d2a21fff7813b35b9da947",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "79556a3d886e450cf8e7c8fedbf09e51300e8f9aa56e1cb7baedbd82a0037219"
+  },
+  "mcpcli/4.0.2": {
+    "repository": "Hexalith.McpCli",
+    "version": "4.0.2",
+    "commit": "744464f75a20c8acded74f69bc7109e9d2a0e1a5",
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "79556a3d886e450cf8e7c8fedbf09e51300e8f9aa56e1cb7baedbd82a0037219"
   },
