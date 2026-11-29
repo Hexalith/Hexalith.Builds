@@ -1,4 +1,4 @@
-"""Attestation subject binding, statement checks, and run-bound fallback authorization."""
+"""Attestation subject binding, live actions/attest statement checks, and run-bound fallback authorization."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from typing import Any
 
 from canonical import (
     ContractError,
+    FALLBACK_INVALIDATION_FILES,
+    RELEASE_DEFINITION_FILES,
     canonical_bytes,
     canonical_digest,
     expect_commit,
@@ -18,6 +20,7 @@ from canonical import (
     expect_sha256,
     expect_string,
     expect_timestamp,
+    parse_http_date,
     parse_json,
     sha256_bytes,
 )
@@ -31,19 +34,11 @@ STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 PREDICATE_TYPE = "https://slsa.dev/provenance/v1"
 BUILD_TYPE = "https://actions.github.io/buildtypes/workflow/v1"
 TOKEN_ISSUER = "https://token.actions.githubusercontent.com"
+RUNNER_BUILDER_ID = "https://github.com/actions/runner/github-hosted"
 MAIN_REF = "refs/heads/main"
 BUILDS_SIGNER = f"https://github.com/Hexalith/Hexalith.Builds/{BUILDS_RELEASE_WORKFLOW}"
-DEFINITION_FILES = (
-    ".github/workflows/ci.yml",
-    ".github/workflows/release.yml",
-    "eng/dependency-graph-policy.json",
-    "eng/dependency_graph.py",
-    "eng/dependency_handoff.py",
-    "eng/release_contract.py",
-    "eng/release_prepublish.py",
-    "eng/workflow_source_closure.py",
-)
-HELPER_VERSION = "1.1.0"
+DEFINITION_FILES = FALLBACK_INVALIDATION_FILES
+HELPER_VERSION = "1.2.0"
 
 
 def helper_version_digest() -> str:
@@ -53,7 +48,7 @@ def helper_version_digest() -> str:
 
 
 def subject_checksums(packages: list[tuple[str, str]]) -> bytes:
-    """Return the ordinally sorted shasum file for package asset-name/digest pairs."""
+    """Return the ordinally sorted shasum file (<sha256>  <asset_name>) for package pairs."""
 
     rows = []
     for name, digest in packages:
@@ -61,9 +56,10 @@ def subject_checksums(packages: list[tuple[str, str]]) -> bytes:
         expect_sha256(digest, "package digest")
         rows.append((name, digest))
     rows.sort()
-    if len(rows) != len(set(name for name, _digest in rows)):
+    lowered = [name.lower() for name, _digest in rows]
+    if len(lowered) != len(set(lowered)):
         raise ContractError("attestation subjects contain duplicate package asset names")
-    return "".join(f"{digest} *{name}\n" for name, digest in rows).encode("ascii")
+    return "".join(f"{digest}  {name}\n" for name, digest in rows).encode("ascii")
 
 
 def _pae(payload_type: bytes, payload: bytes) -> bytes:
@@ -92,6 +88,14 @@ def _expected_signer(
     return signer, reusable["commit"], True
 
 
+def _expect_decimal_id_string(value: Any, context: str) -> str:
+    text = expect_string(value, context)
+    if not text or not text.isascii() or not text.isdecimal() or text[0] == "0":
+        raise ContractError(f"{context} must be a positive decimal string")
+    expect_safe_integer(int(text), context, minimum=1)
+    return text
+
+
 def validate_statement(
     statement: dict[str, Any],
     expected: dict[str, Any],
@@ -99,12 +103,7 @@ def validate_statement(
     workflow_provenance: dict[str, Any] | None = None,
     verified_certificate_extensions: dict[str, str] | None = None,
 ) -> None:
-    """Check the GitHub build predicate against the authenticated release attempt.
-
-    Supply workflow provenance from the validated manifest. The same-repository
-    signer requires certificate extensions from a trusted cryptographic
-    verification of this exact statement, including for a literal commit ID.
-    """
+    """Check the live actions/attest GitHub build predicate against the authenticated release attempt."""
 
     document = expect_members(
         statement,
@@ -144,17 +143,20 @@ def validate_statement(
     )
     if build["buildType"] != BUILD_TYPE:
         raise ContractError("attestation build type is not the GitHub workflow build type")
-    external = expect_members(build["externalParameters"], {"workflow"}, "attestation external parameters")
-    workflow = expect_members(
-        external["workflow"],
-        {"repository", "ref", "path"},
-        "attestation workflow parameters",
-    )
+    external = build["externalParameters"]
+    if not isinstance(external, dict) or not set(external).issubset({"workflow", "inputs"}) or "workflow" not in external:
+        raise ContractError("attestation externalParameters must contain only workflow and optional inputs")
+    wf_raw = external["workflow"]
+    if not isinstance(wf_raw, dict) or not set(wf_raw).issubset({"repository", "ref", "path", "inputs"}):
+        raise ContractError("attestation workflow parameters contain unexpected members")
+    for req_key in ("repository", "ref", "path"):
+        if req_key not in wf_raw:
+            raise ContractError(f"attestation workflow parameters missing {req_key}")
     repository_url = f"https://github.com/{expected['repository_slug']}"
     if (
-        workflow["repository"] != repository_url
-        or workflow["ref"] != MAIN_REF
-        or workflow["path"] != expected["caller_workflow"]
+        wf_raw["repository"] != repository_url
+        or wf_raw["ref"] != MAIN_REF
+        or wf_raw["path"] != expected["caller_workflow"]
     ):
         raise ContractError("attestation workflow parameters do not match the authenticated caller")
     internal = expect_members(build["internalParameters"], {"github"}, "attestation internal parameters")
@@ -163,11 +165,13 @@ def validate_statement(
         {"event_name", "repository_id", "repository_owner_id", "runner_environment"},
         "attestation github parameters",
     )
+    expected_repo_id = str(expect_safe_integer(int(expected["repository_id"]), "expected repository id", minimum=1))
+    expected_owner_id = str(expect_safe_integer(int(expected["owner_id"]), "expected owner id", minimum=1))
     if (
         github["event_name"] != "workflow_dispatch"
         or github["runner_environment"] != "github-hosted"
-        or expect_safe_integer(github["repository_id"], "repository id", minimum=1) != expected["repository_id"]
-        or expect_safe_integer(github["repository_owner_id"], "repository owner id", minimum=1) != expected["owner_id"]
+        or _expect_decimal_id_string(github["repository_id"], "repository id") != expected_repo_id
+        or _expect_decimal_id_string(github["repository_owner_id"], "repository owner id") != expected_owner_id
     ):
         raise ContractError("attestation GitHub parameters do not match the authenticated run")
     dependencies = build["resolvedDependencies"]
@@ -180,12 +184,14 @@ def validate_statement(
     run_details = expect_members(predicate["runDetails"], {"builder", "metadata"}, "attestation run details")
     builder = expect_members(run_details["builder"], {"id"}, "attestation builder")
     signer, signer_sha, same_repository = _expected_signer(expected, workflow_provenance)
-    if builder["id"] != f"{signer}@{signer_sha}" and not (
-        same_repository and builder["id"] == f"{signer}@{MAIN_REF}"
-    ):
-        raise ContractError("attestation builder id is not the selected reusable commit")
-    if same_repository and verified_certificate_extensions is None:
-        raise ContractError("attestation requires a cryptographically verified signer certificate for the same-repository workflow")
+    if same_repository:
+        if builder["id"] != RUNNER_BUILDER_ID:
+            raise ContractError("attestation builder id must be the GitHub-hosted runner URI")
+        if verified_certificate_extensions is None:
+            raise ContractError("attestation requires a cryptographically verified signer certificate for the same-repository workflow")
+    else:
+        if builder["id"] not in (f"{signer}@{signer_sha}", RUNNER_BUILDER_ID):
+            raise ContractError("attestation builder id is not the selected reusable commit or GitHub-hosted runner URI")
     if verified_certificate_extensions is not None:
         _require_certificate_identity(verified_certificate_extensions, expected, signer, signer_sha, same_repository)
     metadata = expect_members(run_details["metadata"], {"invocationId"}, "attestation metadata")
@@ -229,11 +235,18 @@ def _require_certificate_identity(
     for oid, value in required.items():
         if extensions.get(oid) != value:
             raise ContractError(f"attestation certificate extension {oid} does not match the authenticated attempt")
-    if same_repository and extensions.get("1.3.6.1.4.1.57264.1.9") not in (
-        f"{signer}@{signer_sha}",
-        f"{signer}@{MAIN_REF}",
-    ):
-        raise ContractError("attestation certificate build signer URI does not match the authenticated workflow")
+    if same_repository:
+        if extensions.get("1.3.6.1.4.1.57264.1.9") not in (
+            f"{signer}@{signer_sha}",
+            f"{signer}@{MAIN_REF}",
+        ):
+            raise ContractError("attestation certificate build signer URI does not match the authenticated workflow")
+        caller_uri = f"https://github.com/{expected['repository_slug']}/{expected['caller_workflow']}"
+        if extensions.get("1.3.6.1.4.1.57264.1.18") not in (
+            f"{caller_uri}@{MAIN_REF}",
+            f"{caller_uri}@{expected['candidate']}",
+        ):
+            raise ContractError("attestation certificate build config URI (OID .1.18) does not match the authenticated caller workflow")
 
 
 def decode_statement(bundle: dict[str, Any]) -> tuple[bytes, bytes, dict[str, Any]]:
@@ -302,7 +315,7 @@ def validate_fallback_request(value: Any, expected: dict[str, Any]) -> dict[str,
     }
     if normalized["candidate"] != expected["candidate"] or normalized["ci_run"] != expected["ci_run"]:
         raise ContractError("attestation fallback request does not match the authenticated CI handoff")
-    if normalized["requested_by"] != expected["actor"] or normalized["authority"] != expected["authority"]:
+    if normalized["requested_by"].lower() != expect_login(expected["actor"], "expected fallback actor").lower() or normalized["authority"] != expected["authority"]:
         raise ContractError("attestation fallback request actor or policy authority does not match")
     if normalized["fingerprints_sha256"] != expected["fingerprints_sha256"]:
         raise ContractError("attestation fallback fingerprints do not match the authenticated definition")
@@ -351,7 +364,7 @@ def decode_fallback_request(encoded: str) -> Any:
 def fallback_digest(definition: dict[str, str], package_set: str, graph_digest: str, policy_sha256: str, workflow_digest: str) -> str:
     """Return the AD-9 fallback approval digest."""
 
-    if set(definition) != set(DEFINITION_FILES) | {"helper_version"}:
+    if set(definition) != set(FALLBACK_INVALIDATION_FILES) | {"helper_version"}:
         raise ContractError("fallback definition is not the closed fingerprint set")
     for path, digest in definition.items():
         expect_sha256(digest, path)
@@ -366,18 +379,103 @@ def fallback_digest(definition: dict[str, str], package_set: str, graph_digest: 
     )
 
 
+def validate_release_owner_logins(value: Any) -> list[str]:
+    """Validate closed lowercase sorted unique active-policy release_owner_logins."""
+
+    if not isinstance(value, list) or not value:
+        raise ContractError("release_owner_logins must be a non-empty list")
+    normalized: list[str] = []
+    for index, entry in enumerate(value):
+        login = expect_login(entry, f"release_owner_logins[{index}]")
+        if login != login.lower():
+            raise ContractError(f"release_owner_logins[{index}] must be ASCII lowercase")
+        normalized.append(login)
+    if normalized != sorted(normalized) or len(normalized) != len(set(normalized)):
+        raise ContractError("release_owner_logins must be unique and ordinally sorted")
+    return normalized
+
+
+def validate_production_environment_protection(
+    environment_response: dict[str, Any],
+    branch_policies: list[dict[str, Any]],
+    *,
+    owner_count: int,
+) -> dict[str, Any]:
+    """Assert AD-18 compliance on sampled GET /environments/production + deployment-branch-policies."""
+
+    if not isinstance(environment_response, dict):
+        raise ContractError("sampled environments/production response must be an object")
+    env_id = expect_safe_integer(environment_response.get("id"), "production environment id", minimum=1)
+    if environment_response.get("name") != "production":
+        raise ContractError("sampled environment name must be production")
+    if environment_response.get("can_admins_bypass") is not False:
+        raise ContractError("production environment must enforce can_admins_bypass == false")
+    rules = environment_response.get("protection_rules")
+    if not isinstance(rules, list):
+        raise ContractError("production environment protection_rules is missing")
+    reviewers_rule = next((rule for rule in rules if isinstance(rule, dict) and rule.get("type") == "required_reviewers"), None)
+    if reviewers_rule is None:
+        raise ContractError("production environment requires required_reviewers protection")
+    reviewers = reviewers_rule.get("reviewers")
+    if not isinstance(reviewers, list) or not reviewers:
+        raise ContractError("production environment required_reviewers must be non-empty")
+    prevent_self = reviewers_rule.get("prevent_self_review")
+    if not isinstance(prevent_self, bool):
+        raise ContractError("production environment prevent_self_review must be a boolean")
+    if owner_count >= 2 and prevent_self is not True:
+        raise ContractError("production environment requires prevent_self_review == true when len(release_owner_logins) >= 2")
+    branch_policy = environment_response.get("deployment_branch_policy")
+    if not isinstance(branch_policy, dict):
+        raise ContractError("production environment deployment_branch_policy must be configured")
+    if branch_policy.get("protected_branches") is not False or branch_policy.get("custom_branch_policies") is not True:
+        raise ContractError("production environment must set protected_branches == false and custom_branch_policies == true")
+    if not isinstance(branch_policies, list):
+        raise ContractError("production deployment-branch-policies must be an array")
+    projected_policies = sorted(
+        (
+            {"name": expect_string(p.get("name"), "branch policy name"), "type": expect_string(p.get("type"), "branch policy type")}
+            for p in branch_policies
+            if isinstance(p, dict)
+        ),
+        key=lambda row: (row["type"], row["name"]),
+    )
+    if projected_policies != [{"name": "main", "type": "branch"}]:
+        raise ContractError("production environment must have exact single deployment policy {name: main, type: branch}")
+    return {
+        "environment_id": env_id,
+        "name": "production",
+        "can_admins_bypass": False,
+        "prevent_self_review": prevent_self,
+        "policies": projected_policies,
+    }
+
+
 def authorize_fallback(request: dict[str, Any], approvals: list[dict[str, Any]], expected: dict[str, Any]) -> dict[str, Any]:
-    """Bind one approved production review comment to this Release attempt."""
+    """Bind one approved production review comment to this Release attempt using live HTTP Date."""
 
     if expected["attestation_capability"] != "unsupported":
         raise ContractError("attestation fallback is unavailable while attestation capability is supported")
     if expect_safe_integer(expected["run_attempt"], "fallback release run_attempt", minimum=1) != 1:
         raise ContractError("governed Release attempts require release_run.run_attempt == 1")
+    owners = validate_release_owner_logins(expected["release_owner_logins"])
+    owner_set = set(owners)
+
+    # Assert AD-18 compliance on separately sampled GET /environments/production (not /approvals rows).
+    if "environment_response" in expected:
+        env_checked = validate_production_environment_protection(
+            expected["environment_response"],
+            expected.get("branch_policies", []),
+            owner_count=len(owners),
+        )
+        expected_env_id = env_checked["environment_id"]
+    else:
+        if expected.get("environment_can_admins_bypass") is not False:
+            raise ContractError("sampled production environment must confirm can_admins_bypass == false")
+        expected_env_id = expect_safe_integer(expected["environment_id"], "expected production environment id", minimum=1)
+
     request_sha = sha256_bytes(canonical_bytes(request))
-    comment = (
-        f"hexalith-attestation-fallback-v1:{request_sha}:{expected['run_id']}:{expected['run_attempt']}"
-    )
-    projected = []
+    comment = f"hexalith-attestation-fallback-v1:{request_sha}:{expected['run_id']}:{expected['run_attempt']}"
+    by_user_lower: dict[str, tuple[str, int]] = {}
     for row in approvals:
         if str(row.get("state", "")).lower() != "approved" or row.get("comment") != comment:
             continue
@@ -387,21 +485,41 @@ def authorize_fallback(request: dict[str, Any], approvals: list[dict[str, Any]],
         environment = environments[0]
         if (
             environment.get("name") != "production"
-            or environment.get("can_admins_bypass") is not False
-            or expect_safe_integer(environment.get("id"), "production environment id", minimum=1) != expected["environment_id"]
+            or expect_safe_integer(environment.get("id"), "production environment id", minimum=1) != expected_env_id
         ):
             raise ContractError("attestation fallback approval environment is not the protected production environment")
         user = row.get("user") or {}
-        projected.append((expect_login(user.get("login"), "fallback approver"), expect_safe_integer(user.get("id"), "fallback approver id", minimum=1)))
-    unique = sorted(set(projected))
-    if len(unique) != len(projected) or not unique:
+        login = expect_login(user.get("login"), "fallback approver")
+        user_id = expect_safe_integer(user.get("id"), "fallback approver id", minimum=1)
+        lower = login.lower()
+        existing = by_user_lower.get(lower)
+        if existing is not None and existing != (login, user_id):
+            raise ContractError("attestation fallback approval contains conflicting rows for the same user")
+        by_user_lower[lower] = (login, user_id)
+
+    unique = sorted(by_user_lower.values(), key=lambda pair: (pair[0].lower(), pair[0], pair[1]))
+    if not unique:
         raise ContractError("attestation fallback approval has no unique authorized approver")
-    owners = set(expected["release_owner_logins"])
-    if any(login not in owners for login, _user_id in unique):
+    if any(login.lower() not in owner_set for login, _user_id in unique):
         raise ContractError("attestation fallback approver is not an authorized Release Owner")
-    observed = expect_timestamp(expected["observed_at"], "fallback observed_at")
+    if len(owners) >= 2:
+        excluded = {request["requested_by"].lower()}
+        if expected.get("dispatching_actor"):
+            excluded.add(expect_login(expected["dispatching_actor"], "dispatching_actor").lower())
+        if expected.get("triggering_actor"):
+            excluded.add(expect_login(expected["triggering_actor"], "triggering_actor").lower())
+        if not any(login.lower() not in excluded for login, _user_id in unique):
+            raise ContractError("multi-owner fallback approval requires an authorized approver distinct from requester and actors")
+
+    if "http_date" in expected:
+        observed = parse_http_date(expected["http_date"], "fallback API HTTP Date")
+    else:
+        raise ContractError("attestation fallback authorization requires live GitHub API HTTP Date header")
+    if observed < request["created_at"]:
+        raise ContractError("attestation fallback approval observed_at precedes request created_at")
     if observed > request["expires_at"]:
         raise ContractError("attestation fallback approval was observed after the request expired")
+
     authorization = {
         "schema": FALLBACK_AUTHORIZATION_SCHEMA,
         "request": request,
@@ -413,7 +531,7 @@ def authorize_fallback(request: dict[str, Any], approvals: list[dict[str, Any]],
             "run_attempt": expected["run_attempt"],
         },
         "approval": {
-            "environment_id": expected["environment_id"],
+            "environment_id": expected_env_id,
             "environment_name": "production",
             "state": "approved",
             "comment": comment,

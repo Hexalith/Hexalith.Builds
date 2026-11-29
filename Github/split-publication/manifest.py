@@ -1,15 +1,17 @@
 """hexalith.release-evidence.v4 sealing and offline verification.
 
-The closed member set is the set AD-14 and AD-17 name. FrontComposer still owns any
-later addition to that set; this publisher does not reseal v2 or v3 evidence.
+Implements the complete closed 17-member AD-17 hexalith.release-evidence.v4 schema.
+Legacy v2 and v3 manifests remain byte-preserved audit evidence and are never resealed.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from canonical import (
     ContractError,
+    RELEASE_DEFINITION_FILES,
     canonical_bytes,
     canonical_digest,
     expect_commit,
@@ -20,6 +22,7 @@ from canonical import (
     expect_sha256,
     expect_string,
     expect_timestamp,
+    expect_version,
     sha256_bytes,
 )
 from descriptor import (
@@ -29,6 +32,7 @@ from descriptor import (
     FRONTCOMPOSER_RELEASE_WORKFLOW,
     FRONTCOMPOSER_REPOSITORY,
     validate_policy_projection,
+    validate_quality_run,
 )
 from graph import validate_graph
 
@@ -37,30 +41,24 @@ MANIFEST_SCHEMA = "hexalith.release-evidence.v4"
 ATTESTED_BUNDLE = "provenance-attestation.json"
 FALLBACK_RECORD = "attestation-fallback-authorization.json"
 MANIFEST_PATH = "release-evidence.json"
+FRONTCOMPOSER_WORKFLOW_REF = "Hexalith/Hexalith.FrontComposer/.github/workflows/release.yml@refs/heads/main"
 
 
-def validate_quality_run(value: Any) -> dict[str, Any]:
-    """Validate the deny-only quality-run projection carried by manifest v4."""
+def compute_helper_content_sha256(action_root: Path, repo_prefix: str = "Github/split-publication") -> str:
+    """Compute AD-5 canonical SHA-256 over every regular file under the action directory."""
 
-    run = expect_members(
-        value,
-        {"repository", "workflow_path", "run_id", "run_attempt", "event", "branch", "head_sha", "conclusion"},
-        "quality run",
-    )
-    if run["event"] != "push" or run["branch"] != "main" or run["conclusion"] != "success":
-        raise ContractError("quality run must be the successful push run on main")
-    if run["workflow_path"] != ".github/workflows/quality.yml":
-        raise ContractError("quality run workflow must be .github/workflows/quality.yml")
-    return {
-        "repository": expect_identity(run["repository"], "quality run repository"),
-        "workflow_path": ".github/workflows/quality.yml",
-        "run_id": expect_safe_integer(run["run_id"], "quality run id", minimum=1),
-        "run_attempt": expect_safe_integer(run["run_attempt"], "quality run attempt", minimum=1),
-        "event": "push",
-        "branch": "main",
-        "head_sha": expect_commit(run["head_sha"], "quality run head"),
-        "conclusion": "success",
-    }
+    prefix = expect_path(repo_prefix, "helper action repo prefix", max_depth=8)
+    mapping: dict[str, str] = {}
+    for path in sorted(action_root.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        if path.suffix in {".pyc", ".pyo"} or "__pycache__" in path.parts or "tests" in path.relative_to(action_root).parts:
+            continue
+        relative = path.relative_to(action_root).as_posix()
+        mapping[f"{prefix}/{relative}"] = sha256_bytes(path.read_bytes())
+    if not mapping:
+        raise ContractError("helper action directory contains no regular files")
+    return canonical_digest(mapping)
 
 
 def validate_attestation_projection(value: Any) -> dict[str, Any]:
@@ -90,6 +88,96 @@ def validate_attestation_projection(value: Any) -> dict[str, Any]:
             },
         }
     raise ContractError("attestation status must be attested or approved-unsupported")
+
+
+def validate_packages(value: Any, *, candidate: str, version: str, attestation_status: str) -> list[dict[str, Any]]:
+    """Validate the closed ordinally package_id-sorted AD-17 packages array."""
+
+    if not isinstance(value, list) or not value:
+        raise ContractError("manifest packages must be a non-empty array")
+    normalized: list[dict[str, Any]] = []
+    for index, entry in enumerate(value):
+        row = expect_members(
+            entry,
+            {
+                "package_id",
+                "version",
+                "commit_sha",
+                "artifact_path",
+                "checksum",
+                "symbol_artifact",
+                "symbol_checksum",
+                "sbom_component",
+                "attestation_status",
+                "publish_status",
+            },
+            f"manifest packages[{index}]",
+        )
+        package_id = expect_string(row["package_id"], f"packages[{index}].package_id")
+        if not package_id or not package_id.isascii():
+            raise ContractError(f"packages[{index}].package_id must be a non-empty ASCII string")
+        row_version = expect_version(row["version"], f"packages[{index}].version")
+        if row_version != version:
+            raise ContractError(f"packages[{index}].version must match manifest tag version")
+        row_commit = expect_commit(row["commit_sha"], f"packages[{index}].commit_sha")
+        if row_commit != candidate:
+            raise ContractError(f"packages[{index}].commit_sha must match manifest commit_sha")
+        artifact_path = expect_path(row["artifact_path"], f"packages[{index}].artifact_path")
+        checksum = expect_sha256(row["checksum"], f"packages[{index}].checksum")
+        symbol_artifact = row["symbol_artifact"]
+        symbol_checksum = row["symbol_checksum"]
+        if symbol_artifact is None and symbol_checksum is None:
+            norm_sym_path = None
+            norm_sym_hash = None
+        elif symbol_artifact is not None and symbol_checksum is not None:
+            norm_sym_path = expect_path(symbol_artifact, f"packages[{index}].symbol_artifact")
+            norm_sym_hash = expect_sha256(symbol_checksum, f"packages[{index}].symbol_checksum")
+        else:
+            raise ContractError(f"packages[{index}] symbol_artifact and symbol_checksum must both be null or both be set")
+        if expect_string(row["sbom_component"], f"packages[{index}].sbom_component") != package_id:
+            raise ContractError(f"packages[{index}].sbom_component must equal package_id")
+        if expect_string(row["attestation_status"], f"packages[{index}].attestation_status") != attestation_status:
+            raise ContractError(f"packages[{index}].attestation_status must equal manifest attestation.status")
+        if expect_string(row["publish_status"], f"packages[{index}].publish_status") != "pending":
+            raise ContractError(f"packages[{index}].publish_status must be literal 'pending' in sealed manifest")
+        normalized.append(
+            {
+                "package_id": package_id,
+                "version": row_version,
+                "commit_sha": row_commit,
+                "artifact_path": artifact_path,
+                "checksum": checksum,
+                "symbol_artifact": norm_sym_path,
+                "symbol_checksum": norm_sym_hash,
+                "sbom_component": package_id,
+                "attestation_status": attestation_status,
+                "publish_status": "pending",
+            }
+        )
+    ids = [row["package_id"] for row in normalized]
+    if ids != sorted(ids) or len(ids) != len(set(ids)):
+        raise ContractError("manifest packages must be unique and ordinally sorted by package_id")
+    return normalized
+
+
+def validate_release_definition_fingerprints(value: Any) -> dict[str, str]:
+    """Validate the closed AD-12 RELEASE_DEFINITION_FILES fingerprint map."""
+
+    mapping = expect_members(value, set(RELEASE_DEFINITION_FILES), "release_definition_fingerprints")
+    return {
+        path: expect_sha256(mapping[path], f"release_definition_fingerprints[{path}]")
+        for path in sorted(RELEASE_DEFINITION_FILES)
+    }
+
+
+def validate_helper_version(value: Any) -> dict[str, str]:
+    """Validate the closed AD-17 helper_version object."""
+
+    helper = expect_members(value, {"version", "content_sha256"}, "helper_version")
+    return {
+        "version": expect_version(helper["version"], "helper_version.version"),
+        "content_sha256": expect_sha256(helper["content_sha256"], "helper_version.content_sha256"),
+    }
 
 
 def validate_workflow_provenance(value: Any, candidate: str) -> dict[str, Any]:
@@ -178,26 +266,56 @@ def validate_workflow_provenance(value: Any, candidate: str) -> dict[str, Any]:
 
 def seal_manifest(
     *,
+    commit_sha: str,
+    tag: str,
+    run_id: int,
+    workflow_ref: str,
+    sbom_hash: str,
+    benchmark_summary_hash: str,
+    packages: list[dict[str, Any]],
+    release_definition_fingerprints: dict[str, str],
+    package_set_fingerprint: str,
+    helper_version: dict[str, str],
     dependency_graph: dict[str, Any],
     dependency_policy: dict[str, Any],
     quality_run: dict[str, Any],
     attestation: dict[str, Any],
     workflow_provenance: dict[str, Any],
-    candidate: str,
     sealed_at: str,
 ) -> dict[str, Any]:
-    """Seal a v4 manifest. sealed_at is unsealed metadata and is not a trust input."""
+    """Seal a complete closed 17-member hexalith.release-evidence.v4 manifest."""
 
+    candidate = expect_commit(commit_sha, "manifest commit_sha")
+    tag_text = expect_string(tag, "manifest tag")
+    if not tag_text.startswith("v"):
+        raise ContractError("manifest tag must start with 'v'")
+    version = expect_version(tag_text[1:], "manifest tag version")
+    attestation_projection = validate_attestation_projection(attestation)
     body = {
-        "schema": MANIFEST_SCHEMA,
+        "manifest_schema": MANIFEST_SCHEMA,
+        "commit_sha": candidate,
+        "tag": tag_text,
+        "run_id": expect_safe_integer(run_id, "manifest run_id", minimum=1),
+        "workflow_ref": expect_string(workflow_ref, "manifest workflow_ref"),
+        "sbom_hash": expect_sha256(sbom_hash, "manifest sbom_hash"),
+        "benchmark_summary_hash": expect_sha256(benchmark_summary_hash, "manifest benchmark_summary_hash"),
+        "packages": validate_packages(
+            packages,
+            candidate=candidate,
+            version=version,
+            attestation_status=attestation_projection["status"],
+        ),
+        "release_definition_fingerprints": validate_release_definition_fingerprints(release_definition_fingerprints),
+        "package_set_fingerprint": expect_sha256(package_set_fingerprint, "manifest package_set_fingerprint"),
+        "helper_version": validate_helper_version(helper_version),
         "dependency_graph": validate_graph(dependency_graph),
         "dependency_policy": validate_policy_projection(dependency_policy),
-        "quality_run": validate_quality_run(quality_run),
-        "attestation": validate_attestation_projection(attestation),
+        "quality_run": validate_quality_run(quality_run, candidate=candidate),
+        "attestation": attestation_projection,
         "workflow_provenance": validate_workflow_provenance(workflow_provenance, candidate),
     }
-    if body["dependency_graph"]["root"]["commit"] != candidate or body["quality_run"]["head_sha"] != candidate:
-        raise ContractError("manifest candidate does not match the sealed graph and quality run")
+    if body["dependency_graph"]["root"]["commit"] != candidate:
+        raise ContractError("manifest candidate does not match the sealed graph")
     sealed = {
         **body,
         "seal": {
@@ -210,12 +328,23 @@ def seal_manifest(
 
 
 def verify_manifest(value: Any, candidate: str) -> dict[str, Any]:
-    """Offline-verify a v4 manifest, including its seal and nested digests."""
+    """Offline-verify a closed 17-member hexalith.release-evidence.v4 manifest."""
 
+    expected_candidate = expect_commit(candidate, "expected candidate")
     document = expect_members(
         value,
         {
-            "schema",
+            "manifest_schema",
+            "commit_sha",
+            "tag",
+            "run_id",
+            "workflow_ref",
+            "sbom_hash",
+            "benchmark_summary_hash",
+            "packages",
+            "release_definition_fingerprints",
+            "package_set_fingerprint",
+            "helper_version",
             "dependency_graph",
             "dependency_policy",
             "quality_run",
@@ -225,21 +354,51 @@ def verify_manifest(value: Any, candidate: str) -> dict[str, Any]:
         },
         "release manifest",
     )
-    if document["schema"] != MANIFEST_SCHEMA:
+    if document["manifest_schema"] != MANIFEST_SCHEMA:
         raise ContractError(f"release manifest schema must be {MANIFEST_SCHEMA}")
+    commit_sha = expect_commit(document["commit_sha"], "manifest commit_sha")
+    if commit_sha != expected_candidate:
+        raise ContractError("manifest commit_sha does not match the authenticated candidate")
+    tag_text = expect_string(document["tag"], "manifest tag")
+    if not tag_text.startswith("v"):
+        raise ContractError("manifest tag must start with 'v'")
+    version = expect_version(tag_text[1:], "manifest tag version")
+    workflow_ref = expect_string(document["workflow_ref"], "manifest workflow_ref")
+    if not workflow_ref or not workflow_ref.isascii():
+        raise ContractError("manifest workflow_ref must be a non-empty ASCII string")
     seal = expect_members(document["seal"], {"algorithm", "hash", "sealed_at"}, "manifest seal")
     if seal["algorithm"] != "sha256":
         raise ContractError("manifest seal algorithm must be sha256")
     body = {key: document[key] for key in document if key != "seal"}
     graph = validate_graph(body["dependency_graph"])
     policy = validate_policy_projection(body["dependency_policy"])
-    quality = validate_quality_run(body["quality_run"])
+    quality = validate_quality_run(body["quality_run"], candidate=expected_candidate)
     attestation = validate_attestation_projection(body["attestation"])
-    provenance = validate_workflow_provenance(body["workflow_provenance"], candidate)
-    if graph["root"]["commit"] != candidate or quality["head_sha"] != candidate:
-        raise ContractError("manifest candidate does not match the sealed graph and quality run")
+    provenance = validate_workflow_provenance(body["workflow_provenance"], expected_candidate)
+    if (
+        provenance["release"]["reusable"]["repository"] == FRONTCOMPOSER_REPOSITORY
+        and workflow_ref != FRONTCOMPOSER_WORKFLOW_REF
+    ):
+        raise ContractError(f"FrontComposer manifest workflow_ref must be {FRONTCOMPOSER_WORKFLOW_REF}")
+    if graph["root"]["commit"] != expected_candidate:
+        raise ContractError("manifest candidate does not match the sealed graph")
     normalized = {
-        "schema": MANIFEST_SCHEMA,
+        "manifest_schema": MANIFEST_SCHEMA,
+        "commit_sha": commit_sha,
+        "tag": tag_text,
+        "run_id": expect_safe_integer(body["run_id"], "manifest run_id", minimum=1),
+        "workflow_ref": workflow_ref,
+        "sbom_hash": expect_sha256(body["sbom_hash"], "manifest sbom_hash"),
+        "benchmark_summary_hash": expect_sha256(body["benchmark_summary_hash"], "manifest benchmark_summary_hash"),
+        "packages": validate_packages(
+            body["packages"],
+            candidate=expected_candidate,
+            version=version,
+            attestation_status=attestation["status"],
+        ),
+        "release_definition_fingerprints": validate_release_definition_fingerprints(body["release_definition_fingerprints"]),
+        "package_set_fingerprint": expect_sha256(body["package_set_fingerprint"], "manifest package_set_fingerprint"),
+        "helper_version": validate_helper_version(body["helper_version"]),
         "dependency_graph": graph,
         "dependency_policy": policy,
         "quality_run": quality,

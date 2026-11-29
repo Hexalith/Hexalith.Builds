@@ -1,4 +1,4 @@
-"""CI handoff binding and hexalith.release-verification-handoff.v3 emission."""
+"""CI handoff binding, publisher run-bound evidence, and hexalith.release-verification-handoff.v3 emission."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from typing import Any
 
 from canonical import (
     ContractError,
+    expect_bool,
     expect_commit,
     expect_identity,
     expect_members,
@@ -13,14 +14,32 @@ from canonical import (
     expect_safe_integer,
     expect_sha256,
     expect_string,
+    expect_timestamp,
+    expect_version,
     sha256_bytes,
 )
-from descriptor import validate_evaluator, validate_policy_projection
+from descriptor import (
+    FRONTCOMPOSER_RELEASE_WORKFLOW,
+    FRONTCOMPOSER_REPOSITORY,
+    validate_evaluator,
+    validate_policy_projection,
+    validate_quality_run,
+)
 from graph import validate_graph
+from manifest import validate_attestation_projection
 
 
 CI_HANDOFF_SCHEMA = "hexalith.dependency-release-handoff.v1"
 VERIFICATION_HANDOFF_SCHEMA = "hexalith.release-verification-handoff.v3"
+DEFERRED_HANDOFF_SCHEMA = "hexalith.release-verification-handoff-deferred.v1"
+PUBLICATION_STARTED_SCHEMA = "hexalith.publication-started.v1"
+PUBLISHER_RESULT_SCHEMA = "hexalith.publisher-result.v1"
+RELEASE_DIRECT_JOBS = (
+    "verify-source",
+    "verify-release-policy",
+    "build-publication-candidate",
+    "release",
+)
 JOB_RESULTS = frozenset({"success", "failure", "cancelled", "skipped"})
 DENIALS = frozenset(
     {
@@ -99,13 +118,133 @@ def validate_ci_handoff(value: Any, raw: bytes) -> dict[str, Any]:
     }
 
 
-def project_conclusion(job_results: dict[str, str]) -> str:
-    """Project the AD-15 three-state conclusion from closed job results."""
+def _validate_release_run_coordinate(value: Any, context: str) -> dict[str, Any]:
+    run = expect_members(value, {"repository", "workflow_path", "run_id", "run_attempt"}, context)
+    workflow = expect_path(run["workflow_path"], f"{context} workflow", max_depth=16)
+    if workflow != FRONTCOMPOSER_RELEASE_WORKFLOW:
+        raise ContractError(f"{context} workflow_path must be {FRONTCOMPOSER_RELEASE_WORKFLOW}")
+    return {
+        "repository": expect_identity(run["repository"], f"{context} repository"),
+        "workflow_path": workflow,
+        "run_id": expect_safe_integer(run["run_id"], f"{context} run_id", minimum=1),
+        "run_attempt": expect_safe_integer(run["run_attempt"], f"{context} run_attempt", minimum=1),
+    }
 
-    if set(job_results) != {"build-publication-candidate", "publish-publication-candidate"}:
-        raise ContractError("split handoff job_results must name exactly the builder and publisher")
+
+def _validate_assets(value: Any, context: str) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        raise ContractError(f"{context} assets must be an array")
+    normalized_assets: list[dict[str, Any]] = []
+    for index, asset in enumerate(value):
+        row = expect_members(asset, {"name", "sha256", "size"}, f"{context} asset[{index}]")
+        normalized_assets.append(
+            {
+                "name": expect_string(row["name"], f"{context} asset[{index}] name"),
+                "sha256": expect_sha256(row["sha256"], f"{context} asset[{index}] sha256"),
+                "size": expect_safe_integer(row["size"], f"{context} asset[{index}] size"),
+            }
+        )
+    names = [asset["name"] for asset in normalized_assets]
+    lowered = [name.lower() for name in names]
+    if names != sorted(names) or len(lowered) != len(set(lowered)):
+        raise ContractError(f"{context} assets must be ASCII case-insensitively unique and sorted by name")
+    return normalized_assets
+
+
+def _validate_manifest_projection(value: Any, context: str) -> dict[str, str] | None:
+    if value is None:
+        return None
+    manifest = expect_members(value, {"schema", "path", "sha256", "seal"}, context)
+    if manifest["schema"] != "hexalith.release-evidence.v4" or manifest["path"] != "release-evidence.json":
+        raise ContractError(f"{context} projection is not release-evidence v4")
+    return {
+        "schema": "hexalith.release-evidence.v4",
+        "path": "release-evidence.json",
+        "sha256": expect_sha256(manifest["sha256"], f"{context} sha256"),
+        "seal": expect_sha256(manifest["seal"], f"{context} seal"),
+    }
+
+
+def build_publication_started(value: dict[str, Any]) -> dict[str, Any]:
+    """Build and validate closed hexalith.publication-started.v1."""
+
+    doc = expect_members(
+        value,
+        {"schema", "release_run", "candidate", "version", "tag", "started_at"},
+        "publication-started",
+    )
+    if doc["schema"] != PUBLICATION_STARTED_SCHEMA:
+        raise ContractError(f"publication-started schema must be {PUBLICATION_STARTED_SCHEMA}")
+    version = expect_version(doc["version"], "publication-started version")
+    tag = expect_string(doc["tag"], "publication-started tag")
+    if tag != f"v{version}":
+        raise ContractError("publication-started tag must equal v + version")
+    return {
+        "schema": PUBLICATION_STARTED_SCHEMA,
+        "release_run": _validate_release_run_coordinate(doc["release_run"], "publication-started release_run"),
+        "candidate": expect_commit(doc["candidate"], "publication-started candidate"),
+        "version": version,
+        "tag": tag,
+        "started_at": expect_timestamp(doc["started_at"], "publication-started started_at"),
+    }
+
+
+def build_publisher_result(value: dict[str, Any]) -> dict[str, Any]:
+    """Build and validate closed hexalith.publisher-result.v1 for terminal if: always() upload."""
+
+    doc = expect_members(
+        value,
+        {
+            "schema",
+            "release_run",
+            "candidate",
+            "prepublication_denial",
+            "publication_started",
+            "published",
+            "github_release_id",
+            "manifest",
+            "attestation",
+            "assets",
+        },
+        "publisher-result",
+    )
+    if doc["schema"] != PUBLISHER_RESULT_SCHEMA:
+        raise ContractError(f"publisher-result schema must be {PUBLISHER_RESULT_SCHEMA}")
+    denial = doc["prepublication_denial"]
+    if denial is not None and denial not in DENIALS:
+        raise ContractError("publisher-result prepublication_denial is not closed")
+    pub_started = expect_bool(doc["publication_started"], "publisher-result publication_started")
+    published = expect_bool(doc["published"], "publisher-result published")
+    if published and not pub_started:
+        raise ContractError("publisher-result cannot report published without publication_started")
+    release_id = doc["github_release_id"]
+    if release_id is not None:
+        release_id = expect_safe_integer(release_id, "publisher-result github_release_id", minimum=1)
+    assets = _validate_assets(doc["assets"], "publisher-result")
+    if not published and assets:
+        raise ContractError("publisher-result assets must be empty when unpublished")
+    attestation = None if doc["attestation"] is None else validate_attestation_projection(doc["attestation"])
+    return {
+        "schema": PUBLISHER_RESULT_SCHEMA,
+        "release_run": _validate_release_run_coordinate(doc["release_run"], "publisher-result release_run"),
+        "candidate": expect_commit(doc["candidate"], "publisher-result candidate"),
+        "prepublication_denial": denial,
+        "publication_started": pub_started,
+        "published": published,
+        "github_release_id": release_id,
+        "manifest": _validate_manifest_projection(doc["manifest"], "publisher-result manifest"),
+        "attestation": attestation,
+        "assets": assets,
+    }
+
+
+def project_conclusion(job_results: dict[str, str]) -> str:
+    """Project the AD-15 three-state conclusion from release.yml's closed direct-needs job IDs."""
+
+    if not isinstance(job_results, dict) or set(job_results) != set(RELEASE_DIRECT_JOBS):
+        raise ContractError(f"split handoff job_results must name exactly {sorted(RELEASE_DIRECT_JOBS)}")
     values = []
-    for name in ("build-publication-candidate", "publish-publication-candidate"):
+    for name in RELEASE_DIRECT_JOBS:
         value = job_results[name]
         if value not in JOB_RESULTS:
             raise ContractError(f"split handoff job result {name} is not closed")
@@ -117,30 +256,48 @@ def project_conclusion(job_results: dict[str, str]) -> str:
     return "success"
 
 
+def build_deferred_handoff(value: dict[str, Any]) -> dict[str, Any]:
+    """Build and validate closed hexalith.release-verification-handoff-deferred.v1."""
+
+    job_results = value["job_results"]
+    conclusion = project_conclusion(job_results)
+    release_run = _validate_release_run_coordinate(value["release_run"], "deferred release_run")
+    if release_run["repository"] != FRONTCOMPOSER_REPOSITORY:
+        raise ContractError("deferred release_run repository must be FrontComposer")
+    candidate = None if value["candidate"] is None else expect_commit(value["candidate"], "deferred candidate")
+    gate_value = value["publish_gate_variable"]
+    if gate_value is not None:
+        gate_value = expect_string(gate_value, "deferred publish_gate_variable")
+        if not gate_value:
+            raise ContractError("deferred publish_gate_variable must be a nonempty string or null")
+    error_text = expect_string(value["error"], "deferred error")
+    if not error_text or not error_text.isascii() or len(error_text.encode("ascii")) > 512:
+        raise ContractError("deferred error must be a nonempty ASCII string of at most 512 bytes")
+    return {
+        "schema": DEFERRED_HANDOFF_SCHEMA,
+        "release_run": {
+            **release_run,
+            "job_results": {name: job_results[name] for name in RELEASE_DIRECT_JOBS},
+            "conclusion": conclusion,
+        },
+        "deferred": True,
+        "reason": "ci-handoff-not-authenticated",
+        "candidate": candidate,
+        "publish_gate_variable": gate_value,
+        "publication_started": False,
+        "error": error_text,
+    }
+
+
 def build_verification_handoff(value: dict[str, Any]) -> dict[str, Any]:
-    """Build one closed handoff v3 document from owner-controlled fields."""
+    """Build one closed 15-member hexalith.release-verification-handoff.v3 document."""
 
     job_results = value["job_results"]
     conclusion = project_conclusion(job_results)
     denial = value["prepublication_denial"]
     if denial is not None and denial not in DENIALS:
         raise ContractError("prepublication denial is not a closed reason")
-    assets = value["assets"]
-    if not isinstance(assets, list):
-        raise ContractError("handoff assets must be an array")
-    normalized_assets = []
-    for index, asset in enumerate(assets):
-        row = expect_members(asset, {"name", "sha256", "size"}, f"handoff asset[{index}]")
-        normalized_assets.append(
-            {
-                "name": expect_string(row["name"], f"handoff asset[{index}] name"),
-                "sha256": expect_sha256(row["sha256"], f"handoff asset[{index}] sha256"),
-                "size": expect_safe_integer(row["size"], f"handoff asset[{index}] size"),
-            }
-        )
-    names = [asset["name"] for asset in normalized_assets]
-    if names != sorted(names) or len(names) != len(set(names)):
-        raise ContractError("handoff assets must be unique and sorted by name")
+    normalized_assets = _validate_assets(value["assets"], "handoff")
     release = expect_members(
         value["release"],
         {"mode", "version", "tag", "github_release_id", "publication_started", "published", "publish_gate_variable"},
@@ -155,37 +312,70 @@ def build_verification_handoff(value: dict[str, Any]) -> dict[str, Any]:
         raise ContractError("handoff cannot report published without publication_started")
     publication_candidate = value["publication_candidate"]
     if publication_candidate is not None:
-        publication_candidate = expect_members(
+        pc = expect_members(
             publication_candidate,
             {"artifact_name", "artifact_id", "run_id", "run_attempt", "archive_sha256", "descriptor_sha256"},
             "publication candidate coordinate",
         )
-    manifest = value["manifest"]
-    if manifest is not None:
-        manifest = expect_members(manifest, {"schema", "path", "sha256", "seal"}, "handoff manifest")
-        if manifest["schema"] != "hexalith.release-evidence.v4" or manifest["path"] != "release-evidence.json":
-            raise ContractError("handoff manifest projection is not release-evidence v4")
-        manifest = {
-            "schema": "hexalith.release-evidence.v4",
-            "path": "release-evidence.json",
-            "sha256": expect_sha256(manifest["sha256"], "handoff manifest sha256"),
-            "seal": expect_sha256(manifest["seal"], "handoff manifest seal"),
+        publication_candidate = {
+            "artifact_name": expect_string(pc["artifact_name"], "publication_candidate.artifact_name"),
+            "artifact_id": expect_safe_integer(pc["artifact_id"], "publication_candidate.artifact_id", minimum=1),
+            "run_id": expect_safe_integer(pc["run_id"], "publication_candidate.run_id", minimum=1),
+            "run_attempt": expect_safe_integer(pc["run_attempt"], "publication_candidate.run_attempt", minimum=1),
+            "archive_sha256": expect_sha256(pc["archive_sha256"], "publication_candidate.archive_sha256"),
+            "descriptor_sha256": expect_sha256(pc["descriptor_sha256"], "publication_candidate.descriptor_sha256"),
         }
-    attestation = None if value["attestation"] is None else value["attestation"]
+    pub_started_art = value.get("publication_started_artifact")
+    if pub_started_art is not None:
+        psa = expect_members(
+            pub_started_art,
+            {"artifact_name", "artifact_id", "archive_sha256"},
+            "publication_started_artifact",
+        )
+        pub_started_art = {
+            "artifact_name": expect_string(psa["artifact_name"], "publication_started_artifact.artifact_name"),
+            "artifact_id": expect_safe_integer(psa["artifact_id"], "publication_started_artifact.artifact_id", minimum=1),
+            "archive_sha256": expect_sha256(psa["archive_sha256"], "publication_started_artifact.archive_sha256"),
+        }
+    publisher_evidence = value.get("publisher_evidence")
+    if publisher_evidence is not None:
+        pe = expect_members(
+            publisher_evidence,
+            {"artifact_name", "artifact_id", "run_id", "run_attempt", "archive_sha256", "result_sha256"},
+            "publisher_evidence",
+        )
+        publisher_evidence = {
+            "artifact_name": expect_string(pe["artifact_name"], "publisher_evidence.artifact_name"),
+            "artifact_id": expect_safe_integer(pe["artifact_id"], "publisher_evidence.artifact_id", minimum=1),
+            "run_id": expect_safe_integer(pe["run_id"], "publisher_evidence.run_id", minimum=1),
+            "run_attempt": expect_safe_integer(pe["run_attempt"], "publisher_evidence.run_attempt", minimum=1),
+            "archive_sha256": expect_sha256(pe["archive_sha256"], "publisher_evidence.archive_sha256"),
+            "result_sha256": expect_sha256(pe["result_sha256"], "publisher_evidence.result_sha256"),
+        }
+    manifest = _validate_manifest_projection(value["manifest"], "handoff manifest")
+    attestation = None if value["attestation"] is None else validate_attestation_projection(value["attestation"])
     gate_value = release["publish_gate_variable"]
     if gate_value is not None:
         gate_value = expect_string(gate_value, "publish gate variable")
         if not gate_value:
             raise ContractError("publish gate variable must be a nonempty string or null")
     candidate = expect_commit(value["candidate"], "handoff candidate")
-    document = {
+    quality = None if value["quality_run"] is None else validate_quality_run(value["quality_run"], candidate=candidate)
+    release_run = _validate_release_run_coordinate(value["release_run"], "handoff release run")
+    return {
         "schema": VERIFICATION_HANDOFF_SCHEMA,
-        "release_run": value["release_run"],
-        "quality_run": value["quality_run"],
+        "release_run": {
+            **release_run,
+            "job_results": {name: job_results[name] for name in RELEASE_DIRECT_JOBS},
+            "conclusion": conclusion,
+        },
+        "quality_run": quality,
         "ci_handoff": value["ci_handoff"],
         "candidate": candidate,
         "dependency_policy": validate_policy_projection(value["dependency_policy"], "handoff policy"),
         "publication_candidate": publication_candidate,
+        "publication_started_artifact": pub_started_art,
+        "publisher_evidence": publisher_evidence,
         "release": {
             "mode": "split-publication-v1",
             "version": release["version"],
@@ -201,30 +391,21 @@ def build_verification_handoff(value: dict[str, Any]) -> dict[str, Any]:
         "assets": normalized_assets,
         "evaluator": validate_evaluator(value["evaluator"], "handoff evaluator", candidate=candidate),
     }
-    release_run = expect_members(
-        value["release_run"],
-        {"repository", "workflow_path", "run_id", "run_attempt"},
-        "handoff release run",
-    )
-    document["release_run"] = {
-        "repository": expect_identity(release_run["repository"], "handoff release repository"),
-        "workflow_path": expect_path(release_run["workflow_path"], "handoff release workflow", max_depth=16),
-        "run_id": expect_safe_integer(release_run["run_id"], "handoff release run", minimum=1),
-        "run_attempt": expect_safe_integer(release_run["run_attempt"], "handoff release attempt", minimum=1),
-        "job_results": {
-            "build-publication-candidate": job_results["build-publication-candidate"],
-            "publish-publication-candidate": job_results["publish-publication-candidate"],
-        },
-        "conclusion": conclusion,
-    }
-    return document
 
 
 def durable_asset_names(run_id: int, run_attempt: int, descriptor_names: list[str], authorization_name: str) -> list[str]:
-    """Return the sorted destination names, rejecting any collision."""
+    """Return the sorted destination names, rejecting any ASCII case-insensitive collision."""
 
     archive_name = f"publication-candidate-{run_id}-{run_attempt}.zip"
-    names = [*descriptor_names, archive_name, "publication-candidate.json", "dependency-release-handoff.json", "release-evidence.json", authorization_name]
-    if len(names) != len(set(names)):
+    names = [
+        *descriptor_names,
+        archive_name,
+        "publication-candidate.json",
+        "dependency-release-handoff.json",
+        "release-evidence.json",
+        authorization_name,
+    ]
+    lowered = [name.lower() for name in names]
+    if len(lowered) != len(set(lowered)):
         raise ContractError("destination asset names collide before publication")
     return sorted(names)

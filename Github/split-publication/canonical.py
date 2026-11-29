@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
 import re
@@ -18,6 +20,31 @@ TIMESTAMP_PATTERN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[
 LOGIN_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 PRERELEASE_IDENTIFIER = re.compile(r"^[0-9a-z-]+$")
 NUMERIC_IDENTIFIER = re.compile(r"^[0-9]+$")
+FALLBACK_INVALIDATION_FILES = (
+    ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
+    ".github/workflows/release-publish.yml",
+    ".releaserc.json",
+    "eng/dependency-graph-policy.json",
+    "eng/dependency_graph.py",
+    "eng/dependency_handoff.py",
+    "eng/publication_candidate.py",
+    "eng/release_contract.py",
+    "eng/release_prepublish.py",
+    "eng/semantic-release-plan.mjs",
+    "eng/workflow_source_closure.py",
+    "eng/release-package-inventory.json",
+    "tools/release-packages.json",
+    "package.json",
+    "package-lock.json",
+    "Directory.Build.props",
+    "Directory.Build.targets",
+    "deps.nuget.props",
+)
+RELEASE_DEFINITION_FILES = FALLBACK_INVALIDATION_FILES + (
+    "Directory.Packages.props",
+    "references/Hexalith.Builds/Props/Directory.Packages.props",
+)
 
 
 class ContractError(ValueError):
@@ -137,14 +164,27 @@ def expect_timestamp(value: Any, context: str) -> str:
     text = expect_string(value, context)
     if TIMESTAMP_PATTERN.fullmatch(text) is None:
         raise ContractError(f"{context} must be a canonical UTC timestamp")
-    month = int(text[5:7])
-    day = int(text[8:10])
-    hour = int(text[11:13])
-    minute = int(text[14:16])
-    second = int(text[17:19])
-    if month < 1 or month > 12 or day < 1 or day > 31 or hour > 23 or minute > 59 or second > 59:
-        raise ContractError(f"{context} is not a valid UTC timestamp")
+    try:
+        datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError as error:
+        raise ContractError(f"{context} is not a valid UTC timestamp") from error
     return text
+
+
+def parse_http_date(value: Any, context: str) -> str:
+    """Parse an HTTP Date header strictly into a canonical UTC timestamp."""
+
+    text = expect_string(value, context).strip()
+    if not text or not text.isascii():
+        raise ContractError(f"{context} must be a valid HTTP Date header")
+    try:
+        parsed = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError) as error:
+        raise ContractError(f"{context} is not a parseable HTTP Date header") from error
+    if parsed.tzinfo is None:
+        raise ContractError(f"{context} HTTP Date header must include timezone")
+    utc = parsed.astimezone(timezone.utc)
+    return utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def expect_bool(value: Any, context: str) -> bool:
@@ -177,7 +217,12 @@ def expect_path(value: Any, context: str, *, max_bytes: int = 240, max_depth: in
     if len(segments) > max_depth:
         raise ContractError(f"{context} exceeds path depth {max_depth}")
     for segment in segments:
-        if segment in ("", ".", "..") or any(ord(character) < 32 or ord(character) == 127 for character in segment):
+        if (
+            segment in ("", ".", "..")
+            or segment.startswith("-")
+            or ":" in segment
+            or any(ord(character) < 32 or ord(character) == 127 for character in segment)
+        ):
             raise ContractError(f"{context} contains an unsafe path segment")
     return text
 

@@ -100,7 +100,7 @@ runs:
       run: |
         set -euo pipefail
         case "$SPLIT_COMMAND" in
-          prepare-candidate|authenticate-archive|download-archive|extract-member|verify-attestation|verify-live|release-authenticated|emit-handoff|inventory-closure|helper-version)
+          prepare-candidate|authenticate-archive|download-archive|extract-member|verify-source|verify-release-policy|verify-prepublication|verify-attestation|verify-live|release-authenticated|emit-handoff|emit-deferred-handoff|emit-publisher-result|inventory-closure|helper-version)
             ;;
           *)
             echo "split-publication command is not in the closed set." >&2

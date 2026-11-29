@@ -63,6 +63,7 @@ def verify_frontcomposer_attestation(
     *,
     builds_execution_sha: str,
     environment: Mapping[str, str],
+    release_package_ids: list[str] | tuple[str, ...] | None = None,
 ) -> None:
     """Validate one bundle using the byte-validated descriptor and trusted runner context."""
 
@@ -103,8 +104,14 @@ def verify_frontcomposer_attestation(
         raise ContractError("attestation workflow provenance does not match the authenticated Release evaluator")
 
     packages = [(row["asset_name"], row["sha256"]) for row in descriptor["files"] if row["role"] == "package"]
-    if descriptor["release_plan"] is None or len(packages) != 8:
-        raise ContractError("FrontComposer attestation requires eight authenticated publication packages")
+    if descriptor["release_plan"] is None or not packages:
+        raise ContractError("FrontComposer attestation requires non-empty authenticated publication packages")
+    if release_package_ids is not None:
+        expected_ids = sorted(release_package_ids)
+        version = descriptor["release_plan"]["version"]
+        expected_names = sorted(f"{pkg_id}.{version}.nupkg" for pkg_id in expected_ids)
+        if sorted(name for name, _digest in packages) != expected_names:
+            raise ContractError("FrontComposer attestation package set does not match active policy release_package_ids")
     expected = {
         "packages": packages,
         "repository_slug": FRONTCOMPOSER_SLUG,

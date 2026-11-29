@@ -6,6 +6,7 @@ reconstructs the v1 edge set and raw Builds catalog hashes from Git objects.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Any, Protocol
@@ -234,12 +235,21 @@ def _select_consumer_projection(
             target = transition.get("to")
             if not isinstance(target, dict):
                 raise ContractError("consumer_projection_transition target must be a JSON object")
-            if target.get("owner_commit") == current.get("owner_commit"):
-                raise ContractError("consumer_projection_transition target must name a distinct owner_commit")
+            distinct_fields = ("owner_commit", "root_selectors_sha256", "consumer_configuration_sha256")
+            if all(target.get(field) == current.get(field) for field in distinct_fields):
+                raise ContractError(
+                    "consumer_projection_transition target must differ in owner_commit, root_selectors_sha256, or consumer_configuration_sha256"
+                )
             candidates.append(target)
     matched = [row for row in candidates if isinstance(row, dict) and row.get("owner_commit") == owner_commit]
-    if len(matched) != 1:
+    if not matched:
         raise ContractError(f"{owner}@{owner_commit}: consumer source projection owner pin changed")
+    if len(matched) == 2:
+        # Both endpoints share owner_commit (e.g. root_selectors or consumer_configuration transition);
+        # require identical owner-level inventory seals so owner-object reconstruction is unambiguous.
+        owner_fields = ("gitmodules_sha256", "inventory_sha256", "inventory_only_identities", "source_files")
+        if any(matched[0].get(field) != matched[1].get(field) for field in owner_fields):
+            raise ContractError(f"{owner}@{owner_commit}: ambiguous consumer_projection_transition for shared owner_commit")
     row = matched[0]
     expect_commit(row.get("owner_commit"), f"{owner} projection owner_commit")
     expect_sha256(row.get("gitmodules_sha256"), f"{owner} projection gitmodules_sha256")
@@ -396,14 +406,29 @@ class GitDirectoryReader:
         directory = self.repositories.get(identity)
         if directory is None:
             raise ContractError(f"{identity} has no fetched object store")
+        env = {
+            "PATH": os.environ.get("PATH", os.defpath),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+        }
         return subprocess.run(
-            ["git", "-C", str(directory), *arguments],
+            [
+                "git",
+                "-C",
+                str(directory),
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+                *arguments,
+            ],
             check=check,
             capture_output=True,
+            env=env,
         )
 
     def ls_tree(self, identity: str, commit: str) -> list[tuple[str, str, str]]:
-        result = self._git(identity, "ls-tree", "-r", "-z", "--full-tree", expect_commit(commit, identity))
+        result = self._git(identity, "ls-tree", "-r", "-z", "--full-tree", expect_commit(commit, identity), "--")
         rows = []
         for record in result.stdout.split(b"\0"):
             if not record:
@@ -416,10 +441,11 @@ class GitDirectoryReader:
 
     def blob(self, identity: str, commit: str, path: str, limit: int) -> bytes:
         expect_path(path, path, max_depth=16, max_bytes=240)
-        probe = self._git(identity, "cat-file", "-s", f"{expect_commit(commit, identity)}:{path}", check=False)
+        resolved = expect_commit(commit, identity)
+        probe = self._git(identity, "cat-file", "-s", "--", f"{resolved}:{path}", check=False)
         if probe.returncode:
             raise FileNotFoundError(path)
         size = int(probe.stdout.strip())
         if size > limit:
             raise ContractError(f"{identity} blob {path} exceeds the {limit}-byte ceiling")
-        return self._git(identity, "cat-file", "blob", f"{commit}:{path}").stdout
+        return self._git(identity, "cat-file", "blob", "--", f"{resolved}:{path}").stdout

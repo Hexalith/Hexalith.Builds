@@ -1,22 +1,54 @@
-"""Deny-only classification and exact-byte publication planning.
+"""Deny-only classification, AD-18 pre-publication controls, anti-squatting, and exact-byte publication.
 
 Candidate bytes stay data. The first external package or Release mutation happens
-only after classify returns publish_authorized and the owner-controlled marker is set.
+only after AD-18 pre-publication checks, artifact authentication, classify(publish_authorized=True),
+and the owner-controlled publication-started marker succeed.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import socket
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
-from canonical import ContractError, canonical_bytes, expect_version, sha256_bytes
+import attestation
+from canonical import (
+    ContractError,
+    canonical_bytes,
+    canonical_digest,
+    expect_commit,
+    expect_identity,
+    expect_login,
+    expect_members,
+    expect_safe_integer,
+    expect_sha256,
+    expect_string,
+    expect_version,
+)
+from descriptor import (
+    BUILDS_REPOSITORY,
+    FRONTCOMPOSER_PUBLISH_WORKFLOW,
+    FRONTCOMPOSER_RELEASE_WORKFLOW,
+    FRONTCOMPOSER_REPOSITORY,
+)
 from handoff import durable_asset_names
 
 
 NUGET_INDEX = "https://api.nuget.org/v3/index.json"
 NUGET_HOSTS = frozenset({"api.nuget.org", "www.nuget.org", "globalcdn.nuget.org"})
 GITHUB_API = "https://api.github.com"
+ARTIFACT_REDIRECT_EXACT_HOSTS = frozenset(
+    {
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+    }
+)
+ARTIFACT_REDIRECT_HOST_SUFFIXES = (
+    ".blob.core.windows.net",
+    ".actions.githubusercontent.com",
+)
 
 
 class Response:
@@ -86,7 +118,231 @@ def classify(state: dict[str, Any]) -> dict[str, Any]:
     if state.get("builder_authorizes") is True:
         authorized = False
         denial = denial or "classification-blocked"
-    return {"publish_authorized": authorized is True and denial is None and gate_allows(state.get("publish_gate")) and state.get("release_plan") is not None, "prepublication_denial": denial}
+    return {
+        "publish_authorized": (
+            authorized is True
+            and denial is None
+            and gate_allows(state.get("publish_gate"))
+            and state.get("release_plan") is not None
+        ),
+        "prepublication_denial": denial,
+    }
+
+
+def verify_run_artifacts_clean(
+    artifacts: list[dict[str, Any]],
+    *,
+    allowed_existing: set[str] | frozenset[str],
+    forbidden_names: set[str] | frozenset[str],
+) -> None:
+    """Fail closed if any target or unexpected run artifact already exists (AD-15 anti-squatting)."""
+
+    if not isinstance(artifacts, list):
+        raise ContractError("run artifacts response must be an array")
+    seen_names: set[str] = set()
+    for index, artifact in enumerate(artifacts):
+        if not isinstance(artifact, dict):
+            raise ContractError(f"run artifact[{index}] must be an object")
+        name = expect_string(artifact.get("name"), f"run artifact[{index}].name")
+        if not name:
+            raise ContractError(f"run artifact[{index}].name must be non-empty")
+        if name in forbidden_names:
+            raise ContractError(f"pre-squatted target artifact {name!r} already exists on this run")
+        if name not in allowed_existing:
+            raise ContractError(f"unexpected run artifact {name!r} exists before protected upload")
+        if name in seen_names:
+            raise ContractError(f"duplicate run artifact {name!r} detected on this run")
+        seen_names.add(name)
+
+
+def verify_prepublication_controls(
+    *,
+    run_attempt: int,
+    environment_response: dict[str, Any],
+    branch_policies: list[dict[str, Any]],
+    approvals: list[dict[str, Any]],
+    release_owner_logins: list[str],
+    dispatching_actor: str,
+    triggering_actor: str,
+    policy_nuget_user: str,
+    workflow_nuget_user: str,
+    run_artifacts: list[dict[str, Any]],
+    run_id: int,
+) -> dict[str, Any]:
+    """Enforce AD-18 pre-publication checks and AD-15 run-artifact anti-squatting before attestation/NuGet/login."""
+
+    if expect_safe_integer(run_attempt, "release run_attempt", minimum=1) != 1:
+        raise ContractError("governed Release attempts require run_attempt == 1 before publication")
+    expect_safe_integer(run_id, "release run_id", minimum=1)
+    owners = attestation.validate_release_owner_logins(release_owner_logins)
+    owner_set = set(owners)
+    env_state = attestation.validate_production_environment_protection(
+        environment_response,
+        branch_policies,
+        owner_count=len(owners),
+    )
+    env_id = env_state["environment_id"]
+    if not isinstance(approvals, list):
+        raise ContractError("run approvals response must be an array")
+    approver_logins: set[str] = set()
+    for row in approvals:
+        if not isinstance(row, dict) or str(row.get("state", "")).lower() != "approved":
+            continue
+        envs = row.get("environments") or []
+        if not any(
+            isinstance(e, dict) and e.get("name") == "production" and e.get("id") == env_id
+            for e in envs
+        ):
+            continue
+        user = row.get("user") or {}
+        login = expect_login(user.get("login"), "production approval user")
+        approver_logins.add(login)
+    authorized_approvers = sorted(
+        (login for login in approver_logins if login.lower() in owner_set),
+        key=lambda value: (value.lower(), value),
+    )
+    if not authorized_approvers:
+        raise ContractError("production environment has no approved review from active release_owner_logins")
+    dispatch_lower = expect_login(dispatching_actor, "dispatching_actor").lower()
+    trigger_lower = expect_login(triggering_actor, "triggering_actor").lower()
+    if len(owners) >= 2:
+        if not any(login.lower() not in {dispatch_lower, trigger_lower} for login in authorized_approvers):
+            raise ContractError("multi-owner production approval requires an authorized approver distinct from actors")
+    pol_user = expect_string(policy_nuget_user, "policy nuget_user").strip()
+    wf_user = expect_string(workflow_nuget_user, "workflow nuget_user").strip()
+    if not pol_user or pol_user != wf_user:
+        raise ContractError("workflow NuGet/login user does not match prior-base policy nuget_user")
+
+    verify_run_artifacts_clean(
+        run_artifacts,
+        allowed_existing={f"publication-candidate-{run_id}-{run_attempt}"},
+        forbidden_names={
+            f"publication-started-{run_id}-{run_attempt}",
+            f"release-publisher-evidence-{run_id}-{run_attempt}",
+            f"release-verification-handoff-{run_id}-{run_attempt}",
+        },
+    )
+    return {
+        "ok": True,
+        "environment_id": env_id,
+        "authorized_approvers": authorized_approvers,
+        "nuget_user": pol_user,
+    }
+
+
+def verify_release_policy_blobs(
+    *,
+    policy: dict[str, Any],
+    caller_blob_sha256: str,
+    publisher_blob_sha256: str,
+) -> dict[str, Any]:
+    """Candidate-free pre-call gate verifying release.yml and release-publish.yml blobs against prior-base policy."""
+
+    caller_sha = expect_sha256(caller_blob_sha256, "candidate release.yml blob_sha256")
+    publisher_sha = expect_sha256(publisher_blob_sha256, "candidate release-publish.yml blob_sha256")
+    eval_auth = policy.get("evaluator_authorizations")
+    if not isinstance(eval_auth, dict) or not isinstance(eval_auth.get("release"), list):
+        raise ContractError("active policy has no evaluator_authorizations.release array")
+    required_action_paths = policy.get("release_implementation_action_paths")
+    if not isinstance(required_action_paths, list) or not required_action_paths:
+        raise ContractError("active policy requires non-empty release_implementation_action_paths")
+    required_set = {expect_string(p, "release_implementation_action_path") for p in required_action_paths}
+
+    matches: list[dict[str, Any]] = []
+    for index, row in enumerate(eval_auth["release"]):
+        item = expect_members(row, {"stage", "caller", "reusable", "actions", "closure_digest"}, f"release row[{index}]")
+        if item["stage"] != "release":
+            continue
+        caller = expect_members(item["caller"], {"repository", "workflow_path", "blob_sha256"}, f"release row[{index}] caller")
+        reusable = expect_members(
+            item["reusable"],
+            {"repository", "workflow_path", "commit", "blob_sha256"},
+            f"release row[{index}] reusable",
+        )
+        if (
+            caller["repository"] == FRONTCOMPOSER_REPOSITORY
+            and caller["workflow_path"] == FRONTCOMPOSER_RELEASE_WORKFLOW
+            and caller["blob_sha256"] == caller_sha
+            and reusable["repository"] == FRONTCOMPOSER_REPOSITORY
+            and reusable["workflow_path"] == FRONTCOMPOSER_PUBLISH_WORKFLOW
+            and reusable["blob_sha256"] == publisher_sha
+        ):
+            expected_digest = canonical_digest(
+                {
+                    "stage": item["stage"],
+                    "caller": caller,
+                    "reusable": reusable,
+                    "actions": item["actions"],
+                }
+            )
+            if expect_sha256(item["closure_digest"], f"release row[{index}] closure_digest") != expected_digest:
+                raise ContractError(f"release row[{index}] closure_digest does not match canonical bytes")
+            matches.append(item)
+
+    if len(matches) != 1:
+        raise ContractError(
+            f"candidate release.yml ({caller_sha}) and release-publish.yml ({publisher_sha}) must match exactly one active release policy row (found {len(matches)})"
+        )
+    matched = matches[0]
+    builds_pins: set[str] = set()
+    covered_paths: set[str] = set()
+    for action in matched["actions"]:
+        if action.get("repository") == BUILDS_REPOSITORY and action.get("path") in required_set:
+            covered_paths.add(action["path"])
+            builds_pins.add(expect_commit(action["commit"], f"Builds action {action['path']} commit"))
+    if covered_paths != required_set:
+        raise ContractError(
+            f"matched release policy row does not cover all release_implementation_action_paths: missing {sorted(required_set - covered_paths)}"
+        )
+    if len(builds_pins) != 1:
+        raise ContractError("matched release policy row must pin all qualifying Builds implementation actions to one commit")
+    return {
+        "authorized": True,
+        "closure_digest": matched["closure_digest"],
+        "builds_execution_sha": next(iter(builds_pins)),
+    }
+
+
+def select_exact_push_run(
+    runs: list[dict[str, Any]],
+    *,
+    workflow_path: str,
+    candidate: str,
+    repository: str = FRONTCOMPOSER_REPOSITORY,
+) -> dict[str, Any]:
+    """Select the unique completed successful push run on main for candidate (AD-13)."""
+
+    expected_head = expect_commit(candidate, "candidate commit")
+    expected_repo = expect_identity(repository, "repository")
+    if not isinstance(runs, list):
+        raise ContractError("workflow runs response must be an array")
+    matching: list[dict[str, Any]] = []
+    for row in runs:
+        if not isinstance(row, dict):
+            continue
+        if (
+            row.get("event") == "push"
+            and row.get("head_branch") == "main"
+            and row.get("status") == "completed"
+            and row.get("conclusion") == "success"
+            and row.get("head_sha") == expected_head
+        ):
+            matching.append(row)
+    if len(matching) != 1:
+        raise ContractError(
+            f"expected exactly 1 completed successful push run of {workflow_path} on main for {expected_head}, found {len(matching)}"
+        )
+    selected = matching[0]
+    return {
+        "repository": expected_repo,
+        "workflow_path": workflow_path,
+        "run_id": expect_safe_integer(selected.get("id"), f"{workflow_path} run_id", minimum=1),
+        "run_attempt": expect_safe_integer(selected.get("run_attempt", 1), f"{workflow_path} run_attempt", minimum=1),
+        "event": "push",
+        "branch": "main",
+        "head_sha": expected_head,
+        "conclusion": "success",
+    }
 
 
 def _nuget_url(resource: str) -> None:
@@ -137,7 +393,7 @@ def publish_plan(descriptor: dict[str, Any], authorization_name: str) -> dict[st
     names = [row["asset_name"] for row in descriptor["files"] if row["asset_name"] is not None]
     run = descriptor["release_run"]
     durable = durable_asset_names(run["run_id"], run["run_attempt"], names, authorization_name)
-    return {"version": version, "tag": plan["tag"], "assets": durable}
+    return {"version": version, "tag": plan["tag"], "release_name": plan["release_name"], "assets": durable}
 
 
 def execute_publication(
@@ -174,6 +430,7 @@ def execute_publication(
         if existing.status != 404:
             raise ContractError(f"NuGet version {plan['version']} already exists for {package_id}")
     mark_started()
+    release_name = plan.get("release_name") or plan["version"]
     created = transport.request(
         "POST",
         f"{GITHUB_API}/repos/{owner}/{repository}/releases",
@@ -182,7 +439,7 @@ def execute_publication(
             {
                 "tag_name": plan["tag"],
                 "target_commitish": candidate,
-                "name": plan["version"],
+                "name": release_name,
                 "body": notes,
                 "draft": True,
                 "prerelease": "-" in plan["version"],
@@ -243,8 +500,29 @@ def _github_headers(token: str) -> dict[str, str]:
     }
 
 
+def _resolve_public_ips(host: str) -> list[str]:
+    infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    return sorted({info[4][0] for info in infos})
+
+
+def _assert_public_ips(ips: list[str], host: str) -> None:
+    if not ips:
+        raise ContractError(f"artifact redirect host {host!r} resolved to no IP addresses")
+    for raw_ip in ips:
+        address = ipaddress.ip_address(raw_ip)
+        if (
+            address.is_private
+            or address.is_loopback
+            or address.is_link_local
+            or address.is_multicast
+            or address.is_reserved
+            or address.is_unspecified
+        ):
+            raise ContractError(f"artifact redirect host {host!r} resolved to non-public IP {raw_ip}")
+
+
 def download_archive(url: str, token: str, limit: int = 512 * 1024 * 1024) -> bytes:
-    """Download one raw archive, following at most one credential-free redirect."""
+    """Download one raw archive, following at most one credential-free HTTP 302 redirect."""
 
     import urllib.error
     import urllib.request
@@ -259,9 +537,12 @@ def download_archive(url: str, token: str, limit: int = 512 * 1024 * 1024) -> by
         with opener.open(primary, timeout=60) as response:
             return _read_limited(response, limit)
     except urllib.error.HTTPError as error:
-        if error.code not in {301, 302, 303, 307, 308}:
+        if error.code != 302:
             raise ContractError(f"artifact download failed with HTTP {error.code}") from error
-        redirected, headers = redirected_artifact_request(error.headers.get("Location", ""))
+        redirected, headers = redirected_artifact_request(
+            error.headers.get("Location", ""),
+            resolve_host=_resolve_public_ips,
+        )
         secondary = urllib.request.Request(redirected, headers=headers, method="GET")
         try:
             with opener.open(secondary, timeout=60) as response:
@@ -291,10 +572,42 @@ def artifact_request_headers(token: str) -> dict[str, str]:
     return {"authorization": f"Bearer {token}", "accept": "application/vnd.github+json"}
 
 
-def redirected_artifact_request(location: str) -> tuple[str, dict[str, str]]:
-    """Accept exactly one GitHub-supplied HTTPS redirect with no credential headers."""
+def _allowed_redirect_host(host: str) -> bool:
+    if not host or not host.isascii() or host.endswith(".") or ".." in host:
+        return False
+    lower = host.lower()
+    try:
+        ipaddress.ip_address(lower)
+        return False
+    except ValueError:
+        pass
+    if lower in ARTIFACT_REDIRECT_EXACT_HOSTS:
+        return True
+    for suffix in ARTIFACT_REDIRECT_HOST_SUFFIXES:
+        if lower.endswith(suffix) and len(lower) > len(suffix):
+            prefix = lower[: -len(suffix)]
+            if not prefix.startswith(".") and not prefix.endswith("."):
+                return True
+    return False
+
+
+def redirected_artifact_request(
+    location: str,
+    *,
+    resolve_host: Callable[[str], list[str]] | None = None,
+) -> tuple[str, dict[str, str]]:
+    """Accept exactly one GitHub-supplied HTTPS 302 redirect on the AD-12 storage allowlist."""
 
     parsed = urlsplit(location)
-    if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port not in (None, 443) or not parsed.hostname:
-        raise ContractError("artifact redirect is not a credential-free HTTPS URL")
+    host = parsed.hostname or ""
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or parsed.port not in (None, 443)
+        or not _allowed_redirect_host(host)
+    ):
+        raise ContractError("artifact redirect is outside the allowed credential-free HTTPS storage hosts")
+    if resolve_host is not None:
+        _assert_public_ips(resolve_host(host), host)
     return location, {}

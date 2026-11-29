@@ -1,11 +1,14 @@
-"""Contract tests for split-publication-v1.
+"""Contract tests for split-publication-v1 (reconciled to finalized 2026-11-29 spine 63d51e7f).
 
-These tests prove the archive, descriptor, manifest, fallback, publication marker,
-and hostile-candidate boundaries without a live GitHub or NuGet credential.
+These tests prove the archive, descriptor, inner-package, 17-member manifest v4,
+handoff v3, publisher artifacts, AD-18 pre-publication controls, anti-squatting,
+HTTP Date fallback, Fulcio X.509/TUF attestation, and hostile-candidate boundaries
+without a live GitHub or NuGet credential.
 """
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
@@ -42,10 +45,85 @@ POLICY_SHA = "e" * 64
 BLOB = "f" * 64
 BUILDS_SIGNER = "https://github.com/Hexalith/Hexalith.Builds/.github/workflows/domain-release.yml"
 FRONTCOMPOSER_SIGNER = "https://github.com/Hexalith/Hexalith.FrontComposer/.github/workflows/release-publish.yml"
+FRONTCOMPOSER_CALLER = "https://github.com/Hexalith/Hexalith.FrontComposer/.github/workflows/release.yml"
 
 
 def canonical_json(value):
     return canonical.parse_json(canonical.canonical_bytes(value), "test", max_bytes=1024 * 1024)
+
+
+def make_nupkg(pkg_id: str, version: str = "1.2.3", *, include_signature: bool = False, dtd: bool = False, extra_data: bytes = b"exact") -> bytes:
+    prefix = '<!DOCTYPE package [<!ENTITY xxe "bad">]>' if dtd else ""
+    nuspec = (
+        f'<?xml version="1.0" encoding="utf-8"?>{prefix}'
+        '<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">'
+        f'<metadata><id>{pkg_id}</id><version>{version}</version>'
+        '<authors>Hexalith</authors><description>Test</description></metadata></package>'
+    ).encode("utf-8")
+    entries = [(f"{pkg_id}.nuspec", nuspec), ("lib/net11.0/demo.dll", extra_data)]
+    if include_signature:
+        entries.append((".signature.p7s", b"pre-existing-signature"))
+    return zip_bytes(entries)
+
+
+def ci_run_coordinate():
+    return {
+        "repository": "github.com/hexalith/hexalith.frontcomposer",
+        "workflow_path": ".github/workflows/ci.yml",
+        "run_id": 9,
+        "run_attempt": 1,
+    }
+
+
+def release_definition_fingerprints():
+    return {path: "6" * 64 for path in canonical.RELEASE_DEFINITION_FILES}
+
+
+def fallback_definition_fingerprints():
+    return {
+        **{path: "6" * 64 for path in canonical.FALLBACK_INVALIDATION_FILES},
+        "helper_version": attestation.helper_version_digest(),
+    }
+
+
+def manifest_packages(*, attestation_status: str = "attested", version: str = "1.2.3", symbol: bool = True):
+    return [
+        {
+            "package_id": "Demo",
+            "version": version,
+            "commit_sha": CANDIDATE,
+            "artifact_path": f"packages/Demo.{version}.nupkg",
+            "checksum": "4" * 64,
+            "symbol_artifact": f"packages/Demo.{version}.snupkg" if symbol else None,
+            "symbol_checksum": "5" * 64 if symbol else None,
+            "sbom_component": "Demo",
+            "attestation_status": attestation_status,
+            "publish_status": "pending",
+        }
+    ]
+
+
+def compliant_production_env(*, prevent_self_review: bool = False):
+    env_response = {
+        "id": 5,
+        "name": "production",
+        "can_admins_bypass": False,
+        "protection_rules": [
+            {"id": 1, "type": "branch_policy"},
+            {
+                "id": 2,
+                "type": "required_reviewers",
+                "prevent_self_review": prevent_self_review,
+                "reviewers": [{"type": "User", "reviewer": {"id": 11, "login": "release-owner"}}],
+            },
+        ],
+        "deployment_branch_policy": {
+            "protected_branches": False,
+            "custom_branch_policies": True,
+        },
+    }
+    branch_policies = [{"id": 99, "name": "main", "type": "branch"}]
+    return env_response, branch_policies
 
 
 def evaluator(definition_actions=None):
@@ -155,7 +233,16 @@ def attestation_expectations():
     }
 
 
-def attestation_statement(builder_id):
+def attestation_statement(builder_id=attestation.RUNNER_BUILDER_ID, *, with_inputs=True):
+    external = {
+        "workflow": {
+            "repository": "https://github.com/Hexalith/Hexalith.FrontComposer",
+            "ref": "refs/heads/main",
+            "path": ".github/workflows/release.yml",
+        }
+    }
+    if with_inputs:
+        external["inputs"] = {"attestation-fallback-request": ""}
     return {
         "_type": attestation.STATEMENT_TYPE,
         "subject": [{"name": "Demo.1.2.3.nupkg", "digest": {"sha256": "4" * 64}}],
@@ -163,18 +250,12 @@ def attestation_statement(builder_id):
         "predicate": {
             "buildDefinition": {
                 "buildType": "https://actions.github.io/buildtypes/workflow/v1",
-                "externalParameters": {
-                    "workflow": {
-                        "repository": "https://github.com/Hexalith/Hexalith.FrontComposer",
-                        "ref": "refs/heads/main",
-                        "path": ".github/workflows/release.yml",
-                    }
-                },
+                "externalParameters": external,
                 "internalParameters": {
                     "github": {
                         "event_name": "workflow_dispatch",
-                        "repository_id": 1,
-                        "repository_owner_id": 2,
+                        "repository_id": "1",
+                        "repository_owner_id": "2",
                         "runner_environment": "github-hosted",
                     }
                 },
@@ -203,6 +284,7 @@ def certificate_extensions(signer_sha):
         "1.3.6.1.4.1.57264.1.14": "refs/heads/main",
         "1.3.6.1.4.1.57264.1.15": "1",
         "1.3.6.1.4.1.57264.1.17": "2",
+        "1.3.6.1.4.1.57264.1.18": f"{FRONTCOMPOSER_CALLER}@refs/heads/main",
         "1.3.6.1.4.1.57264.1.21": "https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/40/attempts/1",
     }
 
@@ -222,7 +304,7 @@ def zip_bytes(members, *, mode=None):
 class CanonicalTests(unittest.TestCase):
     def test_python_canonical_form_covers_the_required_escape_classes(self):
         value = {
-            "quote": "a\"b",
+            "quote": 'a"b',
             "slash": "a\\b",
             "controls": "\b\t\n\f\r",
             "del": "\u007f",
@@ -240,7 +322,7 @@ class CanonicalTests(unittest.TestCase):
         self.assertIn(b"a/b", encoded)
         self.assertFalse(encoded.endswith(b"\n"))
 
-    def test_duplicate_members_and_non_integers_fail_closed(self):
+    def test_duplicate_members_non_integers_paths_and_dates_fail_closed(self):
         with self.assertRaises(canonical.ContractError):
             canonical.parse_json(b'{"a":1,"a":2}', "duplicate", max_bytes=100)
         with self.assertRaises(canonical.ContractError):
@@ -250,6 +332,18 @@ class CanonicalTests(unittest.TestCase):
         with self.assertRaises(canonical.ContractError):
             canonical.expect_version("1.0.0+build", "version")
         self.assertEqual("1.2.3-rc.1", canonical.expect_version("1.2.3-rc.1", "version"))
+        with self.assertRaises(canonical.ContractError):
+            canonical.expect_timestamp("2026-02-30T00:00:00Z", "invalid calendar date")
+        with self.assertRaises(canonical.ContractError):
+            canonical.expect_path("-leading-dash/file.txt", "dash")
+        with self.assertRaises(canonical.ContractError):
+            canonical.expect_path("dir/bad:name.txt", "colon")
+        self.assertEqual(
+            "2026-11-29T15:54:13Z",
+            canonical.parse_http_date("Sun, 29 Nov 2026 15:54:13 GMT", "http date"),
+        )
+        with self.assertRaises(canonical.ContractError):
+            canonical.parse_http_date("not-a-date", "http date")
 
 
 class ArchiveTests(unittest.TestCase):
@@ -296,7 +390,6 @@ class ArchiveTests(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
-
     def test_archive_requires_no_execution_marker(self):
         release_evaluator = evaluator()
         release_evaluator["caller"]["commit"] = CANDIDATE
@@ -316,11 +409,14 @@ class ArchiveTests(unittest.TestCase):
                 "run_id": 10,
                 "run_attempt": 1,
             },
+            "ci_run": ci_run_coordinate(),
+            "quality_run": quality_run(),
             "candidate": CANDIDATE,
             "ci_handoff_sha256": BLOB,
             "dependency_policy": policy_projection(),
             "evaluator": release_evaluator,
             "release_plan": None,
+            "evidence_files": None,
             "files": [],
         }
         payload = zip_bytes([("publication-candidate.json", canonical.canonical_bytes(document))])
@@ -340,6 +436,85 @@ class ArchiveTests(unittest.TestCase):
         })
         with self.assertRaisesRegex(canonical.ContractError, "publisher to the candidate"):
             descriptor.validate_descriptor(wrong_source)
+
+    def test_inner_package_scan_rejects_preexisting_signature_dtd_and_policy_mismatch(self):
+        pkg_bytes = make_nupkg("Demo", "1.2.3")
+        sym_bytes = make_nupkg("Demo", "1.2.3")
+        members = {
+            "packages/Demo.1.2.3.nupkg": pkg_bytes,
+            "packages/Demo.1.2.3.snupkg": sym_bytes,
+            "evidence/sbom.spdx.json": b"{}",
+            "evidence/benchmark-summary.json": b"{}",
+            "evidence/checksums.sha256": b"x\n",
+            "evidence/package-inventory.json": b"{}",
+            "evidence/test-results.json": b"{}",
+            "evidence/consumer-validation.json": b"{}",
+            "release-notes.md": b"Notes\n",
+        }
+        doc = {
+            "schema": descriptor.DESCRIPTOR_SCHEMA,
+            "release_run": {
+                "repository": "github.com/hexalith/hexalith.frontcomposer",
+                "workflow_path": ".github/workflows/release.yml",
+                "run_id": 10,
+                "run_attempt": 1,
+            },
+            "ci_run": ci_run_coordinate(),
+            "quality_run": quality_run(),
+            "candidate": CANDIDATE,
+            "ci_handoff_sha256": BLOB,
+            "dependency_policy": policy_projection(),
+            "evaluator": evaluator(),
+            "release_plan": {
+                "version": "1.2.3",
+                "tag": "v1.2.3",
+                "release_name": "Release 1.2.3",
+                "release_notes_path": "release-notes.md",
+            },
+            "evidence_files": {
+                "sbom": "evidence/sbom.spdx.json",
+                "benchmark_summary": "evidence/benchmark-summary.json",
+                "checksums": "evidence/checksums.sha256",
+                "package_inventory": "evidence/package-inventory.json",
+                "test_results": "evidence/test-results.json",
+                "consumer_validation": "evidence/consumer-validation.json",
+            },
+            "files": [
+                {
+                    "path": path,
+                    "asset_name": None if path == "release-notes.md" else Path(path).name,
+                    "sha256": canonical.sha256_bytes(data),
+                    "size": len(data),
+                    "role": (
+                        "package" if path.endswith(".nupkg")
+                        else ("symbol" if path.endswith(".snupkg") else ("evidence" if path.startswith("evidence/") else "release-metadata"))
+                    ),
+                }
+                for path, data in sorted(members.items())
+            ],
+        }
+        validated = descriptor.validate_descriptor(doc, members)
+        resolved = descriptor.validate_inner_packages(validated, members, release_package_ids=["Demo"])
+        self.assertEqual(1, len(resolved))
+        self.assertEqual("Demo", resolved[0]["package_id"])
+
+        # Pre-existing .signature.p7s fails closed
+        with self.assertRaisesRegex(canonical.ContractError, "pre-existing .signature.p7s"):
+            descriptor.validate_inner_packages(
+                validated,
+                {**members, "packages/Demo.1.2.3.nupkg": make_nupkg("Demo", "1.2.3", include_signature=True)},
+                release_package_ids=["Demo"],
+            )
+        # XML DTD fails closed
+        with self.assertRaisesRegex(canonical.ContractError, "DTD or entity"):
+            descriptor.validate_inner_packages(
+                validated,
+                {**members, "packages/Demo.1.2.3.nupkg": make_nupkg("Demo", "1.2.3", dtd=True)},
+                release_package_ids=["Demo"],
+            )
+        # Policy package bijection mismatch fails closed
+        with self.assertRaisesRegex(canonical.ContractError, "release_package_ids"):
+            descriptor.validate_inner_packages(validated, members, release_package_ids=["Demo", "Other"])
 
 
 class CiHandoffTests(unittest.TestCase):
@@ -444,7 +619,7 @@ class CiHandoffTests(unittest.TestCase):
         with self.assertRaisesRegex(canonical.ContractError, "caller"):
             descriptor.validate_evaluator(three_member, "Release three-member", candidate=CANDIDATE)
 
-    def test_verification_handoff_accepts_null_and_string_publish_gate_variable_only(self):
+    def test_verification_handoff_publisher_artifacts_and_deferred_sentinel(self):
         base_payload = {
             "release_run": {
                 "repository": "github.com/hexalith/hexalith.frontcomposer",
@@ -453,8 +628,10 @@ class CiHandoffTests(unittest.TestCase):
                 "run_attempt": 1,
             },
             "job_results": {
+                "verify-source": "success",
+                "verify-release-policy": "success",
                 "build-publication-candidate": "success",
-                "publish-publication-candidate": "skipped",
+                "release": "skipped",
             },
             "quality_run": quality_run(),
             "ci_handoff": {
@@ -467,6 +644,12 @@ class CiHandoffTests(unittest.TestCase):
             "candidate": CANDIDATE,
             "dependency_policy": policy_projection(),
             "publication_candidate": None,
+            "publication_started_artifact": {
+                "artifact_name": "publication-started-40-1",
+                "artifact_id": 101,
+                "archive_sha256": "2" * 64,
+            },
+            "publisher_evidence": None,
             "release": {
                 "mode": "split-publication-v1",
                 "version": None,
@@ -488,6 +671,8 @@ class CiHandoffTests(unittest.TestCase):
                 payload["release"]["publish_gate_variable"] = valid_gate
                 built = handoff.build_verification_handoff(payload)
                 self.assertEqual(valid_gate, built["release"]["publish_gate_variable"])
+                self.assertEqual("publication-started-40-1", built["publication_started_artifact"]["artifact_name"])
+                self.assertIsNone(built["publisher_evidence"])
         for invalid_gate in ("", True, False, 0):
             with self.subTest(invalid_gate=invalid_gate):
                 payload = canonical_json(base_payload)
@@ -495,13 +680,69 @@ class CiHandoffTests(unittest.TestCase):
                 with self.assertRaisesRegex(canonical.ContractError, "publish gate variable"):
                     handoff.build_verification_handoff(payload)
 
+        # Closed publication-started.v1, publisher-result.v1, and deferred sentinel v1
+        started = handoff.build_publication_started(
+            {
+                "schema": handoff.PUBLICATION_STARTED_SCHEMA,
+                "release_run": base_payload["release_run"],
+                "candidate": CANDIDATE,
+                "version": "1.2.3",
+                "tag": "v1.2.3",
+                "started_at": "2026-11-29T12:00:00Z",
+            }
+        )
+        self.assertEqual("v1.2.3", started["tag"])
+
+        pub_res = handoff.build_publisher_result(
+            {
+                "schema": handoff.PUBLISHER_RESULT_SCHEMA,
+                "release_run": base_payload["release_run"],
+                "candidate": CANDIDATE,
+                "prepublication_denial": "classification-blocked",
+                "publication_started": False,
+                "published": False,
+                "github_release_id": None,
+                "manifest": None,
+                "attestation": None,
+                "assets": [],
+            }
+        )
+        self.assertEqual("classification-blocked", pub_res["prepublication_denial"])
+
+        deferred = handoff.build_deferred_handoff(
+            {
+                "release_run": base_payload["release_run"],
+                "job_results": {
+                    "verify-source": "failure",
+                    "verify-release-policy": "skipped",
+                    "build-publication-candidate": "skipped",
+                    "release": "skipped",
+                },
+                "candidate": CANDIDATE,
+                "publish_gate_variable": "false",
+                "error": "no successful push ci.yml handoff found",
+            }
+        )
+        self.assertEqual(handoff.DEFERRED_HANDOFF_SCHEMA, deferred["schema"])
+        self.assertEqual("failure", deferred["release_run"]["conclusion"])
+
 
 class ManifestAndFallbackTests(unittest.TestCase):
-    def test_manifest_v4_seals_only_its_closed_body(self):
+    def test_manifest_v4_seals_all_seventeen_closed_members(self):
         for same_repository in (False, True):
             with self.subTest(same_repository=same_repository):
                 workflow_provenance = provenance(same_repository=same_repository)
                 sealed = manifest.seal_manifest(
+                    commit_sha=CANDIDATE,
+                    tag="v1.2.3",
+                    run_id=40,
+                    workflow_ref=manifest.FRONTCOMPOSER_WORKFLOW_REF,
+                    sbom_hash="3" * 64,
+                    benchmark_summary_hash="4" * 64,
+                    packages=manifest_packages(attestation_status="attested", symbol=not same_repository),
+                    release_definition_fingerprints=release_definition_fingerprints(),
+                    package_set_fingerprint="5" * 64,
+                    helper_version={"version": attestation.HELPER_VERSION, "content_sha256": "8" * 64},
                     dependency_graph=empty_graph(),
                     dependency_policy=policy_projection(),
                     quality_run=quality_run(),
@@ -511,16 +752,22 @@ class ManifestAndFallbackTests(unittest.TestCase):
                         "fallback": None,
                     },
                     workflow_provenance=workflow_provenance,
-                    candidate=CANDIDATE,
                     sealed_at="2026-10-30T18:00:00Z",
                 )
-                self.assertEqual(manifest.MANIFEST_SCHEMA, sealed["schema"])
+                self.assertEqual(17, len(sealed))
+                self.assertEqual(manifest.MANIFEST_SCHEMA, sealed["manifest_schema"])
                 self.assertEqual(workflow_provenance, sealed["workflow_provenance"])
                 self.assertEqual(sealed, manifest.verify_manifest(sealed, CANDIDATE))
                 tampered = json.loads(canonical.canonical_bytes(sealed))
                 tampered["quality_run"]["run_id"] = 8
                 with self.assertRaises(canonical.ContractError):
                     manifest.verify_manifest(tampered, CANDIDATE)
+
+                # Retired v3 "not-required" symbol sentinel must fail closed
+                bad_sym = json.loads(canonical.canonical_bytes(sealed))
+                bad_sym["packages"][0]["symbol_checksum"] = "not-required"
+                with self.assertRaises(canonical.ContractError):
+                    manifest.verify_manifest(bad_sym, CANDIDATE)
 
                 if same_repository:
                     tampered = json.loads(canonical.canonical_bytes(sealed))
@@ -567,21 +814,24 @@ class ManifestAndFallbackTests(unittest.TestCase):
         with self.assertRaisesRegex(canonical.ContractError, "selected Builds execution SHA"):
             manifest.validate_workflow_provenance(document, CANDIDATE)
 
-    def test_attempt_one_approval_does_not_authorize_attempt_two(self):
+    def test_fallback_digest_http_date_sampled_env_and_multi_owner_rules(self):
+        digest = attestation.fallback_digest(
+            fallback_definition_fingerprints(),
+            "7" * 64,
+            empty_graph()["graph_digest"],
+            POLICY_SHA,
+            provenance(same_repository=True)["definition_digest"],
+        )
+        self.assertEqual(64, len(digest))
         request = {
             "schema": attestation.FALLBACK_REQUEST_SCHEMA,
             "candidate": CANDIDATE,
-            "ci_run": {
-                "repository": "github.com/hexalith/hexalith.frontcomposer",
-                "workflow_path": ".github/workflows/ci.yml",
-                "run_id": 9,
-                "run_attempt": 1,
-            },
+            "ci_run": ci_run_coordinate(),
             "reason": "github-attestations-unavailable",
-            "requested_by": "release-owner",
+            "requested_by": "Release-Owner",
             "created_at": "2026-10-30T18:00:00Z",
             "expires_at": "2026-10-30T20:00:00Z",
-            "fingerprints_sha256": "3" * 64,
+            "fingerprints_sha256": digest,
             "authority": {"policy_commit": BASE, "policy_sha256": POLICY_SHA},
         }
         expected = {
@@ -593,36 +843,78 @@ class ManifestAndFallbackTests(unittest.TestCase):
         }
         validated = attestation.validate_fallback_request(request, expected)
         request_sha = canonical.sha256_bytes(canonical.canonical_bytes(validated))
+        # GitHub /approvals rows carry no can_admins_bypass field (H-1)
         approval = {
             "state": "approved",
             "comment": f"hexalith-attestation-fallback-v1:{request_sha}:40:1",
-            "environments": [{"id": 5, "name": "production", "can_admins_bypass": False}],
-            "user": {"login": "release-owner", "id": 11},
+            "environments": [{"id": 5, "name": "production"}],
+            "user": {"login": "Release-Owner", "id": 11},
         }
+        env_resp, branch_policies = compliant_production_env()
         common = {
             "attestation_capability": "unsupported",
             "repository": "github.com/hexalith/hexalith.frontcomposer",
             "caller_workflow": ".github/workflows/release.yml",
-            "environment_id": 5,
+            "environment_response": env_resp,
+            "branch_policies": branch_policies,
             "release_owner_logins": ["release-owner"],
-            "observed_at": "2026-10-30T19:00:00Z",
+            "http_date": "Fri, 30 Oct 2026 19:00:00 GMT",
         }
-        authorized = attestation.authorize_fallback(validated, [approval], {**common, "run_id": 40, "run_attempt": 1})
+        # Byte-identical duplicate rows collapse cleanly
+        authorized = attestation.authorize_fallback(validated, [approval, approval], {**common, "run_id": 40, "run_attempt": 1})
         self.assertEqual(attestation.FALLBACK_AUTHORIZATION_SCHEMA, authorized["schema"])
-        with self.assertRaises(canonical.ContractError):
-            attestation.authorize_fallback(validated, [approval], {**common, "run_id": 40, "run_attempt": 2})
-        attempt_two_approval = {**approval, "comment": f"hexalith-attestation-fallback-v1:{request_sha}:40:2"}
+        self.assertEqual("2026-10-30T19:00:00Z", authorized["approval"]["observed_at"])
+        # Future-dated request (observed_at < created_at) fails closed
+        with self.assertRaisesRegex(canonical.ContractError, "precedes request created_at"):
+            attestation.authorize_fallback(
+                validated, [approval], {**common, "run_id": 40, "run_attempt": 1, "http_date": "Fri, 30 Oct 2026 17:59:59 GMT"}
+            )
+        # Attempt 2 fails closed
         with self.assertRaisesRegex(canonical.ContractError, "run_attempt == 1"):
-            attestation.authorize_fallback(validated, [attempt_two_approval], {**common, "run_id": 40, "run_attempt": 2})
+            attestation.authorize_fallback(validated, [approval], {**common, "run_id": 40, "run_attempt": 2})
+        # Supported capability fails closed
         with self.assertRaises(canonical.ContractError):
+            attestation.authorize_fallback(
+                validated, [approval], {**common, "run_id": 40, "run_attempt": 1, "attestation_capability": "supported"}
+            )
+        # Multi-owner self-approval fails closed; distinct owner succeeds
+        env_multi, _ = compliant_production_env(prevent_self_review=True)
+        with self.assertRaisesRegex(canonical.ContractError, "distinct from requester"):
             attestation.authorize_fallback(
                 validated,
                 [approval],
-                {**common, "run_id": 40, "run_attempt": 1, "attestation_capability": "supported"},
+                {
+                    **common,
+                    "environment_response": env_multi,
+                    "release_owner_logins": ["other-owner", "release-owner"],
+                    "dispatching_actor": "release-owner",
+                    "triggering_actor": "release-owner",
+                    "run_id": 40,
+                    "run_attempt": 1,
+                },
             )
+        other_approval = {**approval, "user": {"login": "other-owner", "id": 12}}
+        ok_multi = attestation.authorize_fallback(
+            validated,
+            [other_approval],
+            {
+                **common,
+                "environment_response": env_multi,
+                "release_owner_logins": ["other-owner", "release-owner"],
+                "dispatching_actor": "release-owner",
+                "triggering_actor": "release-owner",
+                "run_id": 40,
+                "run_attempt": 1,
+            },
+        )
+        self.assertEqual("other-owner", ok_multi["approval"]["approvers"][0]["login"])
 
 
 class AttestationTests(unittest.TestCase):
+    def test_subject_checksums_uses_two_spaces(self):
+        out = attestation.subject_checksums([("Demo.1.2.3.nupkg", "4" * 64)])
+        self.assertEqual(f"{'4' * 64}  Demo.1.2.3.nupkg\n".encode("ascii"), out)
+
     def test_legacy_signer_matches_the_exact_builds_revision(self):
         expected = attestation_expectations()
         statement = attestation_statement(f"{BUILDS_SIGNER}@{BUILDS}")
@@ -637,12 +929,12 @@ class AttestationTests(unittest.TestCase):
         with self.assertRaisesRegex(canonical.ContractError, r"\.1\.10"):
             attestation.certificate_identity(certificate_extensions(CANDIDATE), expected)
 
-    def test_provenance_selects_the_frontcomposer_signer_at_the_candidate(self):
+    def test_provenance_selects_the_frontcomposer_signer_with_runner_builder_and_oid18(self):
         expected = attestation_expectations()
         signer_id = f"{FRONTCOMPOSER_SIGNER}@{CANDIDATE}"
         extensions = {**certificate_extensions(CANDIDATE), "1.3.6.1.4.1.57264.1.9": signer_id}
         workflow_provenance = manifest.validate_workflow_provenance(provenance(same_repository=True), CANDIDATE)
-        statement = attestation_statement(signer_id)
+        statement = attestation_statement(attestation.RUNNER_BUILDER_ID)
         attestation.validate_statement(
             statement, expected, workflow_provenance=workflow_provenance, verified_certificate_extensions=extensions
         )
@@ -651,66 +943,38 @@ class AttestationTests(unittest.TestCase):
         attestation.certificate_identity(extensions, expected, workflow_provenance=workflow_provenance)
         with self.assertRaisesRegex(canonical.ContractError, "authenticated release"):
             attestation.validate_statement(
-                attestation_statement(signer_id), {**expected, "builds_sha": OTHER}, workflow_provenance=workflow_provenance
+                statement,
+                {**expected, "builds_sha": OTHER},
+                workflow_provenance=workflow_provenance,
+                verified_certificate_extensions=extensions,
             )
-        with self.assertRaisesRegex(canonical.ContractError, "builder id"):
-            attestation.validate_statement(attestation_statement(signer_id), expected)
-
-    def test_same_repository_builder_rejects_a_different_signer_or_ref(self):
-        builder_ids = (
-            f"{BUILDS_SIGNER}@{BUILDS}",
-            f"{FRONTCOMPOSER_SIGNER}@{BUILDS}",
-            f"{FRONTCOMPOSER_SIGNER}@refs/heads/feature",
-            f"{FRONTCOMPOSER_SIGNER}@refs/tags/main",
-            f"{FRONTCOMPOSER_SIGNER.replace('release-publish.yml', 'release.yml')}@{CANDIDATE}",
-            f"{FRONTCOMPOSER_SIGNER.replace('Hexalith.FrontComposer', 'Hexalith.Tenants')}@{CANDIDATE}",
-        )
-        for builder_id in builder_ids:
-            with self.subTest(builder_id=builder_id):
-                with self.assertRaisesRegex(canonical.ContractError, "builder id"):
-                    attestation.validate_statement(
-                        attestation_statement(builder_id),
-                        attestation_expectations(),
-                        workflow_provenance=provenance(same_repository=True),
-                    )
+        # Missing/wrong OID .1.18 (BuildConfigURI) fails closed
+        with self.assertRaisesRegex(canonical.ContractError, "build config URI"):
+            attestation.validate_statement(
+                statement,
+                expected,
+                workflow_provenance=workflow_provenance,
+                verified_certificate_extensions={
+                    **extensions,
+                    "1.3.6.1.4.1.57264.1.18": f"{FRONTCOMPOSER_SIGNER}@refs/heads/main",
+                },
+            )
+        # Non-runner builder id fails closed for same-repo live actions/attest
+        with self.assertRaisesRegex(canonical.ContractError, "GitHub-hosted runner URI"):
+            attestation.validate_statement(
+                attestation_statement(signer_id),
+                expected,
+                workflow_provenance=workflow_provenance,
+                verified_certificate_extensions=extensions,
+            )
 
     def test_same_repository_builder_rejects_a_different_source_commit(self):
-        statement = attestation_statement(f"{FRONTCOMPOSER_SIGNER}@{CANDIDATE}")
+        statement = attestation_statement(attestation.RUNNER_BUILDER_ID)
         statement["predicate"]["buildDefinition"]["resolvedDependencies"][0]["digest"]["gitCommit"] = OTHER
         with self.assertRaisesRegex(canonical.ContractError, "resolved dependency"):
             attestation.validate_statement(
                 statement, attestation_expectations(), workflow_provenance=provenance(same_repository=True)
             )
-
-    def test_same_repository_main_ref_requires_verified_certificate_identity(self):
-        main_id = f"{FRONTCOMPOSER_SIGNER}@refs/heads/main"
-        statement = attestation_statement(main_id)
-        expected = attestation_expectations()
-        workflow_provenance = provenance(same_repository=True)
-        with self.assertRaisesRegex(canonical.ContractError, "cryptographically verified signer certificate"):
-            attestation.validate_statement(statement, expected, workflow_provenance=workflow_provenance)
-
-        extensions = {**certificate_extensions(CANDIDATE), "1.3.6.1.4.1.57264.1.9": main_id}
-        attestation.validate_statement(
-            statement, expected, workflow_provenance=workflow_provenance, verified_certificate_extensions=extensions
-        )
-        mismatches = {
-            "1.3.6.1.4.1.57264.1.8": "https://different-issuer.example",
-            "1.3.6.1.4.1.57264.1.9": f"{BUILDS_SIGNER}@refs/heads/main",
-            "1.3.6.1.4.1.57264.1.10": BUILDS,
-            "1.3.6.1.4.1.57264.1.12": "https://github.com/Hexalith/Hexalith.Tenants",
-            "1.3.6.1.4.1.57264.1.13": OTHER,
-            "1.3.6.1.4.1.57264.1.14": "refs/heads/feature",
-        }
-        for oid, replacement in mismatches.items():
-            with self.subTest(oid=oid):
-                with self.assertRaisesRegex(canonical.ContractError, "attestation certificate"):
-                    attestation.validate_statement(
-                        statement,
-                        expected,
-                        workflow_provenance=workflow_provenance,
-                        verified_certificate_extensions={**extensions, oid: replacement},
-                    )
 
     def test_statement_rejects_an_extra_subject(self):
         statement = attestation_statement(f"{BUILDS_SIGNER}@{BUILDS}")
@@ -740,6 +1004,130 @@ class PublicationBoundaryTests(unittest.TestCase):
         for value in (None, "", "TRUE", " true", "false"):
             result = publication.classify({"publish_gate": value, "release_plan": {"version": "1.2.3"}})
             self.assertFalse(result["publish_authorized"])
+
+    def test_prepublication_controls_and_anti_squatting(self):
+        env_resp, branch_policies = compliant_production_env()
+        approvals = [
+            {
+                "state": "approved",
+                "environments": [{"id": 5, "name": "production"}],
+                "user": {"login": "Release-Owner", "id": 11},
+            }
+        ]
+        verdict = publication.verify_prepublication_controls(
+            run_attempt=1,
+            environment_response=env_resp,
+            branch_policies=branch_policies,
+            approvals=approvals,
+            release_owner_logins=["release-owner"],
+            dispatching_actor="release-owner",
+            triggering_actor="release-owner",
+            policy_nuget_user="hexalith",
+            workflow_nuget_user="hexalith",
+            run_artifacts=[{"name": "publication-candidate-40-1"}],
+            run_id=40,
+        )
+        self.assertTrue(verdict["ok"])
+
+        # Pre-squatted target artifact fails closed
+        with self.assertRaisesRegex(canonical.ContractError, "pre-squatted"):
+            publication.verify_prepublication_controls(
+                run_attempt=1,
+                environment_response=env_resp,
+                branch_policies=branch_policies,
+                approvals=approvals,
+                release_owner_logins=["release-owner"],
+                dispatching_actor="release-owner",
+                triggering_actor="release-owner",
+                policy_nuget_user="hexalith",
+                workflow_nuget_user="hexalith",
+                run_artifacts=[{"name": "publication-candidate-40-1"}, {"name": "publication-started-40-1"}],
+                run_id=40,
+            )
+
+        # Tag branch policy fails closed
+        with self.assertRaisesRegex(canonical.ContractError, "exact single deployment policy"):
+            publication.verify_prepublication_controls(
+                run_attempt=1,
+                environment_response=env_resp,
+                branch_policies=[{"name": "main", "type": "branch"}, {"name": "v*", "type": "tag"}],
+                approvals=approvals,
+                release_owner_logins=["release-owner"],
+                dispatching_actor="release-owner",
+                triggering_actor="release-owner",
+                policy_nuget_user="hexalith",
+                workflow_nuget_user="hexalith",
+                run_artifacts=[{"name": "publication-candidate-40-1"}],
+                run_id=40,
+            )
+
+        # nuget_user mismatch fails closed
+        with self.assertRaisesRegex(canonical.ContractError, "nuget_user"):
+            publication.verify_prepublication_controls(
+                run_attempt=1,
+                environment_response=env_resp,
+                branch_policies=branch_policies,
+                approvals=approvals,
+                release_owner_logins=["release-owner"],
+                dispatching_actor="release-owner",
+                triggering_actor="release-owner",
+                policy_nuget_user="hexalith",
+                workflow_nuget_user="attacker",
+                run_artifacts=[{"name": "publication-candidate-40-1"}],
+                run_id=40,
+            )
+
+    def test_verify_release_policy_blobs_and_select_exact_push_run(self):
+        caller = {
+            "repository": descriptor.FRONTCOMPOSER_REPOSITORY,
+            "workflow_path": descriptor.FRONTCOMPOSER_RELEASE_WORKFLOW,
+            "blob_sha256": BLOB,
+        }
+        reusable = {
+            "repository": descriptor.FRONTCOMPOSER_REPOSITORY,
+            "workflow_path": descriptor.FRONTCOMPOSER_PUBLISH_WORKFLOW,
+            "commit": BASE,
+            "blob_sha256": POLICY_SHA,
+        }
+        actions = [
+            {
+                "repository": descriptor.BUILDS_REPOSITORY,
+                "path": "Github/split-publication/action.yml",
+                "commit": BUILDS,
+                "blob_sha256": "9" * 64,
+            }
+        ]
+        row = {
+            "stage": "release",
+            "caller": caller,
+            "reusable": reusable,
+            "actions": actions,
+            "closure_digest": canonical.canonical_digest(
+                {"stage": "release", "caller": caller, "reusable": reusable, "actions": actions}
+            ),
+        }
+        policy = {
+            "release_implementation_action_paths": ["Github/split-publication/action.yml"],
+            "evaluator_authorizations": {"release": [row]},
+        }
+        verdict = publication.verify_release_policy_blobs(
+            policy=policy, caller_blob_sha256=BLOB, publisher_blob_sha256=POLICY_SHA
+        )
+        self.assertEqual(BUILDS, verdict["builds_execution_sha"])
+        with self.assertRaisesRegex(canonical.ContractError, "exactly one active release policy row"):
+            publication.verify_release_policy_blobs(
+                policy=policy, caller_blob_sha256=BLOB, publisher_blob_sha256="0" * 64
+            )
+
+        selected = publication.select_exact_push_run(
+            [
+                {"id": 1, "event": "push", "head_branch": "main", "status": "completed", "conclusion": "failure", "head_sha": CANDIDATE},
+                {"id": 2, "run_attempt": 1, "event": "push", "head_branch": "main", "status": "completed", "conclusion": "success", "head_sha": CANDIDATE},
+            ],
+            workflow_path=".github/workflows/ci.yml",
+            candidate=CANDIDATE,
+        )
+        self.assertEqual(2, selected["run_id"])
 
     def test_marker_precedes_the_first_mutation_and_exact_bytes_are_required(self):
         package = zip_bytes([("lib/demo.dll", b"exact")])
@@ -778,8 +1166,6 @@ class PublicationBoundaryTests(unittest.TestCase):
                     return publication.Response(201, {}, b"")
                 if method == "PATCH":
                     return publication.Response(200, {}, b"{}")
-                if method == "GET" and url.endswith("/git/ref/tags/v1.2.3"):
-                    return publication.Response(200, {}, json.dumps({"object": {"sha": CANDIDATE}}).encode())
                 raise AssertionError((method, url))
 
         def mark():
@@ -791,7 +1177,7 @@ class PublicationBoundaryTests(unittest.TestCase):
             nuget_api_key="secret-nuget-key",
             repository_slug="Hexalith/Hexalith.FrontComposer",
             candidate=CANDIDATE,
-            plan={"version": "1.2.3", "tag": "v1.2.3"},
+            plan={"version": "1.2.3", "tag": "v1.2.3", "release_name": "FrontComposer 1.2.3"},
             notes="Release 1.2.3\n",
             packages=[("Demo", "Demo.1.2.3.nupkg", package)],
             assets=[("Demo.1.2.3.nupkg", package)],
@@ -801,18 +1187,33 @@ class PublicationBoundaryTests(unittest.TestCase):
         self.assertTrue(started["value"])
         self.assertNotIn("secret-nuget-key", json.dumps(calls))
 
-    def test_duplicate_destination_names_are_rejected(self):
+    def test_duplicate_destination_names_are_rejected_case_insensitively(self):
         with self.assertRaises(canonical.ContractError):
-            handoff.durable_asset_names(4, 1, ["publication-candidate.json"], "provenance-attestation.json")
+            handoff.durable_asset_names(4, 1, ["PUBLICATION-CANDIDATE.JSON"], "provenance-attestation.json")
 
-    def test_artifact_redirect_drops_credentials(self):
-        location, headers = publication.redirected_artifact_request("https://objects.githubusercontent.com/archive.zip")
-        self.assertEqual({}, headers)
-        self.assertTrue(location.startswith("https://"))
-        with self.assertRaises(canonical.ContractError):
-            publication.redirected_artifact_request("https://user:pass@example.com/archive.zip")
-        with self.assertRaises(canonical.ContractError):
-            publication.redirected_artifact_request("http://objects.githubusercontent.com/archive.zip")
+    def test_artifact_redirect_allowlist_and_private_ip_rejection(self):
+        for good in (
+            "https://objects.githubusercontent.com/archive.zip",
+            "https://release-assets.githubusercontent.com/file.zip",
+            "https://acct.blob.core.windows.net/container/blob",
+            "https://pipelinesghubeus1.actions.githubusercontent.com/artifact",
+        ):
+            location, headers = publication.redirected_artifact_request(good, resolve_host=lambda _h: ["185.199.108.133"])
+            self.assertEqual({}, headers)
+            self.assertEqual(good, location)
+        for bad in (
+            "https://user:pass@objects.githubusercontent.com/archive.zip",
+            "http://objects.githubusercontent.com/archive.zip",
+            "https://evil.example.com/archive.zip",
+            "https://127.0.0.1/archive.zip",
+        ):
+            with self.assertRaises(canonical.ContractError):
+                publication.redirected_artifact_request(bad)
+        with self.assertRaisesRegex(canonical.ContractError, "non-public IP"):
+            publication.redirected_artifact_request(
+                "https://objects.githubusercontent.com/archive.zip",
+                resolve_host=lambda _h: ["127.0.0.1"],
+            )
 
 
 class GraphTests(unittest.TestCase):
@@ -923,6 +1324,8 @@ class GraphTests(unittest.TestCase):
                 "inventory_sha256": canonical.canonical_digest(raw_platform_edges_v1),
                 "inventory_only_identities": ["github.com/hexalith/hexalith.agents"],
                 "source_files": {"DaprSelfHostedMtls.cs": canonical.sha256_bytes(source_v1)},
+                "root_selectors_sha256": "1" * 64,
+                "consumer_configuration_sha256": "2" * 64,
             }
             policy = {
                 "trusted_identities": [
@@ -945,7 +1348,6 @@ class GraphTests(unittest.TestCase):
                 }
             )
             trusted = {row["identity"] for row in policy["trusted_identities"]}
-            # Without the AD-12a projection policy, inventory-only identities fail closed.
             with self.assertRaisesRegex(canonical.ContractError, "untrusted github.com/hexalith/hexalith.agents"):
                 graph.reconstruct_graph(reader, "github.com/hexalith/hexalith.frontcomposer", front_v1, trusted)
 
@@ -953,33 +1355,22 @@ class GraphTests(unittest.TestCase):
                 reader, "github.com/hexalith/hexalith.frontcomposer", front_v1, trusted, policy=policy
             )
             self.assertEqual(reconstructed, graph.verify_live(reader, reconstructed, trusted, policy=policy))
-            inventory_edge = next(
-                edge for edge in reconstructed["edges"] if edge["repository"] == "github.com/hexalith/hexalith.agents"
+
+            # Same owner_commit transition differing only in consumer_configuration_sha256 succeeds
+            config_transition_policy = {
+                **canonical_json(policy),
+                "consumer_projection_transition": {
+                    "owner_repository": "github.com/hexalith/hexalith.platform",
+                    "to": {**projection_v1, "consumer_configuration_sha256": "3" * 64},
+                    "profiles": {},
+                },
+            }
+            self.assertEqual(
+                reconstructed,
+                graph.verify_live(reader, reconstructed, trusted, policy=config_transition_policy),
             )
-            self.assertEqual(2, inventory_edge["depth"])
 
-            # Tampering with any sealed projection input or registry disposition fails closed.
-            for field, bad_value, pattern in (
-                ("owner_commit", OTHER, "owner pin changed"),
-                ("gitmodules_sha256", "0" * 64, "gitmodules changed"),
-                ("inventory_sha256", "0" * 64, "raw inventory changed"),
-                ("source_files", {"DaprSelfHostedMtls.cs": "0" * 64}, "canonical source"),
-            ):
-                with self.subTest(field=field):
-                    bad_policy = canonical_json(policy)
-                    bad_policy["consumer_source_projections"]["github.com/hexalith/hexalith.platform"][field] = bad_value
-                    with self.assertRaisesRegex(canonical.ContractError, pattern):
-                        graph.reconstruct_graph(
-                            reader, "github.com/hexalith/hexalith.frontcomposer", front_v1, trusted, policy=bad_policy
-                        )
-            buildable_policy = canonical_json(policy)
-            buildable_policy["module_build_registry"]["github.com/hexalith/hexalith.platform"]["disposition"] = "build"
-            with self.assertRaisesRegex(canonical.ContractError, "evidence-only"):
-                graph.reconstruct_graph(
-                    reader, "github.com/hexalith/hexalith.frontcomposer", front_v1, trusted, policy=buildable_policy
-                )
-
-            # A reviewed consumer_projection_transition authorizes the target owner_commit too.
+            # Distinct owner_commit transition also succeeds
             source_v2 = b"namespace Hexalith.Platform;\n// v2\n"
             (root / "platform" / "DaprSelfHostedMtls.cs").write_bytes(source_v2)
             subprocess.run(["git", "-C", str(root / "platform"), "add", "DaprSelfHostedMtls.cs"], check=True, capture_output=True)

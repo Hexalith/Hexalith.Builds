@@ -5088,7 +5088,7 @@ var { ASN1Obj } = require_dist3();
 var { TrustedRoot } = require_dist();
 var { Verifier, toSignedEntity, toTrustMaterial } = require_dist4();
 var fulcio = "1.3.6.1.4.1.57264.1.";
-var identityOids = new Set([8, 9, 10, 11, 12, 13, 14, 15, 17, 21].map((id) => fulcio + id));
+var identityOids = new Set([8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 21].map((id) => fulcio + id));
 function verifyBundle(bundle, trustedRoot) {
   if (bundle.mediaType !== "application/vnd.dev.sigstore.bundle.v0.3+json" || bundle.dsseEnvelope?.payloadType !== "application/vnd.in-toto+json" || bundle.dsseEnvelope.signatures?.length !== 1) {
     throw new Error("expected one in-toto DSSE signature in a Sigstore v0.3 bundle");

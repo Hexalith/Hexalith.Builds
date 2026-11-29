@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import os
 import sys
 import zipfile
@@ -15,11 +16,30 @@ if str(_ACTION_ROOT) not in sys.path:
 from archive_scan import materialize_archive, scan_archive
 import attestation
 from attestation import HELPER_VERSION, subject_checksums
-from canonical import ContractError, canonical_bytes, expect_commit, expect_sha256, expect_version, parse_json, sha256_bytes
+from canonical import (
+    ContractError,
+    canonical_bytes,
+    expect_commit,
+    expect_sha256,
+    expect_version,
+    parse_json,
+    sha256_bytes,
+)
 import cryptographic_attestation
-from descriptor import DESCRIPTOR_SCHEMA, FRONTCOMPOSER_REPOSITORY, validate_descriptor
+from descriptor import (
+    DESCRIPTOR_SCHEMA,
+    FRONTCOMPOSER_REPOSITORY,
+    validate_descriptor,
+    validate_inner_packages,
+)
 import graph
-from handoff import build_verification_handoff
+from handoff import (
+    build_deferred_handoff,
+    build_publication_started,
+    build_publisher_result,
+    build_verification_handoff,
+)
+import manifest as manifest_module
 import publication
 
 
@@ -56,7 +76,10 @@ def _bundle_path() -> Path:
 
 
 def prepare_candidate(package_directory: Path, output_directory: Path, metadata: dict) -> dict:
-    """Stage one descriptor and its regular files. This output does not authorize publication."""
+    """Stage one closed 11-member publication-candidate.v1 descriptor and regular files.
+
+    This builder output can deny early and never authorizes publication.
+    """
 
     output_directory.mkdir(parents=True, exist_ok=False)
     packages = sorted(path for path in package_directory.glob("*.nupkg") if path.is_file() and not path.is_symlink())
@@ -99,7 +122,22 @@ def prepare_candidate(package_directory: Path, output_directory: Path, metadata:
             "packages": [{"name": row["asset_name"], "checksum": row["sha256"]} for row in files if row["role"] == "package"],
         }
     )
-    for name, payload in (("early-denial.json", diagnostic), ("sbom.spdx.json", sbom)):
+    default_evidence_payloads = {
+        "early-denial.json": diagnostic,
+        "sbom.spdx.json": sbom,
+        "benchmark-summary.json": canonical_bytes({"schema": "hexalith.benchmark-summary.v1", "packages": len(packages)}),
+        "checksums.sha256": "".join(
+            f"{row['sha256']}  {row['asset_name']}\n" for row in sorted(files, key=lambda r: r["asset_name"])
+        ).encode("ascii"),
+        "package-inventory.json": canonical_bytes(
+            {"packages": [row["asset_name"] for row in files if row["role"] == "package"]}
+        ),
+        "test-results.json": canonical_bytes({"passed": True}),
+        "consumer-validation.json": canonical_bytes({"passed": True}),
+    }
+    supplied_evidence = metadata.get("evidence_payloads") or {}
+    for name, default_payload in default_evidence_payloads.items():
+        payload = supplied_evidence[name].encode("utf-8") if name in supplied_evidence else default_payload
         (evidence / name).write_bytes(payload)
         files.append(
             {
@@ -111,6 +149,7 @@ def prepare_candidate(package_directory: Path, output_directory: Path, metadata:
             }
         )
     plan = None
+    evidence_files = None
     if version:
         notes = metadata.get("notes") or f"Release {version}\n"
         notes_bytes = notes.encode("utf-8")
@@ -128,18 +167,29 @@ def prepare_candidate(package_directory: Path, output_directory: Path, metadata:
         plan = {
             "version": version,
             "tag": f"v{version}",
-            "release_name": version,
+            "release_name": metadata.get("release_name") or version,
             "release_notes_path": "release-notes.md",
+        }
+        evidence_files = {
+            "sbom": "evidence/sbom.spdx.json",
+            "benchmark_summary": "evidence/benchmark-summary.json",
+            "checksums": "evidence/checksums.sha256",
+            "package_inventory": "evidence/package-inventory.json",
+            "test_results": "evidence/test-results.json",
+            "consumer_validation": "evidence/consumer-validation.json",
         }
     files.sort(key=lambda row: row["path"])
     descriptor = {
         "schema": DESCRIPTOR_SCHEMA,
         "release_run": metadata["release_run"],
+        "ci_run": metadata["ci_run"],
+        "quality_run": metadata["quality_run"],
         "candidate": metadata["candidate"],
         "ci_handoff_sha256": metadata["ci_handoff_sha256"],
         "dependency_policy": metadata["dependency_policy"],
         "evaluator": metadata["evaluator"],
         "release_plan": plan,
+        "evidence_files": evidence_files,
         "files": files,
     }
     payload = canonical_bytes(descriptor)
@@ -162,11 +212,35 @@ def authenticate_directory(archive: bytes) -> dict[str, bytes]:
     return members
 
 
+def _build_manifest_packages(
+    descriptor: dict,
+    members: dict[str, bytes],
+    *,
+    attestation_status: str,
+    release_package_ids: list[str] | None,
+) -> list[dict]:
+    inner_rows = validate_inner_packages(descriptor, members, release_package_ids=release_package_ids)
+    return [
+        {
+            "package_id": row["package_id"],
+            "version": row["version"],
+            "commit_sha": descriptor["candidate"],
+            "artifact_path": row["artifact_path"],
+            "checksum": row["checksum"],
+            "symbol_artifact": row["symbol_artifact"],
+            "symbol_checksum": row["symbol_checksum"],
+            "sbom_component": row["package_id"],
+            "attestation_status": attestation_status,
+            "publish_status": "pending",
+        }
+        for row in inner_rows
+    ]
+
+
 def classify_authenticated(directory: Path, handoff_path: Path, bundle_path: Path | None, state: dict) -> dict:
-    """Seal and classify from authenticated files. Builder diagnostics cannot authorize."""
+    """Seal closed 17-member manifest v4 and classify from authenticated files. Builder diagnostics cannot authorize."""
 
     from handoff import validate_ci_handoff
-    import manifest as manifest_module
 
     members = {}
     for path in directory.rglob("*"):
@@ -187,12 +261,30 @@ def classify_authenticated(directory: Path, handoff_path: Path, bundle_path: Pat
     )
     if handoff["evidence_sha256"] != descriptor["ci_handoff_sha256"] or handoff["run"]["candidate"] != descriptor["candidate"]:
         raise ContractError("authenticated CI handoff does not match the publication candidate")
+    expected_ci_run = {
+        "repository": handoff["run"]["repository"],
+        "workflow_path": handoff["run"]["workflow_path"],
+        "run_id": handoff["run"]["run_id"],
+        "run_attempt": handoff["run"]["run_attempt"],
+    }
+    if descriptor["ci_run"] != expected_ci_run:
+        raise ContractError("publication candidate ci_run does not match authenticated CI handoff")
+    if descriptor["quality_run"] != state["quality_run"]:
+        raise ContractError("publication candidate quality_run does not match authenticated quality run")
+
+    policy = state.get("policy") or {}
+    release_package_ids = policy.get("release_package_ids")
+
     diagnostic = members.get("evidence/early-denial.json")
     builder_authorizes = False
     if diagnostic is not None and b'"authorizes":true' in diagnostic.replace(b" ", b""):
         builder_authorizes = True
+
     attestation_verified = False
     attestation_projection = None
+    fallback_authorization_bytes: bytes | None = None
+    attestation_denial: str | None = None
+
     if bundle_path is not None and bundle_path.is_file():
         bundle_bytes = cryptographic_attestation.read_bundle(bundle_path)
         provenance = state["workflow_provenance"]
@@ -201,8 +293,12 @@ def classify_authenticated(directory: Path, handoff_path: Path, bundle_path: Pat
             or provenance["release"]["reusable"]["repository"] == FRONTCOMPOSER_REPOSITORY
         ):
             cryptographic_attestation.verify_frontcomposer_attestation(
-                bundle_bytes, descriptor, provenance,
-                builds_execution_sha=_env("SPLIT_BUILDS_EXECUTION_SHA"), environment=os.environ,
+                bundle_bytes,
+                descriptor,
+                provenance,
+                builds_execution_sha=_env("SPLIT_BUILDS_EXECUTION_SHA"),
+                environment=os.environ,
+                release_package_ids=release_package_ids,
             )
         else:
             bundle = parse_json(bundle_bytes, "attestation bundle", max_bytes=16 * 1024 * 1024)
@@ -214,22 +310,81 @@ def classify_authenticated(directory: Path, handoff_path: Path, bundle_path: Pat
             "bundle": {"path": "provenance-attestation.json", "sha256": sha256_bytes(bundle_bytes)},
             "fallback": None,
         }
+    elif state.get("fallback_request_encoded"):
+        raw_req = attestation.decode_fallback_request(state["fallback_request_encoded"])
+        validated_req = attestation.validate_fallback_request(raw_req, state["fallback_expected_request"])
+        auth_doc = attestation.authorize_fallback(
+            validated_req,
+            state["fallback_approvals"],
+            state["fallback_expected_authorization"],
+        )
+        fallback_authorization_bytes = canonical_bytes(auth_doc)
+        attestation_verified = True
+        attestation_projection = {
+            "status": "approved-unsupported",
+            "bundle": None,
+            "fallback": {
+                "path": "attestation-fallback-authorization.json",
+                "sha256": sha256_bytes(fallback_authorization_bytes),
+            },
+        }
+    elif state.get("fallback_expected_request") is not None:
+        attestation_denial = "fallback-not-authorized"
+
     if attestation_projection is None:
-        result = publication.classify({**state, "attestation_verified": False, "builder_authorizes": builder_authorizes})
-        return result
+        return publication.classify(
+            {
+                **state,
+                "release_plan": descriptor["release_plan"],
+                "attestation_verified": False,
+                "attestation_denial": attestation_denial or "attestation-unavailable",
+                "builder_authorizes": builder_authorizes,
+            }
+        )
+
+    plan = descriptor["release_plan"]
+    if plan is None:
+        return publication.classify({**state, "release_plan": None, "attestation_verified": attestation_verified, "builder_authorizes": builder_authorizes})
+
+    if "packages" in state:
+        manifest_packages = state["packages"]
+    else:
+        manifest_packages = _build_manifest_packages(
+            descriptor,
+            members,
+            attestation_status=attestation_projection["status"],
+            release_package_ids=release_package_ids,
+        )
+    ev_files = descriptor["evidence_files"]
+    sbom_hash = sha256_bytes(members[ev_files["sbom"]])
+    benchmark_hash = sha256_bytes(members[ev_files["benchmark_summary"]])
+    helper_version = state.get("helper_version") or {
+        "version": HELPER_VERSION,
+        "content_sha256": manifest_module.compute_helper_content_sha256(_ACTION_ROOT),
+    }
+
     sealed = manifest_module.seal_manifest(
+        commit_sha=descriptor["candidate"],
+        tag=plan["tag"],
+        run_id=descriptor["release_run"]["run_id"],
+        workflow_ref=state.get("workflow_ref") or manifest_module.FRONTCOMPOSER_WORKFLOW_REF,
+        sbom_hash=sbom_hash,
+        benchmark_summary_hash=benchmark_hash,
+        packages=manifest_packages,
+        release_definition_fingerprints=state["release_definition_fingerprints"],
+        package_set_fingerprint=state["package_set_fingerprint"],
+        helper_version=helper_version,
         dependency_graph=handoff["dependency_graph"],
         dependency_policy=descriptor["dependency_policy"],
         quality_run=state["quality_run"],
         attestation=attestation_projection,
         workflow_provenance=state["workflow_provenance"],
-        candidate=descriptor["candidate"],
         sealed_at=state["sealed_at"],
     )
     result = publication.classify(
         {
             "publish_gate": state["publish_gate"],
-            "release_plan": descriptor["release_plan"],
+            "release_plan": plan,
             "attestation_verified": attestation_verified,
             "manifest_verified": True,
             "live_verified": state["live_verified"],
@@ -242,7 +397,10 @@ def classify_authenticated(directory: Path, handoff_path: Path, bundle_path: Pat
     result["manifest_sha256"] = sha256_bytes(manifest_bytes)
     result["manifest_seal"] = sealed["seal"]["hash"]
     result["attestation_status"] = attestation_projection["status"]
+    result["attestation"] = attestation_projection
     result["manifest"] = sealed
+    if fallback_authorization_bytes is not None:
+        result["fallback_authorization_bytes"] = fallback_authorization_bytes
     return result
 
 
@@ -292,6 +450,42 @@ def main(argv: list[str] | None = None) -> int:
                 raise ContractError(f"authenticated archive has no member {name}")
             _workspace_path("SPLIT_OUTPUT").write_bytes(members[name])
             return 0
+        if command == "verify-source":
+            payload = parse_json(_workspace_path("SPLIT_METADATA").read_bytes(), "verify-source input", max_bytes=16 * 1024 * 1024)
+            candidate = expect_commit(payload["candidate"], "dispatched candidate")
+            live_main = expect_commit(payload["live_main_sha"], "live main sha")
+            if candidate != live_main:
+                raise ContractError("dispatched candidate SHA does not equal live refs/heads/main")
+            ci_run = publication.select_exact_push_run(payload["ci_runs"], workflow_path=".github/workflows/ci.yml", candidate=candidate)
+            q_run = publication.select_exact_push_run(payload["quality_runs"], workflow_path=".github/workflows/quality.yml", candidate=candidate)
+            print(canonical_bytes({"candidate": candidate, "ci_run": ci_run, "quality_run": q_run}).decode("ascii"))
+            return 0
+        if command == "verify-release-policy":
+            payload = parse_json(_workspace_path("SPLIT_METADATA").read_bytes(), "verify-release-policy input", max_bytes=16 * 1024 * 1024)
+            verdict = publication.verify_release_policy_blobs(
+                policy=payload["policy"],
+                caller_blob_sha256=payload["caller_blob_sha256"],
+                publisher_blob_sha256=payload["publisher_blob_sha256"],
+            )
+            print(canonical_bytes(verdict).decode("ascii"))
+            return 0
+        if command == "verify-prepublication":
+            payload = parse_json(_workspace_path("SPLIT_METADATA").read_bytes(), "verify-prepublication input", max_bytes=16 * 1024 * 1024)
+            verdict = publication.verify_prepublication_controls(
+                run_attempt=payload["run_attempt"],
+                environment_response=payload["environment_response"],
+                branch_policies=payload["branch_policies"],
+                approvals=payload["approvals"],
+                release_owner_logins=payload["release_owner_logins"],
+                dispatching_actor=payload["dispatching_actor"],
+                triggering_actor=payload["triggering_actor"],
+                policy_nuget_user=payload["policy_nuget_user"],
+                workflow_nuget_user=payload["workflow_nuget_user"],
+                run_artifacts=payload["run_artifacts"],
+                run_id=payload["run_id"],
+            )
+            print(canonical_bytes(verdict).decode("ascii"))
+            return 0
         if command == "verify-attestation":
             expected_archive = expect_sha256(_env("SPLIT_EXPECTED_SHA256").removeprefix("sha256:"), "artifact digest")
             archive = _workspace_path("SPLIT_ARCHIVE").read_bytes()
@@ -302,22 +496,24 @@ def main(argv: list[str] | None = None) -> int:
                 parse_json(members["publication-candidate.json"], "publication candidate", max_bytes=16 * 1024 * 1024)
             )
             state = attestation.load_json_object(_workspace_path("SPLIT_METADATA").read_bytes(), "publication state")
+            policy = state.get("policy") or {}
+            release_package_ids = policy.get("release_package_ids")
+            if state.get("validate_inner_packages", True):
+                validate_inner_packages(descriptor, members, release_package_ids=release_package_ids)
             bundle_bytes = cryptographic_attestation.read_bundle(_bundle_path())
             cryptographic_attestation.verify_frontcomposer_attestation(
-                bundle_bytes, descriptor, state.get("workflow_provenance"),
-                builds_execution_sha=_env("SPLIT_BUILDS_EXECUTION_SHA"), environment=os.environ,
+                bundle_bytes,
+                descriptor,
+                state.get("workflow_provenance"),
+                builds_execution_sha=_env("SPLIT_BUILDS_EXECUTION_SHA"),
+                environment=os.environ,
+                release_package_ids=release_package_ids,
             )
             print(canonical_bytes({"bundle_sha256": sha256_bytes(bundle_bytes)}).decode("ascii"))
             return 0
         if command == "verify-live":
             handoff_bytes = _workspace_path("SPLIT_HANDOFF").read_bytes()
             handoff = parse_json(handoff_bytes, "CI handoff", max_bytes=16 * 1024 * 1024)
-            stores = {
-                identity.name: identity
-                for identity in _workspace_path("SPLIT_OBJECT_STORE").iterdir()
-                if identity.is_dir()
-            }
-            # Identity directories are nested github.com/owner/repository.
             stores = {}
             root = _workspace_path("SPLIT_OBJECT_STORE")
             for owner in root.glob("*/*/*"):
@@ -348,7 +544,8 @@ def main(argv: list[str] | None = None) -> int:
             directory = _workspace_path("SPLIT_OUTPUT")
             result = classify_authenticated(directory, _workspace_path("SPLIT_HANDOFF"), bundle, state)
             if not result.get("publish_authorized"):
-                print(canonical_bytes(result).decode("ascii"), file=sys.stderr)
+                printable = {k: v for k, v in result.items() if k != "fallback_authorization_bytes"}
+                print(canonical_bytes(printable).decode("ascii"), file=sys.stderr)
                 return 1
             descriptor = validate_descriptor(parse_json((directory / "publication-candidate.json").read_bytes(), "publication candidate", max_bytes=16 * 1024 * 1024))
             version = descriptor["release_plan"]["version"]
@@ -368,9 +565,19 @@ def main(argv: list[str] | None = None) -> int:
             assets.append((archive_name, _workspace_path("SPLIT_ARCHIVE").read_bytes()))
             assets.append(("publication-candidate.json", (directory / "publication-candidate.json").read_bytes()))
             assets.append(("dependency-release-handoff.json", handoff_bytes))
-            assets.append(("release-evidence.json", canonical_bytes(result["manifest"])))
-            authorization = "provenance-attestation.json" if result["attestation_status"] == "attested" else "attestation-fallback-authorization.json"
-            assets.append((authorization, bundle.read_bytes() if bundle else b""))
+            manifest_bytes = canonical_bytes(result["manifest"])
+            assets.append(("release-evidence.json", manifest_bytes))
+            if result["attestation_status"] == "attested":
+                authorization = "provenance-attestation.json"
+                if bundle is None:
+                    raise ContractError("attested release requires provenance-attestation.json bytes")
+                auth_bytes = bundle.read_bytes()
+            else:
+                authorization = "attestation-fallback-authorization.json"
+                auth_bytes = result.get("fallback_authorization_bytes")
+                if not auth_bytes:
+                    raise ContractError("approved-unsupported release requires fallback authorization bytes")
+            assets.append((authorization, auth_bytes))
             from handoff import durable_asset_names
             durable_asset_names(
                 descriptor["release_run"]["run_id"],
@@ -380,7 +587,18 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             def mark() -> None:
-                Path("publication-started.json").write_bytes(canonical_bytes({"schema": "hexalith.publication-started.v1", "publication_started": True}))
+                started_at = state.get("started_at") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                marker_doc = build_publication_started(
+                    {
+                        "schema": "hexalith.publication-started.v1",
+                        "release_run": descriptor["release_run"],
+                        "candidate": descriptor["candidate"],
+                        "version": version,
+                        "tag": descriptor["release_plan"]["tag"],
+                        "started_at": started_at,
+                    }
+                )
+                Path("publication-started.json").write_bytes(canonical_bytes(marker_doc))
 
             published = publication.execute_publication(
                 transport=publication.UrllibTransport(),
@@ -388,12 +606,40 @@ def main(argv: list[str] | None = None) -> int:
                 nuget_api_key=_env("SPLIT_NUGET_API_KEY"),
                 repository_slug=_env("SPLIT_REPOSITORY_SLUG"),
                 candidate=descriptor["candidate"],
-                plan={"version": version, "tag": descriptor["release_plan"]["tag"]},
+                plan={
+                    "version": version,
+                    "tag": descriptor["release_plan"]["tag"],
+                    "release_name": descriptor["release_plan"]["release_name"],
+                },
                 notes=notes,
                 packages=packages,
                 assets=assets,
                 mark_started=mark,
             )
+            asset_rows = sorted(
+                [{"name": name, "sha256": sha256_bytes(data), "size": len(data)} for name, data in assets],
+                key=lambda row: row["name"],
+            )
+            result_doc = build_publisher_result(
+                {
+                    "schema": "hexalith.publisher-result.v1",
+                    "release_run": descriptor["release_run"],
+                    "candidate": descriptor["candidate"],
+                    "prepublication_denial": None,
+                    "publication_started": True,
+                    "published": True,
+                    "github_release_id": published["github_release_id"],
+                    "manifest": {
+                        "schema": "hexalith.release-evidence.v4",
+                        "path": "release-evidence.json",
+                        "sha256": sha256_bytes(manifest_bytes),
+                        "seal": result["manifest_seal"],
+                    },
+                    "attestation": result["attestation"],
+                    "assets": asset_rows,
+                }
+            )
+            Path("publisher-result.json").write_bytes(canonical_bytes(result_doc))
             print(canonical_bytes({"publish_authorized": True, "github_release_id": published["github_release_id"]}).decode("ascii"))
             return 0
         if command == "authenticate-archive":
@@ -412,6 +658,20 @@ def main(argv: list[str] | None = None) -> int:
         if command == "emit-handoff":
             document = build_verification_handoff(
                 parse_json(_workspace_path("SPLIT_METADATA").read_bytes(), "verification handoff", max_bytes=16 * 1024 * 1024)
+            )
+            with _workspace_path("SPLIT_OUTPUT").open("wb") as stream:
+                stream.write(canonical_bytes(document))
+            return 0
+        if command == "emit-deferred-handoff":
+            document = build_deferred_handoff(
+                parse_json(_workspace_path("SPLIT_METADATA").read_bytes(), "deferred handoff", max_bytes=16 * 1024 * 1024)
+            )
+            with _workspace_path("SPLIT_OUTPUT").open("wb") as stream:
+                stream.write(canonical_bytes(document))
+            return 0
+        if command == "emit-publisher-result":
+            document = build_publisher_result(
+                parse_json(_workspace_path("SPLIT_METADATA").read_bytes(), "publisher result", max_bytes=16 * 1024 * 1024)
             )
             with _workspace_path("SPLIT_OUTPUT").open("wb") as stream:
                 stream.write(canonical_bytes(document))

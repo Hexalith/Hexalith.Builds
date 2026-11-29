@@ -7,7 +7,7 @@ const { TrustedRoot } = require('@sigstore/protobuf-specs');
 const { Verifier, toSignedEntity, toTrustMaterial } = require('@sigstore/verify');
 
 const fulcio = '1.3.6.1.4.1.57264.1.';
-const identityOids = new Set([8, 9, 10, 11, 12, 13, 14, 15, 17, 21].map(id => fulcio + id));
+const identityOids = new Set([8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 21].map(id => fulcio + id));
 
 function verifyBundle(bundle, trustedRoot) {
   if (bundle.mediaType !== 'application/vnd.dev.sigstore.bundle.v0.3+json' ||
