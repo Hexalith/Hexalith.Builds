@@ -31,6 +31,7 @@ MAX_EDGES = 4096
 MAX_LS_TREE_BYTES = 64 * 1024 * 1024
 MAX_GITMODULES_BYTES = 1024 * 1024
 MAX_CATALOG_BYTES = 4 * 1024 * 1024
+MAX_CONTRACT_BLOB_BYTES = 16 * 1024 * 1024
 
 
 class ObjectReader(Protocol):
@@ -201,37 +202,130 @@ def _gitlinks(reader: ObjectReader, identity: str, commit: str) -> list[tuple[st
     return links
 
 
-def verify_live(reader: ObjectReader, sealed: dict[str, Any], trusted: set[str]) -> dict[str, Any]:
+def _select_consumer_projection(
+    policy: dict[str, Any] | None,
+    owner: str,
+    owner_commit: str,
+    trusted: set[str],
+) -> dict[str, Any] | None:
+    """Return the active AD-12a projection endpoint for a depth-2 owner, or None."""
+
+    if not policy:
+        return None
+    projections = policy.get("consumer_source_projections")
+    if projections is None:
+        return None
+    if not isinstance(projections, dict):
+        raise ContractError("consumer_source_projections must be a JSON object")
+    current = projections.get(owner)
+    if current is None:
+        return None
+    registry = policy.get("module_build_registry")
+    if isinstance(registry, dict):
+        owner_row = registry.get(owner)
+        if not isinstance(owner_row, dict) or owner_row.get("disposition") != "evidence-only":
+            raise ContractError(f"{owner} consumer projection owner must remain evidence-only")
+    candidates = [current]
+    transition = policy.get("consumer_projection_transition")
+    if transition is not None:
+        if not isinstance(transition, dict):
+            raise ContractError("consumer_projection_transition must be a JSON object")
+        if transition.get("owner_repository") == owner:
+            target = transition.get("to")
+            if not isinstance(target, dict):
+                raise ContractError("consumer_projection_transition target must be a JSON object")
+            if target.get("owner_commit") == current.get("owner_commit"):
+                raise ContractError("consumer_projection_transition target must name a distinct owner_commit")
+            candidates.append(target)
+    matched = [row for row in candidates if isinstance(row, dict) and row.get("owner_commit") == owner_commit]
+    if len(matched) != 1:
+        raise ContractError(f"{owner}@{owner_commit}: consumer source projection owner pin changed")
+    row = matched[0]
+    expect_commit(row.get("owner_commit"), f"{owner} projection owner_commit")
+    expect_sha256(row.get("gitmodules_sha256"), f"{owner} projection gitmodules_sha256")
+    expect_sha256(row.get("inventory_sha256"), f"{owner} projection inventory_sha256")
+    inventory_only = row.get("inventory_only_identities")
+    if not isinstance(inventory_only, list):
+        raise ContractError(f"{owner} projection inventory_only_identities must be an array")
+    normalized_inventory_only = [
+        expect_identity(item, f"{owner} inventory_only_identities[{index}]")
+        for index, item in enumerate(inventory_only)
+    ]
+    if (
+        normalized_inventory_only != sorted(normalized_inventory_only)
+        or len(normalized_inventory_only) != len(set(normalized_inventory_only))
+    ):
+        raise ContractError(f"{owner} projection inventory_only_identities must be unique and sorted")
+    if set(normalized_inventory_only) & trusted:
+        raise ContractError(f"{owner} projection inventory_only_identities must be disjoint from global trust")
+    source_files = row.get("source_files")
+    if not isinstance(source_files, dict) or not source_files:
+        raise ContractError(f"{owner} projection source_files must be a nonempty object")
+    for source_path, source_digest in source_files.items():
+        expect_path(source_path, f"{owner} projection source_files path", max_depth=16, max_bytes=240)
+        expect_sha256(source_digest, f"{owner} projection source_files[{source_path}]")
+    return row
+
+
+def verify_live(
+    reader: ObjectReader,
+    sealed: dict[str, Any],
+    trusted: set[str],
+    *,
+    policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Reconstruct the v1 graph and require it to match the sealed envelope."""
 
     expected = validate_graph(sealed)
-    actual = reconstruct_graph(reader, expected["root"]["repository"], expected["root"]["commit"], trusted)
+    actual = reconstruct_graph(
+        reader,
+        expected["root"]["repository"],
+        expected["root"]["commit"],
+        trusted,
+        policy=policy,
+    )
     if actual != expected:
         raise ContractError("live dependency graph does not match the sealed CI handoff graph")
     return actual
 
 
-def reconstruct_graph(reader: ObjectReader, root_identity: str, root_commit: str, trusted: set[str]) -> dict[str, Any]:
-    """Reconstruct a v1 graph from exact Git objects and trusted identities."""
+def reconstruct_graph(
+    reader: ObjectReader,
+    root_identity: str,
+    root_commit: str,
+    trusted: set[str],
+    *,
+    policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Reconstruct a v1 graph from exact Git objects, trusted identities, and AD-12a projections."""
 
     if root_identity not in trusted:
         raise ContractError(f"{root_identity} is not an active-policy trusted identity")
     edges: list[dict[str, Any]] = []
 
     def add_edges(owner: str, owner_commit: str, depth: int) -> list[tuple[str, str]]:
+        projection = _select_consumer_projection(policy, owner, owner_commit, trusted) if depth == 2 else None
+        raw_gitmodules: bytes | None = None
         mapping: dict[str, str] = {}
         try:
-            mapping = _parse_gitmodules(reader.blob(owner, owner_commit, ".gitmodules", MAX_GITMODULES_BYTES))
+            raw_gitmodules = reader.blob(owner, owner_commit, ".gitmodules", MAX_GITMODULES_BYTES)
+            mapping = _parse_gitmodules(raw_gitmodules)
         except FileNotFoundError:
             mapping = {}
+        if projection is not None:
+            if raw_gitmodules is None or sha256_bytes(raw_gitmodules) != projection["gitmodules_sha256"]:
+                raise ContractError(f"{owner}@{owner_commit}: sealed consumer inventory .gitmodules changed")
+        allowed_identities = trusted if projection is None else (trusted | set(projection["inventory_only_identities"]))
         discovered = []
-        for path, commit in _gitlinks(reader, owner, owner_commit):
+        raw_owner_edges: list[dict[str, Any]] = []
+        links = sorted(_gitlinks(reader, owner, owner_commit), key=lambda item: item[0])
+        for path, commit in links:
             if path not in mapping:
                 raise ContractError(f"{owner}@{owner_commit} gitlink {path} has no .gitmodules mapping")
             identity = mapping[path]
-            if identity not in trusted:
+            if identity not in allowed_identities:
                 raise ContractError(f"{owner}@{owner_commit} gitlink {path} resolves to untrusted {identity}")
-            edge: dict[str, Any] = {
+            raw_edge: dict[str, Any] = {
                 "owner_repository": owner,
                 "owner_commit": owner_commit,
                 "path": path,
@@ -239,16 +333,36 @@ def reconstruct_graph(reader: ObjectReader, root_identity: str, root_commit: str
                 "commit": commit,
                 "depth": depth,
             }
-            if identity == BUILDS_IDENTITY:
-                catalog = reader.blob(identity, commit, CATALOG_PATH, MAX_CATALOG_BYTES)
+            raw_owner_edges.append(raw_edge)
+            discovered.append((identity, commit))
+        mapped_paths = set(mapping)
+        link_paths = {path for path, _commit in links}
+        if mapped_paths != link_paths:
+            raise ContractError(f"{owner}@{owner_commit} .gitmodules mappings do not match its gitlinks")
+        if projection is not None:
+            if canonical_digest(raw_owner_edges) != projection["inventory_sha256"]:
+                raise ContractError(f"{owner}@{owner_commit}: sealed consumer raw inventory changed")
+            untrusted = sorted({edge["repository"] for edge in raw_owner_edges} - trusted)
+            if untrusted != projection["inventory_only_identities"]:
+                raise ContractError(f"{owner}@{owner_commit}: inventory-only identity set changed")
+            for source_path, expected_digest in projection["source_files"].items():
+                try:
+                    source_blob = reader.blob(owner, owner_commit, source_path, MAX_CONTRACT_BLOB_BYTES)
+                except FileNotFoundError as error:
+                    raise ContractError(
+                        f"{owner}@{owner_commit}: consumer canonical source {source_path!r} is missing"
+                    ) from error
+                if sha256_bytes(source_blob) != expected_digest:
+                    raise ContractError(
+                        f"{owner}@{owner_commit}: consumer canonical source {source_path!r} changed"
+                    )
+        for raw_edge in raw_owner_edges:
+            edge = dict(raw_edge)
+            if edge["repository"] == BUILDS_IDENTITY:
+                catalog = reader.blob(edge["repository"], edge["commit"], CATALOG_PATH, MAX_CATALOG_BYTES)
                 edge["catalog_sha256"] = sha256_bytes(catalog)
                 edge["catalog_contract_version"] = None
             edges.append(edge)
-            discovered.append((identity, commit))
-        mapped_paths = set(mapping)
-        link_paths = {path for path, _commit in _gitlinks(reader, owner, owner_commit)}
-        if mapped_paths != link_paths:
-            raise ContractError(f"{owner}@{owner_commit} .gitmodules mappings do not match its gitlinks")
         return discovered
 
     depth1 = add_edges(root_identity, root_commit, 1)

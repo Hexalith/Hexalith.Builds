@@ -42,19 +42,17 @@ def validate_evaluator(
     from canonical import canonical_digest
 
     evaluator = expect_members(value, {"caller", "reusable", "actions", "definition_digest"}, context)
-    caller_members = {"repository", "workflow_path", "blob_sha256"}
-    caller_value = evaluator["caller"]
-    if ci or (isinstance(caller_value, dict) and "commit" in caller_value):
-        caller_members.add("commit")
-    caller = expect_members(caller_value, caller_members, f"{context} caller")
+    caller = expect_members(
+        evaluator["caller"],
+        {"repository", "workflow_path", "commit", "blob_sha256"},
+        f"{context} caller",
+    )
     expect_identity(caller["repository"], f"{context} caller repository")
     expect_path(caller["workflow_path"], f"{context} caller workflow", max_depth=16, max_bytes=240)
+    caller_commit = expect_commit(caller["commit"], f"{context} caller commit")
     expect_sha256(caller["blob_sha256"], f"{context} caller blob")
-    caller_commit = None
-    if "commit" in caller:
-        caller_commit = expect_commit(caller["commit"], f"{context} caller commit")
-        if candidate is not None and caller_commit != candidate:
-            raise ContractError(f"{context} caller commit does not match the candidate")
+    if candidate is not None and caller_commit != candidate:
+        raise ContractError(f"{context} caller commit does not match the candidate")
     reusable = expect_members(
         evaluator["reusable"],
         {"repository", "workflow_path", "commit", "blob_sha256"},

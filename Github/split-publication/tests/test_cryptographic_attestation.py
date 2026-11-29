@@ -163,6 +163,14 @@ class CryptographicAttestationTests(unittest.TestCase):
         self.assertEqual((1, ""), (status, output))
         self.assertIn("current Release candidate and attempt", error)
 
+    def test_command_rejects_governed_rerun_attempt_two_even_when_descriptor_matches(self):
+        self.environment["GITHUB_RUN_ATTEMPT"] = "2"
+        self.release_run["run_attempt"] = 2
+        self.document["release_run"] = self.release_run
+        status, output, error = self.verify("valid")
+        self.assertEqual((1, ""), (status, output))
+        self.assertIn("run_attempt == 1", error)
+
     def test_command_rejects_wrong_upload_digest_or_changed_package_bytes(self):
         status, output, error = self.verify("valid", archive_digest="0" * 64)
         self.assertEqual((1, ""), (status, output))

@@ -178,6 +178,8 @@ def classify_authenticated(directory: Path, handoff_path: Path, bundle_path: Pat
         parse_json(members["publication-candidate.json"], "publication candidate", max_bytes=16 * 1024 * 1024),
         members,
     )
+    if descriptor["release_run"]["run_attempt"] != 1:
+        raise ContractError("governed Release attempts require release_run.run_attempt == 1")
     handoff_bytes = handoff_path.read_bytes()
     handoff = validate_ci_handoff(
         parse_json(handoff_bytes, "CI handoff", max_bytes=16 * 1024 * 1024),
@@ -323,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
                     stores["/".join(owner.relative_to(root).parts)] = owner
             policy = parse_json(_workspace_path("SPLIT_METADATA").read_bytes(), "active policy", max_bytes=16 * 1024 * 1024)
             trusted = {row["identity"] for row in policy["trusted_identities"]}
-            graph.verify_live(graph.GitDirectoryReader(stores), handoff["dependency_graph"], trusted)
+            graph.verify_live(graph.GitDirectoryReader(stores), handoff["dependency_graph"], trusted, policy=policy)
             return 0
         if command == "release-authenticated":
             bundle = _bundle_path() if os.environ.get("SPLIT_BUNDLE") else None
@@ -335,7 +337,13 @@ def main(argv: list[str] | None = None) -> int:
             for owner in root.glob("*/*/*"):
                 if owner.is_dir():
                     stores["/".join(owner.relative_to(root).parts)] = owner
-            graph.verify_live(graph.GitDirectoryReader(stores), handoff["dependency_graph"], {row["identity"] for row in state["policy"]["trusted_identities"]})
+            policy = state["policy"]
+            graph.verify_live(
+                graph.GitDirectoryReader(stores),
+                handoff["dependency_graph"],
+                {row["identity"] for row in policy["trusted_identities"]},
+                policy=policy,
+            )
             state["live_verified"] = True
             directory = _workspace_path("SPLIT_OUTPUT")
             result = classify_authenticated(directory, _workspace_path("SPLIT_HANDOFF"), bundle, state)

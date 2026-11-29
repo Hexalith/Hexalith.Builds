@@ -172,6 +172,11 @@ def build_verification_handoff(value: dict[str, Any]) -> dict[str, Any]:
             "seal": expect_sha256(manifest["seal"], "handoff manifest seal"),
         }
     attestation = None if value["attestation"] is None else value["attestation"]
+    gate_value = release["publish_gate_variable"]
+    if gate_value is not None:
+        gate_value = expect_string(gate_value, "publish gate variable")
+        if not gate_value:
+            raise ContractError("publish gate variable must be a nonempty string or null")
     candidate = expect_commit(value["candidate"], "handoff candidate")
     document = {
         "schema": VERIFICATION_HANDOFF_SCHEMA,
@@ -188,7 +193,7 @@ def build_verification_handoff(value: dict[str, Any]) -> dict[str, Any]:
             "github_release_id": release["github_release_id"],
             "publication_started": release["publication_started"],
             "published": release["published"],
-            "publish_gate_variable": expect_string(release["publish_gate_variable"], "publish gate variable"),
+            "publish_gate_variable": gate_value,
         },
         "prepublication_denial": denial,
         "manifest": manifest,

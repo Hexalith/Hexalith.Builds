@@ -43,7 +43,7 @@ DEFINITION_FILES = (
     "eng/release_prepublish.py",
     "eng/workflow_source_closure.py",
 )
-HELPER_VERSION = "1.0.0"
+HELPER_VERSION = "1.1.0"
 
 
 def helper_version_digest() -> str:
@@ -371,6 +371,8 @@ def authorize_fallback(request: dict[str, Any], approvals: list[dict[str, Any]],
 
     if expected["attestation_capability"] != "unsupported":
         raise ContractError("attestation fallback is unavailable while attestation capability is supported")
+    if expect_safe_integer(expected["run_attempt"], "fallback release run_attempt", minimum=1) != 1:
+        raise ContractError("governed Release attempts require release_run.run_attempt == 1")
     request_sha = sha256_bytes(canonical_bytes(request))
     comment = (
         f"hexalith-attestation-fallback-v1:{request_sha}:{expected['run_id']}:{expected['run_attempt']}"

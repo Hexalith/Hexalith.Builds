@@ -87,6 +87,8 @@ def verify_frontcomposer_attestation(
     }
     if descriptor["candidate"] != candidate or descriptor["release_run"] != release_run:
         raise ContractError("authenticated descriptor does not match the current Release candidate and attempt")
+    if run_attempt != 1:
+        raise ContractError("governed Release attempts require release_run.run_attempt == 1")
 
     provenance = validate_workflow_provenance(workflow_provenance, candidate)
     release = provenance["release"]

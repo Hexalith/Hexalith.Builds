@@ -53,6 +53,7 @@ def evaluator(definition_actions=None):
         "caller": {
             "repository": "github.com/hexalith/hexalith.frontcomposer",
             "workflow_path": ".github/workflows/release.yml",
+            "commit": CANDIDATE,
             "blob_sha256": BLOB,
         },
         "reusable": {
@@ -384,6 +385,116 @@ class CiHandoffTests(unittest.TestCase):
                     self.assertEqual(ci_evaluator, verified["evaluator"])
                     self.assertEqual(canonical.sha256_bytes(raw), verified["evidence_sha256"])
 
+    def test_wire_evaluator_requires_four_member_caller_and_matches_spine_golden_vectors(self):
+        ci_wire = {
+            "caller": {
+                "repository": "github.com/hexalith/hexalith.frontcomposer",
+                "workflow_path": ".github/workflows/ci.yml",
+                "commit": "1" * 40,
+                "blob_sha256": "a" * 64,
+            },
+            "reusable": {
+                "repository": "github.com/hexalith/hexalith.builds",
+                "workflow_path": ".github/workflows/domain-ci.yml",
+                "commit": "2" * 40,
+                "blob_sha256": "b" * 64,
+            },
+            "actions": [
+                {
+                    "repository": "github.com/actions/checkout",
+                    "path": "action.yml",
+                    "commit": "3" * 40,
+                    "blob_sha256": "c" * 64,
+                }
+            ],
+            "definition_digest": "f4a568e1aca329bd82a8dae447ec8c46d994df07014f9a4cb65b532579f50815",
+        }
+        self.assertEqual(ci_wire, descriptor.validate_evaluator(ci_wire, "CI wire", candidate="1" * 40, ci=True))
+
+        release_wire = {
+            "caller": {
+                "repository": "github.com/hexalith/hexalith.frontcomposer",
+                "workflow_path": ".github/workflows/release.yml",
+                "commit": "1" * 40,
+                "blob_sha256": "e" * 64,
+            },
+            "reusable": {
+                "repository": "github.com/hexalith/hexalith.frontcomposer",
+                "workflow_path": ".github/workflows/release-publish.yml",
+                "commit": "1" * 40,
+                "blob_sha256": "d" * 64,
+            },
+            "actions": [
+                {
+                    "repository": "github.com/hexalith/hexalith.builds",
+                    "path": "Github/publish-domain-release/action.yml",
+                    "commit": "5" * 40,
+                    "blob_sha256": "f" * 64,
+                }
+            ],
+            "definition_digest": "24dce1edb7edfe7b46b9514cff6fb8da92765a5d49f2b369c0cc8d3876006d54",
+        }
+        self.assertEqual(release_wire, descriptor.validate_evaluator(release_wire, "Release wire", candidate="1" * 40))
+
+        three_member = evaluator()
+        del three_member["caller"]["commit"]
+        three_member["definition_digest"] = canonical.canonical_digest({
+            key: three_member[key] for key in ("caller", "reusable", "actions")
+        })
+        with self.assertRaisesRegex(canonical.ContractError, "caller"):
+            descriptor.validate_evaluator(three_member, "Release three-member", candidate=CANDIDATE)
+
+    def test_verification_handoff_accepts_null_and_string_publish_gate_variable_only(self):
+        base_payload = {
+            "release_run": {
+                "repository": "github.com/hexalith/hexalith.frontcomposer",
+                "workflow_path": ".github/workflows/release.yml",
+                "run_id": 40,
+                "run_attempt": 1,
+            },
+            "job_results": {
+                "build-publication-candidate": "success",
+                "publish-publication-candidate": "skipped",
+            },
+            "quality_run": quality_run(),
+            "ci_handoff": {
+                "repository": "github.com/hexalith/hexalith.frontcomposer",
+                "workflow_path": ".github/workflows/ci.yml",
+                "run_id": 9,
+                "run_attempt": 1,
+                "evidence_sha256": "1" * 64,
+            },
+            "candidate": CANDIDATE,
+            "dependency_policy": policy_projection(),
+            "publication_candidate": None,
+            "release": {
+                "mode": "split-publication-v1",
+                "version": None,
+                "tag": None,
+                "github_release_id": None,
+                "publication_started": False,
+                "published": False,
+                "publish_gate_variable": None,
+            },
+            "prepublication_denial": None,
+            "manifest": None,
+            "attestation": None,
+            "assets": [],
+            "evaluator": evaluator(),
+        }
+        for valid_gate in (None, "false", "true"):
+            with self.subTest(valid_gate=valid_gate):
+                payload = canonical_json(base_payload)
+                payload["release"]["publish_gate_variable"] = valid_gate
+                built = handoff.build_verification_handoff(payload)
+                self.assertEqual(valid_gate, built["release"]["publish_gate_variable"])
+        for invalid_gate in ("", True, False, 0):
+            with self.subTest(invalid_gate=invalid_gate):
+                payload = canonical_json(base_payload)
+                payload["release"]["publish_gate_variable"] = invalid_gate
+                with self.assertRaisesRegex(canonical.ContractError, "publish gate variable"):
+                    handoff.build_verification_handoff(payload)
+
 
 class ManifestAndFallbackTests(unittest.TestCase):
     def test_manifest_v4_seals_only_its_closed_body(self):
@@ -500,6 +611,9 @@ class ManifestAndFallbackTests(unittest.TestCase):
         self.assertEqual(attestation.FALLBACK_AUTHORIZATION_SCHEMA, authorized["schema"])
         with self.assertRaises(canonical.ContractError):
             attestation.authorize_fallback(validated, [approval], {**common, "run_id": 40, "run_attempt": 2})
+        attempt_two_approval = {**approval, "comment": f"hexalith-attestation-fallback-v1:{request_sha}:40:2"}
+        with self.assertRaisesRegex(canonical.ContractError, "run_attempt == 1"):
+            attestation.authorize_fallback(validated, [attempt_two_approval], {**common, "run_id": 40, "run_attempt": 2})
         with self.assertRaises(canonical.ContractError):
             attestation.authorize_fallback(
                 validated,
@@ -742,6 +856,173 @@ class GraphTests(unittest.TestCase):
             tampered["edges"][0]["commit"] = OTHER
             tampered["graph_digest"] = canonical.canonical_digest({key: tampered[key] for key in ("schema", "root", "edge_count", "edges")})
             self.assertNotEqual(reconstructed, graph.validate_graph(tampered))
+
+    def test_live_reconstruction_honors_ad12a_consumer_projection_and_transition(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            builds = self.commit_repository(root / "builds", {"Props/Directory.Packages.props": b"catalog-v1\n"})
+            inventory_commit = "7" * 40
+            platform_modules_v1 = "\n".join(
+                [
+                    '[submodule "references/Hexalith.Builds"]',
+                    "path = references/Hexalith.Builds",
+                    "url = https://github.com/Hexalith/Hexalith.Builds.git",
+                    '[submodule "references/Hexalith.Agents"]',
+                    "path = references/Hexalith.Agents",
+                    "url = https://github.com/Hexalith/Hexalith.Agents.git",
+                ]
+            ).encode()
+            source_v1 = b"namespace Hexalith.Platform;\n"
+            platform_v1 = self.commit_repository(
+                root / "platform",
+                {".gitmodules": platform_modules_v1, "DaprSelfHostedMtls.cs": source_v1},
+                gitlinks={
+                    "references/Hexalith.Builds": builds,
+                    "references/Hexalith.Agents": inventory_commit,
+                },
+            )
+            front_modules = "\n".join(
+                [
+                    '[submodule "references/Hexalith.Builds"]',
+                    "path = references/Hexalith.Builds",
+                    "url = https://github.com/Hexalith/Hexalith.Builds.git",
+                    '[submodule "references/Hexalith.Platform"]',
+                    "path = references/Hexalith.Platform",
+                    "url = https://github.com/Hexalith/Hexalith.Platform.git",
+                ]
+            ).encode()
+            front_v1 = self.commit_repository(
+                root / "front",
+                {".gitmodules": front_modules, "README.md": b"front\n"},
+                gitlinks={
+                    "references/Hexalith.Builds": builds,
+                    "references/Hexalith.Platform": platform_v1,
+                },
+            )
+            raw_platform_edges_v1 = [
+                {
+                    "owner_repository": "github.com/hexalith/hexalith.platform",
+                    "owner_commit": platform_v1,
+                    "path": "references/Hexalith.Agents",
+                    "repository": "github.com/hexalith/hexalith.agents",
+                    "commit": inventory_commit,
+                    "depth": 2,
+                },
+                {
+                    "owner_repository": "github.com/hexalith/hexalith.platform",
+                    "owner_commit": platform_v1,
+                    "path": "references/Hexalith.Builds",
+                    "repository": "github.com/hexalith/hexalith.builds",
+                    "commit": builds,
+                    "depth": 2,
+                },
+            ]
+            projection_v1 = {
+                "owner_commit": platform_v1,
+                "gitmodules_sha256": canonical.sha256_bytes(platform_modules_v1),
+                "inventory_sha256": canonical.canonical_digest(raw_platform_edges_v1),
+                "inventory_only_identities": ["github.com/hexalith/hexalith.agents"],
+                "source_files": {"DaprSelfHostedMtls.cs": canonical.sha256_bytes(source_v1)},
+            }
+            policy = {
+                "trusted_identities": [
+                    {"identity": "github.com/hexalith/hexalith.frontcomposer"},
+                    {"identity": "github.com/hexalith/hexalith.builds"},
+                    {"identity": "github.com/hexalith/hexalith.platform"},
+                ],
+                "module_build_registry": {
+                    "github.com/hexalith/hexalith.platform": {"disposition": "evidence-only"},
+                },
+                "consumer_source_projections": {
+                    "github.com/hexalith/hexalith.platform": projection_v1,
+                },
+            }
+            reader = graph.GitDirectoryReader(
+                {
+                    "github.com/hexalith/hexalith.frontcomposer": root / "front",
+                    "github.com/hexalith/hexalith.builds": root / "builds",
+                    "github.com/hexalith/hexalith.platform": root / "platform",
+                }
+            )
+            trusted = {row["identity"] for row in policy["trusted_identities"]}
+            # Without the AD-12a projection policy, inventory-only identities fail closed.
+            with self.assertRaisesRegex(canonical.ContractError, "untrusted github.com/hexalith/hexalith.agents"):
+                graph.reconstruct_graph(reader, "github.com/hexalith/hexalith.frontcomposer", front_v1, trusted)
+
+            reconstructed = graph.reconstruct_graph(
+                reader, "github.com/hexalith/hexalith.frontcomposer", front_v1, trusted, policy=policy
+            )
+            self.assertEqual(reconstructed, graph.verify_live(reader, reconstructed, trusted, policy=policy))
+            inventory_edge = next(
+                edge for edge in reconstructed["edges"] if edge["repository"] == "github.com/hexalith/hexalith.agents"
+            )
+            self.assertEqual(2, inventory_edge["depth"])
+
+            # Tampering with any sealed projection input or registry disposition fails closed.
+            for field, bad_value, pattern in (
+                ("owner_commit", OTHER, "owner pin changed"),
+                ("gitmodules_sha256", "0" * 64, "gitmodules changed"),
+                ("inventory_sha256", "0" * 64, "raw inventory changed"),
+                ("source_files", {"DaprSelfHostedMtls.cs": "0" * 64}, "canonical source"),
+            ):
+                with self.subTest(field=field):
+                    bad_policy = canonical_json(policy)
+                    bad_policy["consumer_source_projections"]["github.com/hexalith/hexalith.platform"][field] = bad_value
+                    with self.assertRaisesRegex(canonical.ContractError, pattern):
+                        graph.reconstruct_graph(
+                            reader, "github.com/hexalith/hexalith.frontcomposer", front_v1, trusted, policy=bad_policy
+                        )
+            buildable_policy = canonical_json(policy)
+            buildable_policy["module_build_registry"]["github.com/hexalith/hexalith.platform"]["disposition"] = "build"
+            with self.assertRaisesRegex(canonical.ContractError, "evidence-only"):
+                graph.reconstruct_graph(
+                    reader, "github.com/hexalith/hexalith.frontcomposer", front_v1, trusted, policy=buildable_policy
+                )
+
+            # A reviewed consumer_projection_transition authorizes the target owner_commit too.
+            source_v2 = b"namespace Hexalith.Platform;\n// v2\n"
+            (root / "platform" / "DaprSelfHostedMtls.cs").write_bytes(source_v2)
+            subprocess.run(["git", "-C", str(root / "platform"), "add", "DaprSelfHostedMtls.cs"], check=True, capture_output=True)
+            subprocess.run(
+                ["git", "-C", str(root / "platform"), "-c", "user.email=test@example.com", "-c", "user.name=test", "commit", "-m", "v2"],
+                check=True,
+                capture_output=True,
+            )
+            platform_v2 = subprocess.run(
+                ["git", "-C", str(root / "platform"), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+            ).stdout.strip()
+            subprocess.run(
+                ["git", "-C", str(root / "front"), "update-index", "--cacheinfo", f"160000,{platform_v2},references/Hexalith.Platform"],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(root / "front"), "-c", "user.email=test@example.com", "-c", "user.name=test", "commit", "-m", "advance platform"],
+                check=True,
+                capture_output=True,
+            )
+            front_v2 = subprocess.run(
+                ["git", "-C", str(root / "front"), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+            ).stdout.strip()
+            raw_platform_edges_v2 = [{**edge, "owner_commit": platform_v2} for edge in raw_platform_edges_v1]
+            transition_policy = {
+                **canonical_json(policy),
+                "consumer_projection_transition": {
+                    "owner_repository": "github.com/hexalith/hexalith.platform",
+                    "to": {
+                        "owner_commit": platform_v2,
+                        "gitmodules_sha256": canonical.sha256_bytes(platform_modules_v1),
+                        "inventory_sha256": canonical.canonical_digest(raw_platform_edges_v2),
+                        "inventory_only_identities": ["github.com/hexalith/hexalith.agents"],
+                        "source_files": {"DaprSelfHostedMtls.cs": canonical.sha256_bytes(source_v2)},
+                    },
+                    "profiles": {},
+                },
+            }
+            reconstructed_v2 = graph.reconstruct_graph(
+                reader, "github.com/hexalith/hexalith.frontcomposer", front_v2, trusted, policy=transition_policy
+            )
+            self.assertEqual(reconstructed_v2, graph.verify_live(reader, reconstructed_v2, trusted, policy=transition_policy))
 
     def commit_repository(self, directory: Path, files: dict[str, bytes], gitlinks: dict[str, str] | None = None) -> str:
         directory.mkdir()
