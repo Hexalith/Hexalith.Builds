@@ -257,6 +257,7 @@
     <PackageVersion Include="Hexalith.Projects" Version="$(HexalithProjectsVersion)" />
     <PackageVersion Include="Hexalith.Projects.Client" Version="$(HexalithProjectsVersion)" />
     <PackageVersion Include="Hexalith.Projects.Contracts" Version="$(HexalithProjectsVersion)" />
+    <PackageVersion Include="Hexalith.Projects.EventStoreExtensions" Version="$(HexalithProjectsVersion)" />
     <PackageVersion Include="Hexalith.Projects.ServiceDefaults" Version="$(HexalithProjectsVersion)" />
     <PackageVersion Include="Hexalith.Projects.Testing" Version="$(HexalithProjectsVersion)" />
     <PackageVersion Include="Hexalith.Chatbot.Contracts" Version="$(HexalithChatbotVersion)" />

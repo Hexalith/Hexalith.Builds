@@ -93,3 +93,62 @@ class PackageFamilies(unittest.TestCase):
             resolve("eventstore", "5.4.0", read, lambda *_: "0" * 40)
         with self.assertRaisesRegex(ValueError, "identity"):
             resolve("eventstore", "5.4.1", read, lambda *_: commit)
+
+    def test_platform_sync_verifies_every_selected_owner_before_writing(self):
+        version = "1.2.3"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            props = root / "Props"
+            props.mkdir()
+            platform = root / "platform"
+            target = platform / "src/Hexalith.Platform.Composition/Declarations"
+            target.mkdir(parents=True)
+            binding = platform / "eng/current-tuple-source.json"
+            binding.parent.mkdir()
+            binding.write_text("{}")
+            properties = []
+            records = {}
+            bodies = {}
+            for owner, (name, _) in release_declarations.OWNERS.items():
+                properties.append(f"<Hexalith{name}Version>{version}</Hexalith{name}Version>")
+                body = json.dumps({"modules": [{"identity": {"moduleId": owner}}]}).encode()
+                bodies[owner] = body
+                records[f"{owner}/{version}"] = {"repository": "Hexalith." + name, "version": version,
+                    "commit": "a" * 40, "source": release_declarations.MANIFEST,
+                    "sha256": hashlib.sha256(body).hexdigest()}
+            (props / "Directory.Packages.props").write_text(
+                "<Project><PropertyGroup>" + "".join(properties) + "</PropertyGroup></Project>")
+            index = props / "release-declarations.json"
+            index.write_text(json.dumps(records))
+
+            def published(owner, selected_version):
+                return records[f"{owner}/{selected_version}"], bodies[owner]
+
+            with patch.object(release_declarations, "ROOT", root), patch.object(release_declarations, "INDEX", index), \
+                 patch.object(release_declarations, "resolve", side_effect=published) as resolver:
+                key = f"conversations/{version}"
+                index.write_text(json.dumps({name: value for name, value in records.items() if name != key}))
+                with self.assertRaisesRegex(ValueError, "lacks declaration provenance for conversations"):
+                    release_declarations.sync_platform(platform)
+                self.assertEqual([], list(target.iterdir()))
+                index.write_text(json.dumps(records | {key: records[key] | {"commit": "b" * 40}}))
+                with self.assertRaisesRegex(ValueError, "Release authority differs .* conversations"):
+                    release_declarations.sync_platform(platform)
+                self.assertEqual([], list(target.iterdir()))
+                self.assertEqual("{}", binding.read_text())
+
+                index.write_text(json.dumps(records))
+                release_declarations.sync_platform(platform)
+                provenance = json.loads((target / "provenance.json").read_bytes())
+                self.assertEqual(set(release_declarations.OWNERS), set(provenance))
+                for owner, body in bodies.items():
+                    self.assertEqual(body, (target / (owner + ".json")).read_bytes())
+                resolver.reset_mock()
+                release_declarations.sync_platform(platform, check=True)
+                resolver.assert_not_called()
+                (target / "projects.json").write_text("{}")
+                with self.assertRaisesRegex(ValueError, "snapshot differs from projects"):
+                    release_declarations.sync_platform(platform, check=True)
+                (target / "projects.json").unlink()
+                with self.assertRaisesRegex(ValueError, "snapshot is missing for projects"):
+                    release_declarations.sync_platform(platform, check=True)

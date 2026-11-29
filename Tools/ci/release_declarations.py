@@ -85,15 +85,21 @@ def sync_platform(platform_root, check=False):
     released = json.loads(INDEX.read_bytes())
     provenance = {}
     manifests = {}
-    for owner in ("eventstore", "tenants", "memories"):
+    for owner in OWNERS:
         member = "Hexalith" + OWNERS[owner][0] + "Version"
         pins = catalog.findall("PropertyGroup/" + member)
         if len(pins) != 1 or not pins[0].text or not VERSION.fullmatch(pins[0].text):
             raise ValueError(f"Expected one exact catalog selection for {member}")
         version = pins[0].text
-        entry = released[owner + "/" + version]
+        key = owner + "/" + version
+        if key not in released:
+            raise ValueError(f"The Builds catalog lacks declaration provenance for {owner} {version}")
+        entry = released[key]
         if check:
-            body = (directory / (owner + ".json")).read_bytes()
+            snapshot = directory / (owner + ".json")
+            if not snapshot.is_file():
+                raise ValueError(f"The Platform snapshot is missing for {owner} {version}")
+            body = snapshot.read_bytes()
             if hashlib.sha256(body).hexdigest() != entry["sha256"]:
                 raise ValueError(f"The Platform snapshot differs from {owner} {version}")
         else:
