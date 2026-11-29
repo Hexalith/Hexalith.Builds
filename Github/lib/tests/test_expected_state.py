@@ -395,6 +395,9 @@ raise SystemExit(subprocess.call([{REAL_GIT!r}, *arguments]))
             self.assertEqual(r"C:\Windows", run.call_args.kwargs["env"]["SYSTEMROOT"])
             self.assertEqual("/dev/null", run.call_args.kwargs["env"]["GIT_CONFIG_GLOBAL"])
             self.assertEqual(self.module_sha, git.run("rev-parse", "HEAD").decode().strip())
+        with patch.dict(os.environ, {"SystemRoot": r"C:\Windows"}):
+            git_mixed = state.Git(self.module.root)
+            self.assertEqual(r"C:\Windows", git_mixed.environment["SystemRoot"])
 
     def test_module_filters_and_hooks_are_never_executed_and_no_index_or_worktree_repair_runs(self):
         self.module.write(".gitattributes", "*.json filter=poison\n")
