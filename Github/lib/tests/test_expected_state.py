@@ -381,11 +381,19 @@ raise SystemExit(subprocess.call([{REAL_GIT!r}, *arguments]))
         poison = {"GH_TOKEN": "secret-marker", "GITHUB_TOKEN": "secret-marker", "CI_CUSTOM_TOKEN": "secret-marker",
                   "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.file:///poison.insteadOf",
                   "GIT_CONFIG_VALUE_0": "https://github.com/", "GIT_ASKPASS": "/poison", "HOME": "/poison"}
-        with patch.dict(os.environ, poison):
+        with patch.dict(os.environ, {**poison, "SYSTEMROOT": r"C:\Windows"}):
             git = state.Git(self.module.root)
             self.assertNotIn("secret-marker", repr(git.environment))
             self.assertNotIn("GIT_CONFIG_COUNT", git.environment)
-            self.assertEqual(os.devnull, git.environment["HOME"])
+            self.assertEqual(r"C:\Windows", git.environment["SYSTEMROOT"])
+            self.assertEqual("/dev/null", git.environment["HOME"])
+            self.assertEqual("/dev/null", git.environment["XDG_CONFIG_HOME"])
+            self.assertEqual("/dev/null", git.environment["GIT_CONFIG_GLOBAL"])
+            with patch.object(state.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"ok\n", b"")) as run:
+                self.assertEqual(b"ok\n", git.run("status"))
+            self.assertIn("core.hooksPath=/dev/null", run.call_args.args[0])
+            self.assertEqual(r"C:\Windows", run.call_args.kwargs["env"]["SYSTEMROOT"])
+            self.assertEqual("/dev/null", run.call_args.kwargs["env"]["GIT_CONFIG_GLOBAL"])
             self.assertEqual(self.module_sha, git.run("rev-parse", "HEAD").decode().strip())
 
     def test_module_filters_and_hooks_are_never_executed_and_no_index_or_worktree_repair_runs(self):

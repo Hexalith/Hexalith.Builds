@@ -31,6 +31,7 @@ SHA = re.compile(r"[0-9a-f]{40}\Z")
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 SAMPLE_ROOT = "Samples/Hexalith.Sample"
 MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
+GIT_NULL = "/dev/null"
 
 
 def escaped(value: object) -> str:
@@ -56,10 +57,10 @@ class Git(perimeter.Git):
         # A whitelist also excludes caller tokens with nonstandard names,
         # inherited Git config, URL rewrites, askpass, and credential headers.
         self.environment = {key: value for key, value in os.environ.items()
-                            if key in {"PATH", "SystemRoot", "WINDIR", "TMPDIR", "TMP", "TEMP",
+                            if key in {"PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "TMPDIR", "TMP", "TEMP",
                                        "LANG", "LC_ALL", "LC_CTYPE", "SSL_CERT_FILE", "SSL_CERT_DIR"}}
-        self.environment.update(HOME=os.devnull, XDG_CONFIG_HOME=os.devnull,
-            GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
+        self.environment.update(HOME=GIT_NULL, XDG_CONFIG_HOME=GIT_NULL,
+            GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=GIT_NULL, GIT_TERMINAL_PROMPT="0",
             GIT_ASKPASS="/bin/false", SSH_ASKPASS="/bin/false", GIT_LFS_SKIP_SMUDGE="1",
             GIT_NO_REPLACE_OBJECTS="1", GIT_LITERAL_PATHSPECS="1")
 
@@ -67,7 +68,7 @@ class Git(perimeter.Git):
             environment: dict[str, str] | None = None, check: bool = True) -> bytes:
         if environment is not None:
             raise ExpectedStateError("Git environment overrides are unavailable in read-only comparison")
-        result = subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull,
+        result = subprocess.run(["git", "-c", "core.hooksPath=" + GIT_NULL,
             "-c", "credential.helper=", "-c", "http.extraHeader=",
             "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
             "-c", "protocol.file.allow=never", "-c", "protocol.ext.allow=never",
