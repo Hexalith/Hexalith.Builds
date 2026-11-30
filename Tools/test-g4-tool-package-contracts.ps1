@@ -339,8 +339,7 @@ function Get-FixtureManifest {
     )
 
     $files = @(
-        Get-ChildItem -LiteralPath $Directory -File -Recurse |
-            Sort-Object -Property FullName |
+        Get-QualificationFixtureFiles -Directory $Directory |
             ForEach-Object {
                 [ordered] @{
                     file = [IO.Path]::GetRelativePath($Directory, $_.FullName).Replace('\', '/')
@@ -1195,6 +1194,14 @@ try {
         $fixtureProvenanceMode = Get-FixtureProvenanceMode -Directory $fixtureRootPath
         $fixtureManifest = Get-FixtureManifest -Directory $fixtureRootPath -Mode $fixtureProvenanceMode
         $fixtureRootRelativePath = ([IO.Path]::GetRelativePath($repositoryRoot, $fixtureRootPath)).Replace('\', '/')
+        if ($fixtureProvenanceMode -ceq 'repository-tracked') {
+            $trackedPaths = @(& git -C $repositoryRoot -c core.quotePath=false ls-files -- $fixtureRootRelativePath)
+            $inventoryPaths = @($fixtureManifest.files | ForEach-Object { "$fixtureRootRelativePath/$($_.file)" })
+            if ($LASTEXITCODE -ne 0 -or $trackedPaths.Count -ne $inventoryPaths.Count -or
+                @(Compare-Object -CaseSensitive -ReferenceObject $trackedPaths -DifferenceObject $inventoryPaths).Count -ne 0) {
+                throw "Qualification fixture inventory does not match the tracked files under '$fixtureRootRelativePath'."
+            }
+        }
         $fixtureProof = [ordered] @{}
         $qualificationEvidenceEntries = [System.Collections.Generic.List[object]]::new()
         $consumerFixturesRoot = Join-Path $consumerRoot 'test/fixtures'

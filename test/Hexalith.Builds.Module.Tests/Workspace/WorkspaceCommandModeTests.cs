@@ -34,28 +34,33 @@ public sealed class WorkspaceCommandModeTests
     public async Task PublicCommandWritesResolvedMappingIntoEnginePlanAsync(string command, string? mode)
     {
         using WorkspaceGitFixture fixture = await WorkspaceGitFixture.CreateAsync().ConfigureAwait(true);
-        (string Aspire, string Docker, string DaprHome, string NativeDotnet)? portable = OperatingSystem.IsWindows()
-            ? await CompositionTestFiles.BuildPortableToolchainAsync(fixture.Directory, TestContext.Current.CancellationToken).ConfigureAwait(true)
-            : null;
+        CancellationToken token = TestContext.Current.CancellationToken;
+        (string aspire, string docker, string daprHome, string nativeDotnet) = await CompositionTestFiles.BuildPortableToolchainAsync(fixture.Directory, token).ConfigureAwait(true);
         string repository = CompositionTestFiles.RepositoryRoot();
         CopyFixtureTree(Path.Combine(repository, "artifacts", "g4-fixture", "bin"), Path.Combine(fixture.Checkout, "artifacts", "g4-fixture", "bin"), skipBuildFolders: false);
         CopyFixtureTree(Path.Combine(repository, "test", "fixtures", "module", "executable"), Path.Combine(fixture.Checkout, "test", "fixtures", "module", "executable"), skipBuildFolders: true);
         string manifest = Path.Combine(fixture.Checkout, "test", "fixtures", "module", "executable", "hexalith.module-manifest.v1.json");
-        string fakeAppHost = await CompositionTestFiles.BuildFakeAppHostAsync(fixture.Directory, "capture", TestContext.Current.CancellationToken).ConfigureAwait(true);
+        string fakeAppHost = await CompositionTestFiles.BuildFakeAppHostAsync(fixture.Directory, "ready", token).ConfigureAwait(true);
         CompositionEngineOptions options = new(fakeAppHost, typeof(ModuleCommandApplication).Assembly.Location)
         {
-            AspireCommand = portable?.Aspire ?? CompositionTestFiles.CreateAspire(fixture.Directory),
-            DockerCommand = portable?.Docker ?? CompositionTestFiles.CreateStubDocker(fixture.Directory),
-            DaprHome = portable?.DaprHome ?? CompositionTestFiles.CreateDaprHome(fixture.Directory, CompositionToolchainPins.DaprCliVersion, CompositionToolchainPins.DaprRuntimeVersion),
+            AspireCommand = aspire,
+            DockerCommand = docker,
+            DaprHome = daprHome,
             AspirePackagesRoot = CompositionTestFiles.CreateAspirePackages(fixture.Directory).Root,
+            NativeDotnetCommand = nativeDotnet,
+            ProfileExecutorOverride = (_, _, _) => Task.FromResult(new ToolCommandResult("completed", ToolOutcome.Passed(), [])),
             StateDirectory = Path.Combine(fixture.Directory, "state"),
             WorkspaceRoot = Path.Combine(fixture.Directory, "workspaces"),
-            ReadinessTimeout = TimeSpan.FromSeconds(5),
+
+            // Use the same startup allowance as the neighboring native process test.
+            ReadinessTimeout = TimeSpan.FromSeconds(30),
+            StopTimeout = TimeSpan.FromSeconds(5),
         };
 
 #pragma warning disable CA2007 // Test assertions require the xUnit synchronization context.
         await using StringWriter output = new();
         await using StringWriter error = new();
+        await using StringWriter downOutput = new();
 #pragma warning restore CA2007
         List<string> arguments = [command, "--manifest", manifest];
         if (command == "test")
@@ -69,30 +74,59 @@ public sealed class WorkspaceCommandModeTests
         }
 
         arguments.AddRange(["--output", "json"]);
-        _ = await ModuleCommandApplication.InvokeAsync(
-            [.. arguments],
-            output,
-            error,
-            TestContext.Current.CancellationToken,
-            typeof(ModuleCommandApplication).Assembly.Location,
-            options).ConfigureAwait(true);
+        string runId;
+        try
+        {
+            int exitCode = await ModuleCommandApplication.InvokeAsync(
+                [.. arguments],
+                output,
+                error,
+                token,
+                typeof(ModuleCommandApplication).Assembly.Location,
+                options).ConfigureAwait(true);
 
-        string capturedPlan = Path.Combine(fixture.Directory, "fake-apphost", "out", "captured-plan.json");
-        File.Exists(capturedPlan).ShouldBeTrue(output.ToString());
-        using System.Text.Json.JsonDocument plan = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(capturedPlan, TestContext.Current.CancellationToken).ConfigureAwait(true));
-        System.Text.Json.JsonElement sourceMapping = plan.RootElement.GetProperty("sourceMapping");
-        System.Text.Json.JsonElement identity = plan.RootElement.GetProperty("platformIdentity");
-        identity.GetProperty("commit").GetString().ShouldBe(sourceMapping.GetProperty("platformIdentity").GetProperty("commit").GetString());
-        identity.GetProperty("catalogCommit").GetString().ShouldNotBeNullOrWhiteSpace();
-        identity.GetProperty("releaseTag").GetString().ShouldBe("v1.0.0");
-        sourceMapping.GetProperty("mode").GetString().ShouldBe(mode ?? "source");
-        sourceMapping.GetProperty("entries").GetArrayLength().ShouldBe(4);
-        sourceMapping.GetProperty("entries").EnumerateArray().Single(entry => entry.GetProperty("identity").GetString() == "Hexalith.Dep")
-            .GetProperty("origin").GetString().ShouldBe(mode ?? "source");
-        string hash = plan.RootElement.GetProperty("sourceMappingHash").GetString()!;
-        string mapping = await File.ReadAllTextAsync(Path.Combine(fixture.Directory, "fake-apphost", "out", "captured-mapping.json"), TestContext.Current.CancellationToken).ConfigureAwait(true);
-        mapping.ShouldContain(hash);
-        (await File.ReadAllTextAsync(Path.Combine(fixture.Directory, "fake-apphost", "out", "captured-mapping-hash.txt"), TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(hash);
+            exitCode.ShouldBe((int)ToolExitCode.Success, output.ToString());
+            using System.Text.Json.JsonDocument result = System.Text.Json.JsonDocument.Parse(output.ToString());
+            runId = result.RootElement.GetProperty("runId").GetString()!;
+            string captureDirectory = Path.GetDirectoryName(fakeAppHost)!;
+            string capturedPlan = Path.Combine(captureDirectory, "captured-plan.json");
+            File.Exists(capturedPlan).ShouldBeTrue(output.ToString());
+            using System.Text.Json.JsonDocument plan = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(capturedPlan, token).ConfigureAwait(true));
+            plan.RootElement.GetProperty("runId").GetString().ShouldBe(runId);
+            System.Text.Json.JsonElement sourceMapping = plan.RootElement.GetProperty("sourceMapping");
+            System.Text.Json.JsonElement identity = plan.RootElement.GetProperty("platformIdentity");
+            identity.GetProperty("commit").GetString().ShouldBe(sourceMapping.GetProperty("platformIdentity").GetProperty("commit").GetString());
+            identity.GetProperty("catalogCommit").GetString().ShouldNotBeNullOrWhiteSpace();
+            identity.GetProperty("releaseTag").GetString().ShouldBe("v1.0.0");
+            sourceMapping.GetProperty("mode").GetString().ShouldBe(mode ?? "source");
+            sourceMapping.GetProperty("entries").GetArrayLength().ShouldBe(4);
+            sourceMapping.GetProperty("entries").EnumerateArray().Single(entry => entry.GetProperty("identity").GetString() == "Hexalith.Dep")
+                .GetProperty("origin").GetString().ShouldBe(mode ?? "source");
+            string hash = plan.RootElement.GetProperty("sourceMappingHash").GetString()!;
+            string mapping = await File.ReadAllTextAsync(Path.Combine(captureDirectory, "captured-mapping.json"), token).ConfigureAwait(true);
+            mapping.ShouldContain(hash);
+            (await File.ReadAllTextAsync(Path.Combine(captureDirectory, "captured-mapping-hash.txt"), token).ConfigureAwait(true)).ShouldBe(hash);
+        }
+        finally
+        {
+            if (command == "run")
+            {
+                CompositionRunStateStore state = new(options.StateDirectory);
+                foreach (CompositionRunState ownedRun in await state.EnumerateAsync(CancellationToken.None).ConfigureAwait(true))
+                {
+                    int downExitCode = await ModuleCommandApplication.InvokeAsync(
+                        ["down", "--manifest", manifest, "--run-id", ownedRun.RunId, "--output", "json"],
+                        downOutput,
+                        error,
+                        CancellationToken.None,
+                        typeof(ModuleCommandApplication).Assembly.Location,
+                        options).ConfigureAwait(true);
+                    downExitCode.ShouldBe((int)ToolExitCode.Success, downOutput.ToString());
+                }
+            }
+        }
+
+        Directory.Exists(Path.Combine(options.WorkspaceRoot, runId)).ShouldBeFalse();
     }
 
     /// <summary>Verifies the public command persists the active-only mapping in a non-Git workspace.</summary>

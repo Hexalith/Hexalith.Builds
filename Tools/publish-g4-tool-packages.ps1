@@ -305,7 +305,7 @@ if ($null -eq $fixtureBinding -or
 }
 $fixtureRoot = Join-Path $repositoryRoot 'test/fixtures'
 $fixtureRows = @($fixtureBinding.files | Sort-Object -Property file)
-$actualFixtureFiles = @(Get-ChildItem -LiteralPath $fixtureRoot -File -Recurse | Sort-Object -Property FullName)
+$actualFixtureFiles = @(Get-QualificationFixtureFiles -Directory $fixtureRoot)
 if ($fixtureRows.Count -eq 0 -or $fixtureRows.Count -ne $actualFixtureFiles.Count) {
     throw 'Package inventory fixture manifest is incomplete or does not match repository test/fixtures.'
 }

@@ -1,10 +1,6 @@
 # G-4 tool package qualification/publication helper functions.
 #
-# Dot-sourced by both the official qualification gate
-# (test-g4-tool-package-contracts.ps1) and its isolated regression suite
-# (test-g4-tool-package-artifact-validator.ps1) so the exact same logic that
-# gates a real candidate is what the regression tests exercise -- never a
-# duplicated, driftable copy.
+# Shared by the qualification gate, publisher, and fixture inventory tests.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -616,6 +612,12 @@ function Get-SourceTreeState {
     }
 }
 
+function Get-QualificationFixtureFiles {
+    param([Parameter(Mandatory = $true)][string] $Directory)
+
+    Get-ChildItem -LiteralPath $Directory -File -Recurse -Force | Sort-Object -Property FullName
+}
+
 function Assert-TrackedFixtureBytesMatchHead {
     # Proves each fixture matches its tracked Git blob after the path's declared
     # clean filter. This accounts for .gitattributes checkout line endings while
@@ -629,7 +631,7 @@ function Assert-TrackedFixtureBytesMatchHead {
     )
 
     $mismatches = [System.Collections.Generic.List[string]]::new()
-    $files = @(Get-ChildItem -LiteralPath $FixtureDirectory -File -Recurse | Sort-Object -Property FullName)
+    $files = @(Get-QualificationFixtureFiles -Directory $FixtureDirectory)
     foreach ($file in $files) {
         $relativePath = ([IO.Path]::GetRelativePath($FixtureDirectory, $file.FullName)).Replace('\', '/')
         $trackedPath = "$RepositoryRelativeRoot/$relativePath"

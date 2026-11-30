@@ -314,7 +314,7 @@ internal static class CompositionTestFiles
             CompositionProcess.CreateStartInfo("dotnet", ["build", project, "--configuration", "Debug", "-v:q", "--output", outputDirectory], root, null),
             TimeSpan.FromMinutes(2),
             cancellationToken).ConfigureAwait(false);
-        built.ExitCode.ShouldBe(0, built.Output);
+        built.ExitCode.ShouldBe(0, built.Output + built.ErrorOutput);
 
         string extension = OperatingSystem.IsWindows() ? ".exe" : string.Empty;
         string tools = Path.Combine(root, "portable-tools");
