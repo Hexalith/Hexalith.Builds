@@ -89,6 +89,7 @@ public sealed class ReadsProfileSelectionTests
     [InlineData("package-source", "HXC002")]
     [InlineData("filter", "HXC002")]
     [InlineData("empty-filter", "HXC002")]
+    [InlineData("batch-filter-evidence", "HXC002")]
     public async Task InvalidReadsSelectionNeverStartsAsync(string scenario, string ruleId)
     {
         using PlatformManifestTestWorkspace workspace = new();
@@ -108,7 +109,7 @@ public sealed class ReadsProfileSelectionTests
                 workspace.Document["modules"]!.AsArray().Add(JsonNode.Parse(module.ToJsonString().Replace("sample", "other", StringComparison.Ordinal)));
                 break;
             default:
-                scenario.ShouldBeOneOf("missing-profile", "unknown-profile", "source-package", "package-source", "filter", "empty-filter");
+                scenario.ShouldBeOneOf("missing-profile", "unknown-profile", "source-package", "package-source", "filter", "empty-filter", "batch-filter-evidence");
                 break;
         }
 
@@ -133,9 +134,14 @@ public sealed class ReadsProfileSelectionTests
             arguments.AddRange(["--profile", scenario == "unknown-profile" ? "absent" : "reads"]);
         }
 
-        if (scenario is "filter" or "empty-filter")
+        if (scenario is "filter" or "empty-filter" or "batch-filter-evidence")
         {
-            arguments.AddRange(["--filter", scenario == "filter" ? "Story=6.1" : string.Empty]);
+            arguments.AddRange(["--filter", scenario == "empty-filter" ? string.Empty : "Story=6.1"]);
+        }
+
+        if (scenario == "batch-filter-evidence")
+        {
+            arguments.AddRange(["--profile", "full", "--evidence", "batch-evidence.json"]);
         }
 
         StringWriter output = new();
@@ -148,9 +154,26 @@ public sealed class ReadsProfileSelectionTests
             using JsonDocument result = JsonDocument.Parse(output.ToString());
             result.RootElement.GetProperty("status").GetString().ShouldBe("failed");
             result.RootElement.GetProperty("outcome").GetProperty("ruleId").GetString().ShouldBe(ruleId);
-            result.RootElement.GetProperty("diagnostics").EnumerateArray().ShouldContain(diagnostic => diagnostic.GetProperty("ruleId").GetString() == ruleId);
+            JsonElement diagnostic = result.RootElement.GetProperty("diagnostics").EnumerateArray()
+                .First(item => item.GetProperty("ruleId").GetString() == ruleId);
+            if (scenario is "filter" or "empty-filter" or "batch-filter-evidence")
+            {
+                diagnostic.GetProperty("field").GetString().ShouldBe("filter");
+                diagnostic.GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("select it with --profile");
+                output.ToString().ShouldNotContain("Story=6.1");
+            }
+            else if (scenario is "unknown-profile" or "absent-tests")
+            {
+                diagnostic.GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("missing from the manifest");
+            }
+            else if (scenario == "ambiguous-modules")
+            {
+                diagnostic.GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("unique name across the manifest");
+            }
+
             Directory.Exists(options.WorkspaceRoot).ShouldBeFalse();
             Directory.Exists(options.StateDirectory).ShouldBeFalse();
+            File.Exists(Path.Combine(workspace.Root, "batch-evidence.json")).ShouldBeFalse();
         }
     }
 

@@ -1,0 +1,301 @@
+{
+  "workPackage": "6.1-P0",
+  "consumerStory": "7.1",
+  "scope": "suite-selection preflight and adoption handoff",
+  "projectsRevision": "806e4d5cb8517dcafb1c513196de2650b50bccaa",
+  "projectsGitlinks": {
+    "Builds": "26bd3c59a8e1c23bbfaafbfb2d23224534686552",
+    "EventStore": "93e9466e80ca3b32db8d1a81e478cf827be1418b",
+    "Platform": "3740f9494861f7b085a0f7fac511a7c463b61325",
+    "Folders": "c3b107929b76f2df6ee108903d04a1d89cf4825f",
+    "FrontComposer": "576a8f1ed1d46ad7967d62e3edea39adf1bb9f1a"
+  },
+  "publishedToolProbe": {
+    "version": "6.11.3",
+    "revision": "e66d782a769ac98afca6ee347171de2df1137198",
+    "source": "https://api.nuget.org/v3/index.json",
+    "catalog": {
+      "eventStore": "5.7.1",
+      "frontComposer": "6.3.0",
+      "dapr": "1.19.2"
+    },
+    "archivesSha256": {
+      "Hexalith.Builds.Module.Cli": "113bffe3c19526e378ae404f1e8b1a1158317a77399494322c5e047b2c281da9",
+      "Hexalith.Builds.Evidence.Cli": "e239ee7a1b1ae4230e9ac9711b1cc57aabf9a57d7ac721e8fd8ffe8ded1170da"
+    },
+    "missingToolEntryExit": 1,
+    "missingSuite": {
+      "exit": 1,
+      "rule": "HXC002"
+    },
+    "filterRefusal": {
+      "exit": 1,
+      "rule": "HXC002"
+    },
+    "nameResolutionProof": {
+      "observation": "mode mismatch after unique suite resolution",
+      "exit": 1,
+      "rule": "HXC002",
+      "runAllocated": false
+    },
+    "commands": [
+      {
+        "transcript": {
+          "path": "evidence/g4/story-7-1-durable-20261130/pinned-cli-probe.txt",
+          "sha256": "c67791598f7393a932668a4581b8c3a9edbb5496eef83d194756297a23e93e72"
+        },
+        "wrapperExit": 0,
+        "workspace": "/tmp/hexalith-job.MI72BOqS",
+        "workspaceAbsentAfterExit": true
+      },
+      {
+        "transcript": {
+          "path": "evidence/g4/story-7-1-durable-20261130/pinned-restore-and-declaration.txt",
+          "sha256": "082fa0a531c8819fd86d77e387545122e2c7b358ae719b9d0d28abb3266dd4f4"
+        },
+        "wrapperExit": 0,
+        "workspace": "/tmp/hexalith-job.E46qRm8p",
+        "workspaceAbsentAfterExit": true
+      }
+    ]
+  },
+  "currentRunner": {
+    "baseRevision": "dd4b4864bc44cdde05e9273b1654eeaef56befde",
+    "localSourceAndTestPatchSha256": "e3b029806cd438ebc1e54f50b19b6413f9dddc37866f6d45d42209f0d5140cee",
+    "sdk": "11.0.100",
+    "buildWarnings": 0,
+    "reports": [
+      {
+        "report": {
+          "path": "evidence/g4/story-7-1-durable-20261130/current-selection.xml",
+          "sha256": "2f457685160d478c3ab1f857d6b38c515c1e559dbb64401c62b5ad19446f83fb"
+        },
+        "originalSha256": "628afa0fa79f46872ff198ec1d824fc951fde302826f3a8c70313ede5c10fef0",
+        "removedRootAttributes": [
+          "computer",
+          "user"
+        ],
+        "counters": {
+          "total": 14,
+          "passed": 14,
+          "failed": 0,
+          "skipped": 0,
+          "errors": 0,
+          "not-run": 0
+        }
+      },
+      {
+        "report": {
+          "path": "evidence/g4/story-7-1-durable-20261130/current-attached-refusals.xml",
+          "sha256": "dfed54dea3ce6b553e5755abd2841b86d36f6cf39f4e69f2a9b4e5e59fa47ffb"
+        },
+        "originalSha256": "bfb794a58cf900698a2dcca973cad88e40ec2a14be01de754c37cd493510b240",
+        "removedRootAttributes": [
+          "computer",
+          "user"
+        ],
+        "counters": {
+          "total": 18,
+          "passed": 18,
+          "failed": 0,
+          "skipped": 0,
+          "errors": 0,
+          "not-run": 0
+        }
+      },
+      {
+        "report": {
+          "path": "evidence/g4/story-7-1-durable-20261130/current-source-binding.xml",
+          "sha256": "f56fe58e16fab184e5da15abccf8d66c8d12199282f18a3f8bf57ce3cf0d66fa"
+        },
+        "originalSha256": "d6617cebccb534cca8a2c884dad1ba4677c131adb6712e799d50fa31cd8680b9",
+        "removedRootAttributes": [
+          "computer",
+          "user"
+        ],
+        "counters": {
+          "total": 3,
+          "passed": 3,
+          "failed": 0,
+          "skipped": 0,
+          "errors": 0,
+          "not-run": 0
+        }
+      }
+    ],
+    "ownedEnvironmentsAfterPreflight": 0,
+    "commands": {
+      "transcript": {
+        "path": "evidence/g4/story-7-1-durable-20261130/current-runner-verification.txt",
+        "sha256": "3836b8b958c5692e7e138c01059639c20f909beae3a8608a6265626c705a568a"
+      },
+      "wrapperExit": 0,
+      "workspace": "/tmp/hexalith-job.mVjU8ydu",
+      "workspaceAbsentAfterExit": true
+    }
+  },
+  "approvedPreparation": {
+    "approval": {
+      "path": "evidence/g4/approved-tuple-20261020/approval.json",
+      "sha256": "2020d5e314d211f48fa1b6ebbf9620b956edbcfa8a3334e79863d60234590ad1"
+    },
+    "continuation": {
+      "path": "evidence/g4/approved-tuple-20261020/continuation-state.json",
+      "sha256": "24b85ff2b58d8d7111537c2eaef4de01f3083fe71bcba16512ced870c9309778"
+    },
+    "toolRevision": "e40ed9c7110d56a2f38c9291627728aea2f205cb",
+    "toolVersion": "4.33.2-p0.20261020.1",
+    "eventStore": {
+      "version": "3.126.0",
+      "revision": "fcf78d6cafb6c0c9f52dc350a9a09aff54ded288"
+    },
+    "frontComposer": {
+      "version": "4.7.0",
+      "revision": "cf5fe8da100bd5224a0d7f597fc92e1ebb98a5f4"
+    },
+    "dapr": "1.18.2",
+    "aspire": "13.6.1",
+    "sdk": "10.0.402",
+    "managedRuntime": "10.0.13",
+    "buildAuditWarningOccurrences": 14,
+    "offlineReport": {
+      "report": {
+        "path": "evidence/g4/story-7-1-durable-20261130/approved-source-exact.xml",
+        "sha256": "35c8c23972a101b551f1fb4c96bd58910c9a403420d5e5b242f253d3c22065e9"
+      },
+      "originalSha256": "e9bdc6c04bb927d1bdbde9b83d6a89f0143bfacab2be34d8695d42f9577a2ec7",
+      "removedRootAttributes": [
+        "computer",
+        "user"
+      ],
+      "counters": {
+        "total": 15,
+        "passed": 15,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0,
+        "not-run": 0
+      }
+    },
+    "commands": {
+      "transcript": {
+        "path": "evidence/g4/story-7-1-durable-20261130/approved-source-verification.txt",
+        "sha256": "8473ae1dd1a90594e5b56175e7cd8c54060d3ef042920eae4016a5110373ef73"
+      },
+      "wrapperExit": 0,
+      "workspace": "/tmp/hexalith-job.COTN7heX",
+      "workspaceAbsentAfterExit": true
+    },
+    "g6Acceptance": {
+      "path": "evidence/g4/approved-tuple-20261020/g6-result-review.json",
+      "sha256": "1d4202feed29df974a96fe8393a131853d1878505b2852126c2e865c1cb03cb9"
+    },
+    "p1rPreviousMeasurement": {
+      "receipt": {
+        "path": "evidence/g4/approved-tuple-20261020/p1r-execution-attempt2-measurement.json",
+        "sha256": "cdac2acbf564b0495e27e568e8f76e4ce3899950fd96718bac12018fc9e00980"
+      },
+      "assertions": {
+        "attempted": 4808,
+        "passed": 4805,
+        "failed": 3
+      },
+      "usable": false,
+      "correctedVerifierRevision": "51422dff60f7f1db06f5356efea2548c45c370d7",
+      "correctedProjectsRevision": "a107d736c5991b2753655d5afd2a90198fd6dbe0"
+    },
+    "freshLiveResult": {
+      "status": "blocked-before-startup",
+      "persistedCasesExecuted": 0,
+      "runAllocated": false,
+      "missingArtifact": "Usable published-coordinate 6.1-P1R qualification and owner disposition for EventStore 3.126.0",
+      "artifactOwner": "EventStore Owner"
+    }
+  },
+  "story71RequiredDecision": {
+    "minimumDapr": "1.19.2",
+    "missingDecision": "Select and approve the remaining exact Story 7.1 G-4 tool and runtime dependency coordinates with matching P1R and G-6, using the approved Dapr 1.19.2 runtime",
+    "decisionOwners": [
+      "Builds Owner",
+      "Platform Owner",
+      "Test Architect"
+    ],
+    "p0AcceptanceRecord": {
+      "path": "evidence/g4/6.1-p0-acceptance.json",
+      "present": false
+    },
+    "daprRuntimeSelection": {
+      "path": "evidence/g4/story-7-1-durable-20261130/dapr-1.19.2-selection.json",
+      "sha256": "3de9170001d58d71435a9a44d16cbaed011b0037f5b79f69361e5b000da36634"
+    }
+  },
+  "historicalPersistedEvidence": {
+    "buildsStage58": {
+      "campaign": {
+        "path": "_bmad-output/implementation-artifacts/qualification-evidence/stage5-local-20260924/live-stage5.8/packaged-qualification.json",
+        "sha256": "626e3f7b287c0c8d3a4403fa8086f695177011ff13084ed216b8420cfa90da5b"
+      },
+      "sourceRevision": "90228a7bab43dfba1606097fb1bd97968621679a",
+      "toolVersion": "0.0.0-stage5.8",
+      "eventStore": "3.108.1",
+      "profiles": [
+        {
+          "profile": "full",
+          "receipt": {
+            "path": "_bmad-output/implementation-artifacts/qualification-evidence/stage5-local-20260924/live-stage5.8/persisted-vstest.json",
+            "sha256": "b520c56d064df3b0ea1e4f380c1b1ad8b8d7cf6aa580298ac8efbb8fe27b2423"
+          },
+          "persistedAssertions": 12,
+          "expectedSequences": [
+            "p0-inventory:1,2",
+            "p0-orders:1,2"
+          ],
+          "counts": {
+            "reported": true,
+            "total": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0
+          }
+        },
+        {
+          "profile": "full-mtp",
+          "receipt": {
+            "path": "_bmad-output/implementation-artifacts/qualification-evidence/stage5-local-20260924/live-stage5.8/persisted-mtp.json",
+            "sha256": "491673bff16fa361d34b18889356f78b24d6f5116e2aa9f93e410fe5c86897fa"
+          },
+          "persistedAssertions": 12,
+          "expectedSequences": [
+            "p0-inventory:1,2",
+            "p0-orders:1,2"
+          ],
+          "counts": {
+            "reported": true,
+            "total": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0
+          }
+        }
+      ]
+    },
+    "projectsStory71IsolatedWriter": {
+      "entryAcceptance": {
+        "path": "../projects/_bmad-output/implementation-artifacts/evidence/epic7/7.1-entry-acceptance.json",
+        "sha256": "c44e138b36a89d1aa9773b757c403246ba6acaacf35bf2efbc451d4c1b3629f0"
+      },
+      "writerEvidence": {
+        "path": "../projects/_bmad-output/implementation-artifacts/evidence/epic7/7.1-folder-first-writer-capability.json",
+        "sha256": "d8912fd8d02952fb976437c84cadf2246b62acd0ed4bdd15c9cc0ea9ab8852ee"
+      },
+      "dependencyAcceptance": {
+        "path": "../projects/_bmad-output/implementation-artifacts/evidence/epic7/7.1-P2-capability-pin.json",
+        "sha256": "c33c4b121a69f2d11f3e0eaf51d58a33dbbe1fd654989c36aabbd03602d1b243"
+      },
+      "nativeCases": 4,
+      "failures": 0,
+      "leakedContainers": 0,
+      "leakedNetworks": 0
+    }
+  }
+}

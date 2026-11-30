@@ -181,7 +181,8 @@ public static class ModuleCommandExecutionService
             if (command != ModuleInvocationCommand.Down && !string.IsNullOrWhiteSpace(descriptorChildEntryAssemblyPath) && !(command == ModuleInvocationCommand.Test && runId is not null))
             {
                 bool rootManifest = await (compositionOptions?.RootManifestCheckOverride?.Invoke(manifestPath, setupToken) ?? WorkspaceRootResolver.IsRootManifestAsync(manifestPath, setupToken)).ConfigureAwait(false);
-                if (rootManifest && startupRequest is not null)
+                if (rootManifest && startupRequest is not null
+                    && (command != ModuleInvocationCommand.Test || filter is null || !PlatformManifestCommand.IsV2(manifestPath)))
                 {
                     if (command == ModuleInvocationCommand.Test && candidateRequestPath is null && PlatformManifestCommand.IsV2(manifestPath))
                     {
@@ -1135,13 +1136,22 @@ public static class ModuleCommandExecutionService
         }
 
         string? selectionRefusal = null;
-        IReadOnlyList<ModuleTestSelection> selections = validation.IsValid ? ModuleTestSelection.SelectBatch(validation.Declarations!, requestedProfiles, manifestPath, startedUtc, out selectionRefusal) : [];
+        IReadOnlyList<ModuleTestSelection> selections = validation.IsValid && filter is null
+            ? ModuleTestSelection.SelectBatch(validation.Declarations!, requestedProfiles, manifestPath, startedUtc, out selectionRefusal)
+            : [];
         if (selections.Count > 1 && !string.IsNullOrWhiteSpace(evidencePath))
         {
             ToolCommandResult unsupported = PlatformRefusal("HXC002", "Legacy module-run evidence export supports one declared suite only. Run the batch without --evidence; inspected entry reports remain in owned diagnostics.", ToolExitCode.UsageOrManifest);
             return await WriteResultAsync(unsupported.Status, unsupported.Outcome, unsupported.Diagnostics, format, writer, command, manifestPath, null, profile, filter, null, startedUtc, CancellationToken.None).ConfigureAwait(false);
         }
 
+        ToolCommandResult? filterRefusal = filter is null
+            ? null
+            : PlatformRefusal(
+                "HXC002",
+                "Declared suites do not support filters. Declare the intended suite under tests and select it with --profile.",
+                ToolExitCode.UsageOrManifest,
+                "filter");
         if (runId is not null)
         {
             // test --attach-to: admit a hold, hand the suite to the live owner, await and relay its runner-owned result.
@@ -1150,9 +1160,9 @@ public static class ModuleCommandExecutionService
             {
                 refused = new ToolCommandResult("failed", ToolOutcome.Passed().Fail(ToolPhase.Manifest, ToolFailureCategory.Manifest, validation.Diagnostics[0].RuleId, ToolExitCode.UsageOrManifest), validation.Diagnostics);
             }
-            else if (filter is not null)
+            else if (filterRefusal is not null)
             {
-                refused = PlatformRefusal("HXC002", "Declared suites do not support filters.", ToolExitCode.UsageOrManifest);
+                refused = filterRefusal;
             }
             else if (!string.IsNullOrWhiteSpace(evidencePath) || candidateRequestPath is not null
                 || compositionOptions?.QualificationOwners.Count > 0 || compositionOptions?.CiOwnerReceiptPath is not null)
@@ -1175,17 +1185,20 @@ public static class ModuleCommandExecutionService
         {
             result = new ToolCommandResult("failed", ToolOutcome.Passed().Fail(ToolPhase.Manifest, ToolFailureCategory.Manifest, validation.Diagnostics[0].RuleId, ToolExitCode.UsageOrManifest), validation.Diagnostics);
         }
-        else if (filter is not null
-                || (compositionOptions?.SourceMapping is { } suppliedMapping && suppliedMapping.Mode != mode)
+        else if (filterRefusal is not null)
+        {
+            result = filterRefusal;
+            if (requestedProfiles.Count > 1)
+            {
+                evidencePath = null;
+            }
+        }
+        else if ((compositionOptions?.SourceMapping is { } suppliedMapping && suppliedMapping.Mode != mode)
                 || (selected = selections.Count == 0 ? null : selections[0]) is null
                 || selected.Mode != (mode == WorkspaceMode.Source ? "source" : "package"))
         {
             string reason = selectionRefusal ?? "The selected suite mode does not match the requested execution mode.";
-            if (filter is not null)
-            {
-                reason = "Declared suites do not support filters.";
-            }
-            else if (compositionOptions?.SourceMapping is { } supplied && supplied.Mode != mode)
+            if (compositionOptions?.SourceMapping is { } supplied && supplied.Mode != mode)
             {
                 reason = "The supplied source mapping does not match the requested execution mode.";
             }
@@ -1828,7 +1841,7 @@ public static class ModuleCommandExecutionService
         }
     }
 
-    private static ToolCommandResult PlatformRefusal(string ruleId, string message, ToolExitCode exit)
+    private static ToolCommandResult PlatformRefusal(string ruleId, string message, ToolExitCode exit, string field = "profile")
     {
         ToolPhase phase = ToolPhase.Test;
         ToolFailureCategory category = ToolFailureCategory.ProductOrTest;
@@ -1848,7 +1861,7 @@ public static class ModuleCommandExecutionService
             category = ToolFailureCategory.TopologyOrLifecycle;
         }
 
-        ToolDiagnostic diagnostic = new(ruleId, phase, category, message, "profile");
+        ToolDiagnostic diagnostic = new(ruleId, phase, category, message, field);
         return new ToolCommandResult("failed", ToolOutcome.Passed().Fail(phase, category, ruleId, exit), [diagnostic]);
     }
 

@@ -1,0 +1,48 @@
++ git -C /home/administrator/projects/hexalith/builds/../projects archive 806e4d5cb8517dcafb1c513196de2650b50bccaa global.json .config/dotnet-tools.json Directory.Packages.props module/hexalith.module-manifest.v2.json tests/Hexalith.Projects.Integration.Tests/Hexalith.Projects.Integration.Tests.csproj
++ tar -x -C /tmp/hexalith-job.E46qRm8p/projects
++ cd /tmp/hexalith-job.E46qRm8p/projects
++ git init --quiet
++ printf '%s\n' '<configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>'
++ python3 -
++ dotnet tool restore --configfile /tmp/hexalith-job.E46qRm8p/NuGet.Config --no-cache
+Tool 'hexalith.frontcomposer.cli' (version '6.4.0') was restored. Available commands: frontcomposer
+Tool 'hexalith.builds.evidence.cli' (version '6.11.3') was restored. Available commands: hexalith-evidence
+Tool 'hexalith.builds.module.cli' (version '6.11.3') was restored. Available commands: hexalith-module
+
+A newer version of tool 'hexalith.builds.evidence.cli' is available (version '6.12.1'). Consider updating your manifest file.
+A newer version of tool 'hexalith.builds.module.cli' is available (version '6.12.1'). Consider updating your manifest file.
+
+Restore was successful.
++ dotnet tool run hexalith-module -- --version
+6.11.3+e66d782a769ac98afca6ee347171de2df1137198
++ dotnet tool run hexalith-evidence -- --version
+6.11.3+e66d782a769ac98afca6ee347171de2df1137198
++ sha256sum /tmp/hexalith-job.E46qRm8p/packages/hexalith.builds.module.cli/6.11.3/hexalith.builds.module.cli.6.11.3.nupkg /tmp/hexalith-job.E46qRm8p/packages/hexalith.builds.evidence.cli/6.11.3/hexalith.builds.evidence.cli.6.11.3.nupkg
+113bffe3c19526e378ae404f1e8b1a1158317a77399494322c5e047b2c281da9  /tmp/hexalith-job.E46qRm8p/packages/hexalith.builds.module.cli/6.11.3/hexalith.builds.module.cli.6.11.3.nupkg
+e239ee7a1b1ae4230e9ac9711b1cc57aabf9a57d7ac721e8fd8ffe8ded1170da  /tmp/hexalith-job.E46qRm8p/packages/hexalith.builds.evidence.cli/6.11.3/hexalith.builds.evidence.cli.6.11.3.nupkg
++ python3 -
+[
+  {
+    "name": "durable-story-7-1",
+    "executor": "mtp",
+    "entry": "tests/Hexalith.Projects.Integration.Tests/Hexalith.Projects.Integration.Tests.csproj",
+    "reportFormat": "trx",
+    "executionTimeoutSeconds": 600,
+    "stopTimeoutSeconds": 60,
+    "mode": "source"
+  }
+]
++ sha256sum .config/dotnet-tools.json module/hexalith.module-manifest.v2.json
+515b05358ceb9834134998f0fbf8a30bb96869d3bfb7d4a4963acdc722d2cf9f  .config/dotnet-tools.json
+ca068d43e549e4b7f8a016442268477e3bf9a1dcc0498bedffeec89368d4a631  module/hexalith.module-manifest.v2.json
++ result=0
++ dotnet tool run hexalith-module -- test --manifest module/hexalith.module-manifest.v2.json --profile durable-story-7-1 --mode package --output json
++ result=1
++ cat /tmp/hexalith-job.E46qRm8p/mode.json
+{"status":"failed","outcome":{"exitCode":"UsageOrManifest","phase":"Usage","category":"Usage","ruleId":"HXC002"},"diagnostics":[{"ruleId":"HXC002","phase":"Usage","category":"Usage","message":"The selected suite mode does not match the requested execution mode.","field":"profile","hint":null,"source":null,"location":null,"row":null}]}
++ printf 'exit=%s\n' 1
+exit=1
++ test 1 -eq 1
++ python3 - /tmp/hexalith-job.E46qRm8p/mode.json
+wrapper_exit=0
+workspace_absent=true

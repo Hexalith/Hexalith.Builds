@@ -406,17 +406,30 @@ public sealed class ModuleTestSelectionTests
         Directory.Exists(Path.Combine(plan.Workspace, "native-tests")).ShouldBeFalse();
     }
 
-    /// <summary>A parsed declaration cannot be rebound to different file bytes at selection.</summary>
-    [Fact]
-    public void DriftBetweenValidationAndSelectionRefuses()
+    /// <summary>A parsed declaration cannot bind changed or missing source files.</summary>
+    /// <param name="drift">The changed or removed input.</param>
+    [Theory]
+    [InlineData("changed-manifest")]
+    [InlineData("missing-manifest")]
+    [InlineData("missing-entry")]
+    public void DriftBetweenValidationAndSelectionRefuses(string drift)
     {
         using PlatformManifestTestWorkspace workspace = new();
         Declare(workspace);
         string manifest = workspace.Save();
         PlatformManifestValidationResult parsed = PlatformManifestValidator.Validate([manifest], TestContext.Current.CancellationToken);
-        workspace.Change("modules.0.tests.0.executionTimeoutSeconds", "1");
-        _ = workspace.Save();
-        ModuleTestSelection.Select(parsed.Declarations!, "verify", manifest, DateTimeOffset.UtcNow).ShouldBeNull();
+        if (drift == "changed-manifest")
+        {
+            workspace.Change("modules.0.tests.0.executionTimeoutSeconds", "1");
+            _ = workspace.Save();
+        }
+        else
+        {
+            File.Delete(drift == "missing-manifest" ? manifest : Path.Combine(workspace.Root, "runner.py"));
+        }
+
+        ModuleTestSelection.SelectBatch(parsed.Declarations!, ["verify"], manifest, DateTimeOffset.UtcNow, out string? refusal).ShouldBeEmpty();
+        refusal.ShouldNotBeNull().ShouldContain("source binding is unavailable");
     }
 
     /// <summary>Rejects a symlink even when its target stays within the module.</summary>

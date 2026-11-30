@@ -577,6 +577,24 @@ in owned diagnostics without claiming future suite-completion proof. Source mode
 builds Debug assets; package mode keeps the existing Release and pinned catalog
 boundaries.
 
+For a governed story lane, declare a unique suite name in the owning module's
+`tests` array. Point `entry` at the repository-owned native test project for
+that suite and declare its executor, mode, TRX format, and execution and stop
+bounds. Keep the intended test membership in that entry. V2 selection takes
+the exact suite name through `--profile` and refuses `--filter` before startup.
+Run the following after the owner has enrolled a `durable-story-7-1` source
+suite and pinned the accepted tool in `.config/dotnet-tools.json`.
+
+```sh
+dotnet tool restore
+dotnet tool run hexalith-module -- test --manifest module/hexalith.module-manifest.v2.json --profile durable-story-7-1 --mode source --output json
+```
+
+The suite consumes the runner's environment handoff and checks persisted state
+through the supported runtime. Restore and suite selection are preflight checks.
+Governed qualification requires the native results and owned-resource cleanup
+evidence from the selected run.
+
 Startup defaults to 600 seconds from the environment request, including mapping
 and builds. Valid justified declaration overrides use that same original clock.
 Selected suite handoff refuses a caller fallback other than 600 seconds before

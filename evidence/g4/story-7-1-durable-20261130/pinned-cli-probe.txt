@@ -1,0 +1,39 @@
++ git -C /home/administrator/projects/hexalith/builds/../projects rev-parse HEAD
+806e4d5cb8517dcafb1c513196de2650b50bccaa
++ dotnet --version
+11.0.100
++ sha256sum .config/dotnet-tools.json module/hexalith.module-manifest.v2.json /tmp/hexalith-job.MI72BOqS/feed/hexalith.builds.module.cli.6.11.3.nupkg
+24769a60c01c3a5062d35f9de66462e22dacceaed3aa6627ea568434e3ece383  .config/dotnet-tools.json
+e3685bd53b4a46d4985893a6d3240670a53e722b0b6ad6391318fed05b78a32a  module/hexalith.module-manifest.v2.json
+113bffe3c19526e378ae404f1e8b1a1158317a77399494322c5e047b2c281da9  /tmp/hexalith-job.MI72BOqS/feed/hexalith.builds.module.cli.6.11.3.nupkg
++ probe dotnet tool run hexalith-module -- test --manifest module/hexalith.module-manifest.v2.json --profile durable --output json
++ set +e
++ dotnet tool run hexalith-module -- test --manifest module/hexalith.module-manifest.v2.json --profile durable --output json
+Cannot find a tool in the manifest file that has a command named 'hexalith-module'.
++ local rc=1
++ printf 'exit=%s\n' 1
+exit=1
++ set -e
++ dotnet tool install Hexalith.Builds.Module.Cli --version 6.11.3 --source /tmp/hexalith-job.MI72BOqS/feed
+You can invoke the tool from this directory using the following commands: 'dotnet tool run hexalith-module' or 'dotnet hexalith-module'.
+Tool 'hexalith.builds.module.cli' (version '6.11.3') was successfully installed. Entry is added to the manifest file /tmp/hexalith-job.MI72BOqS/projects/.config/dotnet-tools.json.
++ dotnet tool run hexalith-module -- --version
+6.11.3+e66d782a769ac98afca6ee347171de2df1137198
++ probe dotnet tool run hexalith-module -- test --manifest module/hexalith.module-manifest.v2.json --profile durable --output json
++ set +e
++ dotnet tool run hexalith-module -- test --manifest module/hexalith.module-manifest.v2.json --profile durable --output json
+{"status":"failed","outcome":{"exitCode":"UsageOrManifest","phase":"Usage","category":"Usage","ruleId":"HXC002"},"diagnostics":[{"ruleId":"HXC002","phase":"Usage","category":"Usage","message":"A selected suite is missing, ambiguous, or its source binding is unavailable.","field":"profile","hint":null,"source":null,"location":null,"row":null}]}
++ local rc=1
++ printf 'exit=%s\n' 1
+exit=1
++ set -e
++ probe dotnet tool run hexalith-module -- test --manifest module/hexalith.module-manifest.v2.json --profile durable --filter Story=7.1 --output json
++ set +e
++ dotnet tool run hexalith-module -- test --manifest module/hexalith.module-manifest.v2.json --profile durable --filter Story=7.1 --output json
+{"status":"failed","outcome":{"exitCode":"UsageOrManifest","phase":"Usage","category":"Usage","ruleId":"HXC002"},"diagnostics":[{"ruleId":"HXC002","phase":"Usage","category":"Usage","message":"Declared suites do not support filters.","field":"profile","hint":null,"source":null,"location":null,"row":null}]}
++ local rc=1
++ printf 'exit=%s\n' 1
+exit=1
++ set -e
+wrapper_exit=0
+workspace_absent=true

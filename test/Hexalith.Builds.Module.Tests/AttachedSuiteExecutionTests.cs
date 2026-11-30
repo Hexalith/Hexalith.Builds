@@ -440,6 +440,8 @@ public sealed class AttachedSuiteExecutionTests
     [InlineData("hold-without-attach", "HXC001", "command line is invalid")]
     [InlineData("request-without-attach", "HXC001", "command line is invalid")]
     [InlineData("two-profiles", "HXC002", "exactly one declared suite")]
+    [InlineData("missing", "HXC002", "missing from the manifest")]
+    [InlineData("ambiguous", "HXC002", "unique name across the manifest")]
     [InlineData("mode", "HXC002", "mode does not match")]
     [InlineData("v1-manifest", "HXC002", "v2 manifest")]
     [InlineData("retention", "HXC002", "retention gate")]
@@ -457,6 +459,17 @@ public sealed class AttachedSuiteExecutionTests
             workspace.Change("modules.0.tests.1.name", "\"functional-retention\"");
             manifest = workspace.Save();
             profile = "functional-retention";
+        }
+
+        if (scenario == "missing")
+        {
+            profile = "missing";
+        }
+        else if (scenario == "ambiguous")
+        {
+            JsonArray modules = workspace.Document["modules"]!.AsArray();
+            modules.Add(JsonNode.Parse(modules[0]!.ToJsonString().Replace("sample", "other", StringComparison.Ordinal)));
+            manifest = workspace.Save();
         }
 
         if (scenario == "v1-manifest")
@@ -679,7 +692,8 @@ public sealed class AttachedSuiteExecutionTests
     /// <returns>The no-admission assertions.</returns>
     [Theory]
     [InlineData("eventstore-port", "HXC001", null)]
-    [InlineData("filter", "HXC002", null)]
+    [InlineData("filter", "HXC002", "filter")]
+    [InlineData("empty-filter", "HXC002", "filter")]
     [InlineData("evidence", "HXC002", null)]
     [InlineData("candidate", "HXC002", null)]
     [InlineData("receipt", "HXC002", null)]
@@ -713,6 +727,7 @@ public sealed class AttachedSuiteExecutionTests
         {
             "eventstore-port" => ["--eventstore-port", "18080"],
             "filter" => ["--filter", "anything"],
+            "empty-filter" => ["--filter", string.Empty],
             "evidence" => ["--evidence", "evidence.json"],
             "candidate" => ["--candidate-request", Path.Combine(workspace.Root, "request.json")],
             "receipt" => ["--ci-owner-receipt", Path.Combine(workspace.Root, "receipt.json")],
@@ -728,6 +743,13 @@ public sealed class AttachedSuiteExecutionTests
             output.GetProperty("diagnostics").EnumerateArray().ShouldContain(item =>
                 item.GetProperty("ruleId").GetString() == "HXC001" &&
                 item.GetProperty("message").GetString() == "--eventstore-port requires a fresh owner and cannot be combined with --attach-to.");
+        }
+
+        if (scenario is "filter" or "empty-filter")
+        {
+            output.GetProperty("diagnostics").EnumerateArray().ShouldContain(item =>
+                item.GetProperty("field").GetString() == "filter" &&
+                item.GetProperty("message").GetString()!.Contains("under tests and select it with --profile", StringComparison.Ordinal));
         }
 
         (await owner.AttachmentsAsync().ConfigureAwait(true)).Count.ShouldBe(before);

@@ -1,0 +1,55 @@
+{
+  "workPackage": "6.1-P0",
+  "consumerStory": "7.1",
+  "recordedAtUtc": "2026-11-30T15:24:03Z",
+  "approval": {
+    "decision": "approved",
+    "scope": "Story 7.1 G-4 candidate Dapr runtime selection",
+    "source": "user conversation",
+    "messages": [
+      "use dapr 1.19.2",
+      "approve"
+    ]
+  },
+  "daprRuntime": {
+    "version": "1.19.2",
+    "revision": "66efc169ba72dca18ab73394c98381d68cda88f0",
+    "tag": "v1.19.2"
+  },
+  "daprCli": {
+    "version": "1.19.1",
+    "revision": "e6263a6e5e6aa63b73ae24ea76a685d074c21d96",
+    "tag": "v1.19.1",
+    "tagObject": "776d1cd81775f423a4073d75e81715f091151aea"
+  },
+  "catalogCoordinates": {
+    "buildsSource": "dd4b4864bc44cdde05e9273b1654eeaef56befde",
+    "projectsBuildsGitlink": "26bd3c59a8e1c23bbfaafbfb2d23224534686552",
+    "projectsPinnedModuleCli": {
+      "version": "6.11.3",
+      "revision": "e66d782a769ac98afca6ee347171de2df1137198"
+    }
+  },
+  "runtimeProbe": {
+    "scope": "native Dapr binary and Redis state component",
+    "result": {
+      "path": "evidence/g4/story-7-1-durable-20261130/dapr-1.19.2-probe.json",
+      "sha256": "daf9ba35b20bcc379c34476200555d18e9790c67ecb66596e4331911e441ef6f"
+    },
+    "commands": {
+      "path": "evidence/g4/story-7-1-durable-20261130/dapr-1.19.2-transcript.txt",
+      "sha256": "63f79ebbaa9f7a061eb47f4d9bd6b0a897929165d422500c0ff5ef5f8c33962d",
+      "originalSha256": "5d897fa160682ebd2530b9f051f3ccad3f4b557debaabe598a367b99102d5173",
+      "normalization": "Trimmed one trailing space after the Dapr CLI version."
+    },
+    "workspace": "/tmp/hexalith-job.gZHE3QSP",
+    "workspaceAbsentAfterExit": true
+  },
+  "governedQualification": {
+    "status": "awaiting-matching-prerequisites",
+    "requiredP1R": "Usable EventStore qualification and support-boundary disposition on the selected published runtime and Dapr 1.19.2",
+    "requiredG6": "Matching G-6 result and acceptance for the exact selected Builds, EventStore and toolchain revisions",
+    "requiredConsumer": "Projects v2 durable native suite and supported Platform workload and state bindings",
+    "requiredAcceptanceRecord": "evidence/g4/6.1-p0-acceptance.json"
+  }
+}

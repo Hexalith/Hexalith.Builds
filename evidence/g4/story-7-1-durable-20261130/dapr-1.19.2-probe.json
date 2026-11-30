@@ -1,0 +1,49 @@
+{
+  "runtime": "1.19.2",
+  "cli": "1.19.1",
+  "buildsRevision": "dd4b4864bc44cdde05e9273b1654eeaef56befde",
+  "catalogDigest": "e1acfa8244a1d184fe151837c8192c4840c9831ceb06e42b5d61d29025ea03d4",
+  "workdir": "/tmp/hexalith-job.gZHE3QSP",
+  "ownerLabel": "g4-story71-dapr-6ffdf96d1f2b4c7782ec972963ccec79",
+  "redisImage": "docker.io/library/redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf",
+  "assertions": {
+    "cliAndRuntimeVersionsMatch": true,
+    "committedValueRead": true,
+    "nonemptyRedisAppendOnlyFile": true,
+    "deletedValueAbsent": true
+  },
+  "verifiedArchives": {
+    "dapr": {
+      "source": "https://github.com/dapr/cli/releases/download/v1.19.1/dapr_linux_amd64.tar.gz",
+      "archiveSha256": "6e9a339d261e430e5914909cc4443572573c197c174c3e14504c34116831de3b",
+      "binarySha256": "b651f5fcfe0b261ca6b26058dde31927efc8e17b12267d6743bdbeddca09bafd"
+    },
+    "daprd": {
+      "source": "https://github.com/dapr/dapr/releases/download/v1.19.2/daprd_linux_amd64.tar.gz",
+      "archiveSha256": "a5ab822a607f158666c214b918785698883202278312d931da63a6c24d61c8e4",
+      "binarySha256": "96d2a0aeaafc8993ed41151e184e2b1c67dc03fc21c9ba561c92e34cb5696596"
+    },
+    "placement": {
+      "source": "https://github.com/dapr/dapr/releases/download/v1.19.2/placement_linux_amd64.tar.gz",
+      "archiveSha256": "36cb7525818db7465f0ffd738e6b8e516e4fa550f6649bbd7d2b2ec10a41fa40",
+      "binarySha256": "c675d7bcc0ff548dee8e16ccd2e0da88bbbce967d489011578a3e799041d6862"
+    },
+    "scheduler": {
+      "source": "https://github.com/dapr/dapr/releases/download/v1.19.2/scheduler_linux_amd64.tar.gz",
+      "archiveSha256": "493e6c7d3475742cc93c00326f0028f11aa3aced7cef5a8bcff9b825a710b538",
+      "binarySha256": "c3745c440bbe6676f1dd6a22558d139793c9cacfe2b0d97736e6d90c6567a2e6"
+    }
+  },
+  "redisImageId": "sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf",
+  "beforeRuntime": "1.19.2",
+  "afterRuntime": "1.19.2",
+  "persistedAfterRedisAndSidecarRestart": {
+    "status": "saved",
+    "sequence": 1
+  },
+  "status": "passed",
+  "cleanup": {
+    "ownedContainersRemaining": 0,
+    "sidecarExited": true
+  }
+}

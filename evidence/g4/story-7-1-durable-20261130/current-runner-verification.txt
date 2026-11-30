@@ -1,0 +1,104 @@
++ git clone --quiet --shared --no-checkout /home/administrator/projects/hexalith/builds /tmp/hexalith-job.mVjU8ydu/builds
++ git -C /tmp/hexalith-job.mVjU8ydu/builds checkout --quiet --detach dd4b4864bc44cdde05e9273b1654eeaef56befde
++ git -C /home/administrator/projects/hexalith/builds diff --binary HEAD -- src/libraries/Hexalith.Builds.Tooling/Runtime/ModuleCommandExecutionService.cs src/libraries/Hexalith.Builds.Tooling/Runtime/ModuleTestSelection.cs test/Hexalith.Builds.Module.Tests/ReadsProfileSelectionTests.cs test/Hexalith.Builds.Module.Tests/AttachedSuiteExecutionTests.cs test/Hexalith.Builds.Module.Tests/ModuleTestSelectionTests.cs
++ git -C /tmp/hexalith-job.mVjU8ydu/builds apply /tmp/hexalith-job.mVjU8ydu/runner.patch
++ cd /tmp/hexalith-job.mVjU8ydu/builds
++ git rev-parse HEAD
+dd4b4864bc44cdde05e9273b1654eeaef56befde
++ sha256sum /tmp/hexalith-job.mVjU8ydu/runner.patch
+e3b029806cd438ebc1e54f50b19b6413f9dddc37866f6d45d42209f0d5140cee  /tmp/hexalith-job.mVjU8ydu/runner.patch
++ dotnet --version
+11.0.100
++ dotnet build test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj --configuration Debug -m:1 -p:UseSharedCompilation=false
+  Determining projects to restore...
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/test/fixtures/module/executable/P0Fixture.Inventory.Descriptor/P0Fixture.Inventory.Descriptor.csproj (in 1.54 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/test/fixtures/module/executable/P0Fixture.Orders.Descriptor/P0Fixture.Orders.Descriptor.csproj (in 1.54 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/test/fixtures/module/executable/P0Fixture.Ui.Descriptor/P0Fixture.Ui.Descriptor.csproj (in 1.53 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/test/fixtures/module/executable/P0Fixture.Ui/P0Fixture.Ui.csproj (in 1.59 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/test/fixtures/module/executable/P0Fixture.NativeMetadataProbe/P0Fixture.NativeMetadataProbe.csproj (in 2.9 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/src/libraries/Hexalith.Builds.Module.Cli/Hexalith.Builds.Module.Cli.csproj (in 2.91 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj (in 2.95 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/src/hosts/Hexalith.Builds.Module.UiHost/Hexalith.Builds.Module.UiHost.csproj (in 3.2 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/test/fixtures/module/executable/P0Fixture.Orders/P0Fixture.Orders.csproj (in 3.2 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/src/hosts/Hexalith.Builds.Module.EventStoreHost/Hexalith.Builds.Module.EventStoreHost.csproj (in 3.2 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/test/fixtures/module/executable/P0Fixture.Inventory/P0Fixture.Inventory.csproj (in 3.2 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/src/hosts/Hexalith.Builds.Module.AppHost/Hexalith.Builds.Module.AppHost.csproj (in 6.16 sec).
+  Restored /tmp/hexalith-job.mVjU8ydu/builds/test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj (in 6.19 sec).
+  Platform version catalog validated: Hexalith.EventStore.Aspire/5.8.0, CommunityToolkit.Aspire.Hosting.Dapr/17.0.0-preview.1.261120-0454, required range 17.0.0-preview.1.261120-0454 for net11.0.
+  Hexalith.Builds.Tooling -> /tmp/hexalith-job.mVjU8ydu/builds/src/libraries/Hexalith.Builds.Tooling/bin/Debug/net11.0/Hexalith.Builds.Tooling.dll
+  P0Fixture.NativeMetadataProbe -> /tmp/hexalith-job.mVjU8ydu/builds/artifacts/g4-fixture/bin/P0Fixture.NativeMetadataProbe/P0Fixture.NativeMetadataProbe.dll
+  P0Fixture.Inventory -> /tmp/hexalith-job.mVjU8ydu/builds/artifacts/g4-fixture/bin/P0Fixture.Inventory/P0Fixture.Inventory.dll
+  P0Fixture.Inventory.Descriptor -> /tmp/hexalith-job.mVjU8ydu/builds/artifacts/g4-fixture/bin/P0Fixture.Inventory.Descriptor/P0Fixture.Inventory.Descriptor.dll
+  P0Fixture.Orders -> /tmp/hexalith-job.mVjU8ydu/builds/artifacts/g4-fixture/bin/P0Fixture.Orders/P0Fixture.Orders.dll
+  P0Fixture.Orders.Descriptor -> /tmp/hexalith-job.mVjU8ydu/builds/artifacts/g4-fixture/bin/P0Fixture.Orders.Descriptor/P0Fixture.Orders.Descriptor.dll
+  P0Fixture.Ui -> /tmp/hexalith-job.mVjU8ydu/builds/artifacts/g4-fixture/bin/P0Fixture.Ui/P0Fixture.Ui.dll
+  P0Fixture.Ui.Descriptor -> /tmp/hexalith-job.mVjU8ydu/builds/artifacts/g4-fixture/bin/P0Fixture.Ui.Descriptor/P0Fixture.Ui.Descriptor.dll
+  Hexalith.Builds.Module.Cli -> /tmp/hexalith-job.mVjU8ydu/builds/src/libraries/Hexalith.Builds.Module.Cli/bin/Debug/net11.0/Hexalith.Builds.Module.Cli.dll
+  Hexalith.Builds.Module.EventStoreHost -> /tmp/hexalith-job.mVjU8ydu/builds/src/hosts/Hexalith.Builds.Module.EventStoreHost/bin/Debug/net11.0/Hexalith.Builds.Module.EventStoreHost.dll
+  Hexalith.Builds.Module.UiHost -> /tmp/hexalith-job.mVjU8ydu/builds/src/hosts/Hexalith.Builds.Module.UiHost/bin/Debug/net11.0/Hexalith.Builds.Module.UiHost.dll
+  Hexalith.Builds.Module.AppHost -> /tmp/hexalith-job.mVjU8ydu/builds/src/hosts/Hexalith.Builds.Module.AppHost/bin/Debug/net11.0/Hexalith.Builds.Module.AppHost.dll
+  Hexalith.Builds.Module.Tests -> /tmp/hexalith-job.mVjU8ydu/builds/test/Hexalith.Builds.Module.Tests/bin/Debug/net11.0/Hexalith.Builds.Module.Tests.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:01:53.13
++ assembly=/tmp/hexalith-job.mVjU8ydu/builds/test/Hexalith.Builds.Module.Tests/bin/Debug/net11.0/Hexalith.Builds.Module.Tests.dll
++ dotnet /tmp/hexalith-job.mVjU8ydu/builds/test/Hexalith.Builds.Module.Tests/bin/Debug/net11.0/Hexalith.Builds.Module.Tests.dll -class '*ReadsProfileSelectionTests' -result-xml /home/administrator/projects/hexalith/builds/evidence/g4/story-7-1-durable-20261130/current-selection.xml
+xUnit.net v3 In-Process Runner v4.0.3+384aa7f0b4 (64-bit .NET 11.0.0)
+  Discovering: Hexalith.Builds.Module.Tests
+  Discovered:  Hexalith.Builds.Module.Tests
+  Starting:    Hexalith.Builds.Module.Tests
+  Finished:    Hexalith.Builds.Module.Tests (ID = '9f92ee02eda0862f4ed597763639cb284d4b7287f5a3dd4a1fece0cdd242e905')
+=== TEST EXECUTION SUMMARY ===
+   Hexalith.Builds.Module.Tests  Total: 14, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 1.443s
++ dotnet /tmp/hexalith-job.mVjU8ydu/builds/test/Hexalith.Builds.Module.Tests/bin/Debug/net11.0/Hexalith.Builds.Module.Tests.dll -method '*AttachedSuiteExecutionTests.RefusedRequestAdmitsNothingAndStartsNoChildAsync' -method '*AttachedSuiteExecutionTests.UnsupportedAttachedCommandIsUsageRefusalAsync' -result-xml /home/administrator/projects/hexalith/builds/evidence/g4/story-7-1-durable-20261130/current-attached-refusals.xml
+xUnit.net v3 In-Process Runner v4.0.3+384aa7f0b4 (64-bit .NET 11.0.0)
+  Discovering: Hexalith.Builds.Module.Tests
+  Discovered:  Hexalith.Builds.Module.Tests
+  Starting:    Hexalith.Builds.Module.Tests
+  Finished:    Hexalith.Builds.Module.Tests (ID = '9f92ee02eda0862f4ed597763639cb284d4b7287f5a3dd4a1fece0cdd242e905')
+=== TEST EXECUTION SUMMARY ===
+   Hexalith.Builds.Module.Tests  Total: 18, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 11.241s
++ dotnet /tmp/hexalith-job.mVjU8ydu/builds/test/Hexalith.Builds.Module.Tests/bin/Debug/net11.0/Hexalith.Builds.Module.Tests.dll -method '*ModuleTestSelectionTests.DriftBetweenValidationAndSelectionRefuses' -result-xml /home/administrator/projects/hexalith/builds/evidence/g4/story-7-1-durable-20261130/current-source-binding.xml
+xUnit.net v3 In-Process Runner v4.0.3+384aa7f0b4 (64-bit .NET 11.0.0)
+  Discovering: Hexalith.Builds.Module.Tests
+  Discovered:  Hexalith.Builds.Module.Tests
+  Starting:    Hexalith.Builds.Module.Tests
+  Finished:    Hexalith.Builds.Module.Tests (ID = '9f92ee02eda0862f4ed597763639cb284d4b7287f5a3dd4a1fece0cdd242e905')
+=== TEST EXECUTION SUMMARY ===
+   Hexalith.Builds.Module.Tests  Total: 3, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 0.338s
++ cli=/tmp/hexalith-job.mVjU8ydu/builds/src/libraries/Hexalith.Builds.Module.Cli/bin/Debug/net11.0/Hexalith.Builds.Module.Cli.dll
++ mkdir /tmp/hexalith-job.mVjU8ydu/projects
++ tar -x -C /tmp/hexalith-job.mVjU8ydu/projects
++ git -C /home/administrator/projects/hexalith/builds/../projects archive 806e4d5cb8517dcafb1c513196de2650b50bccaa global.json .config/dotnet-tools.json Directory.Packages.props module/hexalith.module-manifest.v2.json
++ cd /tmp/hexalith-job.mVjU8ydu/projects
++ manifest=module/hexalith.module-manifest.v2.json
++ probe 1 dotnet /tmp/hexalith-job.mVjU8ydu/builds/src/libraries/Hexalith.Builds.Module.Cli/bin/Debug/net11.0/Hexalith.Builds.Module.Cli.dll test --manifest module/hexalith.module-manifest.v2.json --profile durable --output json
++ expected=1
++ shift
++ observed=0
++ dotnet /tmp/hexalith-job.mVjU8ydu/builds/src/libraries/Hexalith.Builds.Module.Cli/bin/Debug/net11.0/Hexalith.Builds.Module.Cli.dll test --manifest module/hexalith.module-manifest.v2.json --profile durable --output json
+{"status":"failed","outcome":{"exitCode":"UsageOrManifest","phase":"Usage","category":"Usage","ruleId":"HXC002"},"diagnostics":[{"ruleId":"HXC002","phase":"Usage","category":"Usage","message":"The requested suite is missing from the manifest. Select a name declared in tests or declare an owner suite.","field":"profile","hint":null,"source":null,"location":null,"row":null}]}
++ observed=1
++ printf 'exit=%s\n' 1
+exit=1
++ test 1 -eq 1
++ probe 1 dotnet /tmp/hexalith-job.mVjU8ydu/builds/src/libraries/Hexalith.Builds.Module.Cli/bin/Debug/net11.0/Hexalith.Builds.Module.Cli.dll test --manifest module/hexalith.module-manifest.v2.json --profile durable --filter Story=7.1 --output json
++ expected=1
++ shift
++ observed=0
++ dotnet /tmp/hexalith-job.mVjU8ydu/builds/src/libraries/Hexalith.Builds.Module.Cli/bin/Debug/net11.0/Hexalith.Builds.Module.Cli.dll test --manifest module/hexalith.module-manifest.v2.json --profile durable --filter Story=7.1 --output json
+{"status":"failed","outcome":{"exitCode":"UsageOrManifest","phase":"Usage","category":"Usage","ruleId":"HXC002"},"diagnostics":[{"ruleId":"HXC002","phase":"Usage","category":"Usage","message":"Declared suites do not support filters. Declare the intended suite under tests and select it with --profile.","field":"filter","hint":null,"source":null,"location":null,"row":null}]}
++ observed=1
++ printf 'exit=%s\n' 1
+exit=1
++ test 1 -eq 1
++ dotnet /tmp/hexalith-job.mVjU8ydu/builds/src/libraries/Hexalith.Builds.Module.Cli/bin/Debug/net11.0/Hexalith.Builds.Module.Cli.dll list --output json
++ cat /tmp/hexalith-job.mVjU8ydu/list.json
+{"status":"completed","outcome":{"exitCode":"Success","phase":"None","category":"None","ruleId":null},"diagnostics":[],"environments":[]}
++ jq -e '.environments == [] and .status == "completed"' /tmp/hexalith-job.mVjU8ydu/list.json
+true
+wrapper_exit=0
+workspace_absent=true

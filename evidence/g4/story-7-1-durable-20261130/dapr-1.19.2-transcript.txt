@@ -1,0 +1,27 @@
+workdir=/tmp/hexalith-job.gZHE3QSP
+curl -fsSL --retry 2 --max-time 60 -o /tmp/hexalith-job.gZHE3QSP/downloads/dapr_linux_amd64.tar.gz https://github.com/dapr/cli/releases/download/v1.19.1/dapr_linux_amd64.tar.gz
+curl -fsSL --retry 2 --max-time 60 -o /tmp/hexalith-job.gZHE3QSP/downloads/daprd_linux_amd64.tar.gz https://github.com/dapr/dapr/releases/download/v1.19.2/daprd_linux_amd64.tar.gz
+curl -fsSL --retry 2 --max-time 60 -o /tmp/hexalith-job.gZHE3QSP/downloads/placement_linux_amd64.tar.gz https://github.com/dapr/dapr/releases/download/v1.19.2/placement_linux_amd64.tar.gz
+curl -fsSL --retry 2 --max-time 60 -o /tmp/hexalith-job.gZHE3QSP/downloads/scheduler_linux_amd64.tar.gz https://github.com/dapr/dapr/releases/download/v1.19.2/scheduler_linux_amd64.tar.gz
+tar -xzf /tmp/hexalith-job.gZHE3QSP/downloads/scheduler_linux_amd64.tar.gz -C /tmp/hexalith-job.gZHE3QSP/dapr-home/.dapr/bin scheduler
+tar -xzf /tmp/hexalith-job.gZHE3QSP/downloads/placement_linux_amd64.tar.gz -C /tmp/hexalith-job.gZHE3QSP/dapr-home/.dapr/bin placement
+tar -xzf /tmp/hexalith-job.gZHE3QSP/downloads/dapr_linux_amd64.tar.gz -C /tmp/hexalith-job.gZHE3QSP/dapr-home/tools dapr
+tar -xzf /tmp/hexalith-job.gZHE3QSP/downloads/daprd_linux_amd64.tar.gz -C /tmp/hexalith-job.gZHE3QSP/dapr-home/.dapr/bin daprd
+/tmp/hexalith-job.gZHE3QSP/dapr-home/tools/dapr --version
+CLI version: 1.19.1
+Runtime version: 1.19.2
+docker image inspect docker.io/library/redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf --format '{{.Id}}'
+docker run -d --rm --name g4-story71-dapr-6ffdf96d1f2b4c7782ec972963ccec79 --label hexalith.g4.probe=g4-story71-dapr-6ffdf96d1f2b4c7782ec972963ccec79 -p 127.0.0.1::6379 --user 1000:1000 --mount type=bind,src=/tmp/hexalith-job.gZHE3QSP/redis,dst=/data docker.io/library/redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf redis-server --appendonly yes --appendfsync always
+docker port g4-story71-dapr-6ffdf96d1f2b4c7782ec972963ccec79 6379/tcp
+/tmp/hexalith-job.gZHE3QSP/dapr-home/.dapr/bin/daprd --app-id story71-runtime-probe --dapr-listen-addresses 127.0.0.1 --dapr-http-port 56651 --dapr-grpc-port 38933 --dapr-internal-grpc-port 48937 --metrics-port 34565 --resources-path /tmp/hexalith-job.gZHE3QSP/components
+POST http://127.0.0.1:56651/v1.0/state/statestore; GET http://127.0.0.1:56651/v1.0/state/statestore/restart-proof
+docker stop -t 5 g4-story71-dapr-6ffdf96d1f2b4c7782ec972963ccec79
+docker run -d --rm --name g4-story71-dapr-6ffdf96d1f2b4c7782ec972963ccec79 --label hexalith.g4.probe=g4-story71-dapr-6ffdf96d1f2b4c7782ec972963ccec79 -p 127.0.0.1::6379 --user 1000:1000 --mount type=bind,src=/tmp/hexalith-job.gZHE3QSP/redis,dst=/data docker.io/library/redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf redis-server --appendonly yes --appendfsync always
+docker port g4-story71-dapr-6ffdf96d1f2b4c7782ec972963ccec79 6379/tcp
+/tmp/hexalith-job.gZHE3QSP/dapr-home/.dapr/bin/daprd --app-id story71-runtime-probe --dapr-listen-addresses 127.0.0.1 --dapr-http-port 52295 --dapr-grpc-port 42631 --dapr-internal-grpc-port 46829 --metrics-port 44269 --resources-path /tmp/hexalith-job.gZHE3QSP/components
+GET http://127.0.0.1:52295/v1.0/state/statestore/restart-proof; DELETE http://127.0.0.1:52295/v1.0/state/statestore/restart-proof; GET http://127.0.0.1:52295/v1.0/state/statestore/restart-proof
+docker ps -aq --filter label=hexalith.g4.probe=g4-story71-dapr-6ffdf96d1f2b4c7782ec972963ccec79
+docker rm -f b44930821b17
+docker ps -aq --filter label=hexalith.g4.probe=g4-story71-dapr-6ffdf96d1f2b4c7782ec972963ccec79
+wrapper_exit=0
+workspace_absent=true

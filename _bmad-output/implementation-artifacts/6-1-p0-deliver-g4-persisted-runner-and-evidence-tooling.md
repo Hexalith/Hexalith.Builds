@@ -233,6 +233,27 @@ and catalog inputs. Full P0 Stages 6–7 remain open. Missing Story 6.4 handlers
 do not prevent runner capability qualification once its own tuple is authorized;
 final Story 6.4 persisted scenarios run only after those handlers exist.
 
+### Story 7.1 durable suite preflight — 2026-11-30
+
+Projects `806e4d5cb8517dcafb1c513196de2650b50bccaa` pins Module CLI
+`6.11.3` but has no `hexalith-module` local-tool entry or declared durable
+suite. Disposable restore and preflight confirmed both gaps. The retained
+Story 7.1 command uses a filter, which the v2 suite contract refuses. Builds
+now reports missing and ambiguous suites separately and points filter
+refusals to the owning manifest's `tests` declaration and `--profile`.
+Projects needs the accepted exact tool pin and a uniquely named, native
+durable suite that consumes the runner's environment handoff.
+
+The October P0 preparation tuple pins Dapr `1.18.2` and EventStore
+`3.126.0`. The user subsequently approved Dapr `1.19.2` for the Story 7.1
+candidate. It matches the Builds catalog already used by the published
+`6.11.3` tools and the Projects Builds gitlink. A disposable native probe
+passed write, Redis and sidecar restart, readback, deletion and cleanup.
+Governed execution still needs the remaining exact dependency coordinates,
+a usable matching P1R and an accepted matching G-6.
+[Runtime approval and probe](../../evidence/g4/story-7-1-durable-20261130/dapr-1.19.2-selection.json)
+· [Revisions, commands, outcomes and adoption handoff](../../evidence/g4/story-7-1-durable-20261130/README.md)
+
 ### Approved remaining acceptance stages — 2026-08-01 rebaseline
 
 **2026-09-22 resumption:** Projects accepted P1R through

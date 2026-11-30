@@ -48,53 +48,7 @@ public sealed record ModuleTestSelection(
     /// <param name="requestedAt">The initial command time.</param>
     /// <returns>The unique binding, or null for absent or ambiguous selection.</returns>
     internal static ModuleTestSelection? Select(IReadOnlyList<PlatformModuleDeclaration> declarations, string? name, string manifestPath, DateTimeOffset requestedAt)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return null;
-        }
-
-        List<ModuleTestSelection> matches = [];
-        foreach (PlatformModuleDeclaration declaration in declarations)
-        {
-            if (!declaration.Declaration.TryGetProperty("tests", out JsonElement tests))
-            {
-                continue;
-            }
-
-            foreach (JsonElement test in tests.EnumerateArray().Where(test => test.GetProperty("name").GetString() == name))
-            {
-                if (declaration.SourceHash is null || declaration.SourceHash != Hash(manifestPath))
-                {
-                    return null;
-                }
-
-                int seconds = test.GetProperty("executionTimeoutSeconds").GetInt32();
-                DateTimeOffset expiry = requestedAt + TimeSpan.FromSeconds(seconds);
-                DateTimeOffset credentialExpiry = DateTimeOffset.FromUnixTimeSeconds(expiry.ToUnixTimeSeconds() + (expiry.Ticks % TimeSpan.TicksPerSecond == 0 ? 0 : 1));
-                string entry = test.GetProperty("entry").GetString()!;
-                string root = ManifestPathValidator.FindRepositoryRoot(Path.GetFullPath(manifestPath));
-                matches.Add(new ModuleTestSelection(
-                    declaration.Declaration.GetProperty("identity").GetProperty("moduleId").GetString()!,
-                    name,
-                    test.GetProperty("executor").GetString()!,
-                    entry,
-                    declaration.SourceHash,
-                    Hash(Path.Combine(root, entry)),
-                    seconds,
-                    test.GetProperty("stopTimeoutSeconds").GetInt32(),
-                    requestedAt,
-                    expiry,
-                    credentialExpiry,
-                    test.GetProperty("mode").GetString()!)
-                {
-                    DaprRuntimeVersion = test.TryGetProperty("daprRuntimeVersion", out JsonElement runtime) ? runtime.GetString() : null,
-                });
-            }
-        }
-
-        return matches.Count == 1 ? matches[0] : null;
-    }
+        => Select(declarations, name, manifestPath, requestedAt, out _);
 
     /// <summary>Selects a compatible batch from one manifest before resources are allocated.</summary>
     /// <param name="declarations">The validated owner declarations.</param>
@@ -130,10 +84,9 @@ public sealed record ModuleTestSelection(
         List<ModuleTestSelection> selections = [];
         foreach (string name in names)
         {
-            ModuleTestSelection? selected = Select(declarations, name, manifestPath, requestedAt);
+            ModuleTestSelection? selected = Select(declarations, name, manifestPath, requestedAt, out refusal);
             if (selected is null)
             {
-                refusal = "A selected suite is missing, ambiguous, or its source binding is unavailable.";
                 return [];
             }
 
@@ -218,6 +171,89 @@ public sealed record ModuleTestSelection(
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return false;
+        }
+    }
+
+    private static ModuleTestSelection? Select(
+        IReadOnlyList<PlatformModuleDeclaration> declarations,
+        string? name,
+        string manifestPath,
+        DateTimeOffset requestedAt,
+        out string? refusal)
+    {
+        refusal = null;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            refusal = "Select a named suite from the manifest's tests declarations using --profile.";
+            return null;
+        }
+
+        const string sourceBindingRefusal = "The selected suite's source binding is unavailable. Validate the original manifest again.";
+        List<ModuleTestSelection> matches = [];
+        foreach (PlatformModuleDeclaration declaration in declarations)
+        {
+            if (!declaration.Declaration.TryGetProperty("tests", out JsonElement tests))
+            {
+                continue;
+            }
+
+            foreach (JsonElement test in tests.EnumerateArray().Where(test => test.GetProperty("name").GetString() == name))
+            {
+                if (declaration.SourceHash is null || declaration.SourceHash != TryHash(manifestPath))
+                {
+                    refusal = sourceBindingRefusal;
+                    return null;
+                }
+
+                int seconds = test.GetProperty("executionTimeoutSeconds").GetInt32();
+                DateTimeOffset expiry = requestedAt + TimeSpan.FromSeconds(seconds);
+                DateTimeOffset credentialExpiry = DateTimeOffset.FromUnixTimeSeconds(expiry.ToUnixTimeSeconds() + (expiry.Ticks % TimeSpan.TicksPerSecond == 0 ? 0 : 1));
+                string entry = test.GetProperty("entry").GetString()!;
+                string root = ManifestPathValidator.FindRepositoryRoot(Path.GetFullPath(manifestPath));
+                string? entryHash = TryHash(Path.Combine(root, entry));
+                if (entryHash is null)
+                {
+                    refusal = sourceBindingRefusal;
+                    return null;
+                }
+
+                matches.Add(new ModuleTestSelection(
+                    declaration.Declaration.GetProperty("identity").GetProperty("moduleId").GetString()!,
+                    name,
+                    test.GetProperty("executor").GetString()!,
+                    entry,
+                    declaration.SourceHash,
+                    entryHash,
+                    seconds,
+                    test.GetProperty("stopTimeoutSeconds").GetInt32(),
+                    requestedAt,
+                    expiry,
+                    credentialExpiry,
+                    test.GetProperty("mode").GetString()!)
+                {
+                    DaprRuntimeVersion = test.TryGetProperty("daprRuntimeVersion", out JsonElement runtime) ? runtime.GetString() : null,
+                });
+            }
+        }
+
+        refusal = matches.Count switch
+        {
+            0 => "The requested suite is missing from the manifest. Select a name declared in tests or declare an owner suite.",
+            1 => null,
+            _ => "The requested suite is ambiguous. Give each selected test declaration a unique name across the manifest.",
+        };
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
+    private static string? TryHash(string path)
+    {
+        try
+        {
+            return Hash(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 
