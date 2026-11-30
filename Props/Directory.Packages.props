@@ -11,10 +11,11 @@
       <PropertyGroup>
         <!-- The Projects package fixture loads Folders and Tenants into one SDK catalog.
              Folders needs EventStore 5.6.0 to retry rejected tenant projection writes.
-             Conversations 2.2.1 is the newest compatible release in that SDK cohort. -->
+             Conversations 2.2.1 and Tenants 8.1.1 match that SDK cohort. -->
         <_HexalithSelectCatalogEventStore Condition="'$(HexalithEventStoreVersion)' == ''">true</_HexalithSelectCatalogEventStore>
         <HexalithEventStoreVersion Condition="'$(HexalithEventStoreVersion)' == ''">5.6.0</HexalithEventStoreVersion>
         <HexalithConversationsVersion Condition="'$(HexalithConversationsVersion)' == ''">2.2.1</HexalithConversationsVersion>
+        <HexalithTenantsVersion Condition="'$(HexalithTenantsVersion)' == ''">8.1.1</HexalithTenantsVersion>
       </PropertyGroup>
     </When>
   </Choose>
@@ -34,27 +35,27 @@
     <_HexalithNearestPackageOwner Condition="'$(_HexalithNearestPackageProps)' != ''">$([System.IO.Path]::GetDirectoryName('$(_HexalithNearestPackageProps)'))</_HexalithNearestPackageOwner>
     <_HexalithSelectedPackageProps Condition="'$(DirectoryPackagesPropsPath)' != ''">$([MSBuild]::NormalizePath('$(DirectoryPackagesPropsPath)'))</_HexalithSelectedPackageProps>
     <_HexalithWorksOwnsMSBuildPackageVersions Condition="'$(DirectoryPackagesPropsPath)' != '' and '$(_HexalithSelectedPackageProps)' == '$(_HexalithNearestPackageProps)' and Exists('$(_HexalithNearestPackageOwner)/Hexalith.Works.slnx')">true</_HexalithWorksOwnsMSBuildPackageVersions>
-    <HexalithCommonsVersion Condition="'$(HexalithCommonsVersion)' == ''">3.0.4</HexalithCommonsVersion>
+    <HexalithCommonsVersion Condition="'$(HexalithCommonsVersion)' == ''">3.0.5</HexalithCommonsVersion>
     <HexalithConversationsVersion Condition="'$(HexalithConversationsVersion)' == ''">2.2.2</HexalithConversationsVersion>
-    <HexalithPolymorphicSerializationsVersion Condition="'$(HexalithPolymorphicSerializationsVersion)' == ''">2.0.3</HexalithPolymorphicSerializationsVersion>
+    <HexalithPolymorphicSerializationsVersion Condition="'$(HexalithPolymorphicSerializationsVersion)' == ''">2.0.4</HexalithPolymorphicSerializationsVersion>
     <HexalithImmutableVersion>11.0.0</HexalithImmutableVersion>
     <HexalithAspNetCoreJwtBearerVersion>11.0.0</HexalithAspNetCoreJwtBearerVersion>
     <HexalithAspNetCoreMvcTestingVersion>11.0.0</HexalithAspNetCoreMvcTestingVersion>
     <HexalithAspNetCoreTestHostVersion>11.0.0</HexalithAspNetCoreTestHostVersion>
     <HexalithAspNetCoreOpenIdConnectVersion>11.0.0</HexalithAspNetCoreOpenIdConnectVersion>
     <_HexalithSelectCatalogEventStore Condition="'$(HexalithEventStoreVersion)' == ''">true</_HexalithSelectCatalogEventStore>
-    <HexalithEventStoreVersion Condition="'$(HexalithEventStoreVersion)' == ''">5.7.1</HexalithEventStoreVersion>
+    <HexalithEventStoreVersion Condition="'$(HexalithEventStoreVersion)' == ''">5.8.0</HexalithEventStoreVersion>
     <HexalithCatalogEventStoreVersion Condition="'$(_HexalithSelectCatalogEventStore)' == 'true'">$(HexalithEventStoreVersion)</HexalithCatalogEventStoreVersion>
     <HexalithAspNetCoreOpenApiVersion>11.0.0</HexalithAspNetCoreOpenApiVersion>
     <HexalithOpenApiVersion>3.11.1</HexalithOpenApiVersion>
     <HexalithFrontComposerVersion Condition="'$(HexalithFrontComposerVersion)' == ''">6.4.0</HexalithFrontComposerVersion>
     <HexalithFoldersVersion Condition="'$(HexalithFoldersVersion)' == ''">2.3.2</HexalithFoldersVersion>
-    <HexalithMcpCliVersion Condition="'$(HexalithMcpCliVersion)' == ''">5.0.0</HexalithMcpCliVersion>
+    <HexalithMcpCliVersion Condition="'$(HexalithMcpCliVersion)' == ''">5.0.1</HexalithMcpCliVersion>
     <HexalithMemoriesVersion Condition="'$(HexalithMemoriesVersion)' == ''">4.1.5</HexalithMemoriesVersion>
-    <HexalithTenantsVersion Condition="'$(HexalithTenantsVersion)' == ''">8.1.1</HexalithTenantsVersion>
+    <HexalithTenantsVersion Condition="'$(HexalithTenantsVersion)' == ''">8.1.2</HexalithTenantsVersion>
     <HexalithPartiesVersion Condition="'$(HexalithPartiesVersion)' == ''">4.0.3</HexalithPartiesVersion>
     <HexalithPartiesAspireVersion Condition="'$(HexalithPartiesAspireVersion)' == ''">4.0.3</HexalithPartiesAspireVersion>
-    <HexalithProjectsVersion Condition="'$(HexalithProjectsVersion)' == ''">2.1.0</HexalithProjectsVersion>
+    <HexalithProjectsVersion Condition="'$(HexalithProjectsVersion)' == ''">2.1.1</HexalithProjectsVersion>
     <HexalithAspireHostingDaprVersion>17.0.0-preview.1.261120-0454</HexalithAspireHostingDaprVersion>
     <HexalithAspireAppHostSdkVersion>17.0.0</HexalithAspireAppHostSdkVersion>
     <HexalithDaprRuntimeVersion>1.19.2</HexalithDaprRuntimeVersion>
@@ -62,7 +63,7 @@
     <HexalithRedisImage>docker.io/library/redis</HexalithRedisImage>
     <HexalithRedisImageTag>7.4-alpine</HexalithRedisImageTag>
     <HexalithRedisImageDigest>sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf</HexalithRedisImageDigest>
-    <HexalithChatbotVersion Condition="'$(HexalithChatbotVersion)' == ''">1.84.0</HexalithChatbotVersion>
+    <HexalithChatbotVersion Condition="'$(HexalithChatbotVersion)' == ''">1.85.0</HexalithChatbotVersion>
   </PropertyGroup>
   <!-- Named consumers whose verified catalog snapshot is available to composition callers. -->
   <ItemGroup>
@@ -550,8 +551,8 @@
     <PackageVersion Include="Testcontainers" Version="4.17.0" />
     <PackageVersion Include="Threenine.Data" Version="5.0.1" />
     <!-- FrontComposer snapshot testing uses the xUnit v3 adapter, not Verify.Xunit. -->
-    <PackageVersion Include="Verify" Version="33.7.3" />
-    <PackageVersion Include="Verify.XunitV3" Version="33.7.3" />
+    <PackageVersion Include="Verify" Version="33.8.0" />
+    <PackageVersion Include="Verify.XunitV3" Version="33.8.0" />
     <PackageVersion Include="YamlDotNet" Version="18.1.0" />
     <PackageVersion Include="bunit" Version="2.15.2" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
