@@ -6,6 +6,7 @@
 namespace Hexalith.Builds.ModuleTool.Tests.Workspace;
 
 using System.Text.Json;
+using System.Xml.Linq;
 
 using Hexalith.Builds.Tooling.Runtime;
 using Hexalith.Builds.Tooling.Workspace;
@@ -115,7 +116,8 @@ public sealed class CompositionCatalogPackageViewTests
             File.Copy(Path.Combine(CompositionTestFiles.RepositoryRoot(), "Props", "Directory.Packages.props"), catalog);
             SourceMapping mapping = new(WorkspaceMode.Package, root, "Hexalith.Platform", [], false);
             CompositionDeclarationOptions options = new(mapping, []);
-            string expected = System.Xml.Linq.XDocument.Load(catalog).Descendants("HexalithTenantsVersion").Single().Value;
+            string expected = XDocument.Load(catalog).Root!
+                .Elements("PropertyGroup").Elements("HexalithTenantsVersion").Single().Value;
             options.CatalogVersion("tenants", "probe").ShouldBe(expected);
             foreach (string package in new[] { "Hexalith.Tenants.Aspire", "Hexalith.Tenants.Client", "Hexalith.Tenants.Contracts", "Hexalith.Tenants.Server", "Hexalith.Tenants.Testing" })
             {
