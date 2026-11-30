@@ -35,6 +35,7 @@ foreach ($file in @($hostAssembly, $rootTooling, $hostTooling)) {
 # A model compiled against current catalog APIs must use the packaged host's closure.
 # Framework dependencies may be supplied by the matching shared runtime on .NET 11.
 [xml] $catalog = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../Props/Directory.Packages.props') -Raw
+$catalogPackages = $catalog.SelectNodes('/Project/ItemGroup/PackageVersion')
 $extensionClosure = @()
 $runtimeConfig = Get-Content (Join-Path $hostDirectory 'Hexalith.Builds.Module.AppHost.runtimeconfig.json') -Raw | ConvertFrom-Json
 $frameworks = @($runtimeConfig.runtimeOptions.frameworks)
@@ -43,9 +44,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the installed shared runtime
 foreach ($id in @('Microsoft.Extensions.Configuration', 'Microsoft.Extensions.Configuration.Abstractions',
     'Microsoft.Extensions.DependencyInjection', 'Microsoft.Extensions.DependencyInjection.Abstractions',
     'Microsoft.Extensions.Options')) {
-    $selection = @($catalog.Project.ItemGroup.PackageVersion | Where-Object Include -CEQ $id)
+    $selection = @($catalogPackages | Where-Object { $_.GetAttribute('Include') -ceq $id })
     if ($selection.Count -ne 1) { throw "Catalog must select exactly one '$id' dependency." }
-    $version = [Version]::Parse([string]$selection[0].Version)
+    $packageVersion = $selection[0].GetAttribute('Version')
+    $version = [Version]::Parse($packageVersion)
     $path = Join-Path $hostDirectory "$id.dll"
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         # Resolve only frameworks declared by the packaged host, using their installed
@@ -73,7 +75,7 @@ foreach ($id in @('Microsoft.Extensions.Configuration', 'Microsoft.Extensions.Co
     if ($identity.Name -cne $id -or $identity.Version.Major -ne $version.Major -or $identity.Version.Minor -ne $version.Minor) {
         throw "Packaged '$id' identity '$($identity.FullName)' does not match catalog '$version'."
     }
-    $extensionClosure += @{ name = $id; selectedPackageVersion = [string]$selection[0].Version
+    $extensionClosure += @{ name = $id; selectedPackageVersion = $packageVersion
         identity = $identity.FullName; path = $path; sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
 }
 
