@@ -411,11 +411,11 @@ public sealed partial class TestEnvironmentProvisioningTests
         ContinuousIntegrationOverride = false,
     };
 
-    private static void Declare(PlatformManifestTestWorkspace workspace, int executionTimeoutSeconds = 1)
+    private static void Declare(PlatformManifestTestWorkspace workspace, int executionTimeoutSeconds = 1, int firstStopTimeoutSeconds = 1)
     {
         workspace.Change("modules.0.lifecycle.tasks", "[]");
         workspace.Change("modules.0.tests", $$"""
-            [{"name":"first","executor":"python3","entry":"runner.py","reportFormat":"trx","executionTimeoutSeconds":{{executionTimeoutSeconds}},"stopTimeoutSeconds":1,"mode":"source"},
+            [{"name":"first","executor":"python3","entry":"runner.py","reportFormat":"trx","executionTimeoutSeconds":{{executionTimeoutSeconds}},"stopTimeoutSeconds":{{firstStopTimeoutSeconds}},"mode":"source"},
              {"name":"second","executor":"python3","entry":"runner.py","reportFormat":"trx","executionTimeoutSeconds":{{executionTimeoutSeconds}},"stopTimeoutSeconds":4,"mode":"source"}]
             """);
         File.WriteAllText(Path.Combine(workspace.Root, "runner.py"), $$"""

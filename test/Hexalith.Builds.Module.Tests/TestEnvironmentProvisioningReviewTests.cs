@@ -290,7 +290,7 @@ public sealed partial class TestEnvironmentProvisioningTests
     public async Task BatchArchivesEachEntriesInspectedFunctionalObservationsAsync()
     {
         using PlatformManifestTestWorkspace workspace = new();
-        Declare(workspace);
+        Declare(workspace, executionTimeoutSeconds: 10, firstStopTimeoutSeconds: 10);
         await File.AppendAllTextAsync(Path.Combine(workspace.Root, "runner.py"), "\nobservation = {'runId': os.environ['HEXALITH_G4_RUN_ID'], 'status': 'functional-observations-passed', 'qualificationCredit': False, 'entry': os.environ['HEXALITH_G4_TEST_NAME']}\n(pathlib.Path(os.environ['HEXALITH_G4_TEST_REPORT_PATH']).parent / 'functional-observations.json').write_text(json.dumps(observation))\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
         string manifest = workspace.Save();
         using Process host = new();
