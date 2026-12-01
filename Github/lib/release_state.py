@@ -27,6 +27,8 @@ import expected_state
 
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 STABLE = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
+MCPCLI_REPOSITORY = "Hexalith/Hexalith.McpCli"
+MCPCLI_PACKAGES = frozenset({"Hexalith.McpCli", "Hexalith.McpCli.Abstractions"})
 TRAILER = re.compile(r"^hexalith-release:[ \t]*([^\r\n]*)\r?$", re.MULTILINE)
 
 

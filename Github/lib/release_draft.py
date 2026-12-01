@@ -26,10 +26,9 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release_state import (BUILDS_REPOSITORY, Api, Git, NoRedirect, ReleaseError, SHA, STABLE,
+from release_state import (BUILDS_REPOSITORY, MCPCLI_PACKAGES, MCPCLI_REPOSITORY, Api, Git, NoRedirect, ReleaseError, SHA, STABLE,
                            highest_reachable_stable_tag, outputs, select_release)
 
-MCPCLI_REPOSITORY = "Hexalith/Hexalith.McpCli"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 PACKAGE_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\Z")
 CONTAINER_NAME = re.compile(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*\Z")
@@ -301,6 +300,7 @@ def artifact_inventory(payload, *, sha, version, digest, repository, files=None,
     """Read bounded ZIP members in memory; inventory never supplies executable code."""
     if len(payload) > MAX_ARCHIVE or "sha256:" + hashlib.sha256(payload).hexdigest() != digest:
         raise ReleaseError("downloaded artifact digest mismatch")
+    mcpcli = repository.casefold() == MCPCLI_REPOSITORY.casefold()
     try:
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
             members, seen = {}, set()
@@ -335,6 +335,8 @@ def artifact_inventory(payload, *, sha, version, digest, repository, files=None,
                 values = manifest[kind]
                 if not isinstance(values, list):
                     raise ReleaseError("release manifest inventory must be an array")
+                if mcpcli and kind == "containers" and values:
+                    raise ReleaseError("McpCli release inventory must not contain containers")
                 identities = []
                 for item in values:
                     if (not isinstance(item, dict) or set(item) not in ({key, "path"}, {key, "path", "verifyPublishedPackage"} if kind == "packages" else {key, "path"})
@@ -368,6 +370,8 @@ def artifact_inventory(payload, *, sha, version, digest, repository, files=None,
                 result[kind] = sorted(identities)
             if set(members) != expected:
                 raise ReleaseError("release inventory and artifact payload disagree")
+            if mcpcli and set(result["packages"]) != MCPCLI_PACKAGES:
+                raise ReleaseError("McpCli release archive inventory must contain the approved package pair")
             # Expose original bytes only after the entire archive has passed.
             if files is not None:
                 files.update(validated)

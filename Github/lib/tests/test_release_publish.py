@@ -25,7 +25,8 @@ import oci_archive as oci
 import test_release_oci as oci_fixture
 from release_state import Git, ReleaseError
 from release_outcome import validate_outcome
-from test_release_draft import ARTIFACT, RUN, VERSION, REPOSITORY, DraftApiFixture, History, artifact, digest, git_command, package, zip_bytes
+from test_release_draft import (ARTIFACT, RUN, VERSION, REPOSITORY, DraftApiFixture, History, artifact, digest, git_command,
+                                mcpcli_artifact, package, zip_bytes)
 from actions_expressions import run_composite
 
 
@@ -255,7 +256,7 @@ class PublisherTests(History):
         self.commit("docs: update migration status on main")
         status.write_text("Migration status from working tree\n", encoding="utf-8")
 
-        self.payload = artifact(self.sha, packages=False)
+        self.payload = mcpcli_artifact(self.sha)
         control = self.control()
         original_body = control.release["body"]
         control.repository = "Hexalith/Hexalith.McpCli"

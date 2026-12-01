@@ -19,9 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_pipeline import (NUGET_CONFIG, PipelineError, PreparedConfig, contained_path,
                          evaluated_properties, initialize_submodules, prepare_config,
                          publish_outputs, solution_projects, target_frameworks)
-from ci_config import ConfigError
+from ci_config import ConfigError, _read_json
 from oci_archive import OciError, combine_archives, inspect_archive
-from release_state import SHA, STABLE
+from release_state import MCPCLI_PACKAGES, MCPCLI_REPOSITORY, SHA, STABLE
 
 TARGETS = Path(__file__).resolve().parents[1] / "release-build/release.targets"
 PROPERTIES = ("TargetFramework", "TargetFrameworks", "IsCrossTargetingBuild", "IsTestProject",
@@ -195,6 +195,29 @@ def discover_projects(prepared: PreparedConfig, flags: list[str]) -> tuple[Proje
     return tuple(result)
 
 
+def require_mcpcli_packages(root: Path, projects: tuple[Project, ...]) -> None:
+    """Require the approved pair from the same evaluated projects that will be packed."""
+    if any(project.container for project in projects):
+        raise PipelineError("McpCli release inventory must not contain containers")
+    manifest = root / "tools/release-packages.json"
+    if manifest.parent.is_symlink() or manifest.is_symlink() or not manifest.is_file():
+        raise PipelineError("McpCli requires its tools/release-packages.json package pair manifest")
+    document = _read_json(manifest)
+    if (not isinstance(document, dict) or set(document) != {"packages"}
+            or not isinstance(document["packages"], list) or len(document["packages"]) != len(MCPCLI_PACKAGES)):
+        raise PipelineError("McpCli release package manifest must declare the approved package pair")
+    expected = {}
+    for row in document["packages"]:
+        if (not isinstance(row, dict) or set(row) != {"id", "project"}
+                or not isinstance(row["id"], str) or row["id"] not in MCPCLI_PACKAGES
+                or row["id"] in expected or not isinstance(row["project"], str)):
+            raise PipelineError("McpCli release package manifest must declare the approved package pair")
+        expected[row["id"]] = row["project"]
+    actual = {project.package: project.path for project in projects if project.package}
+    if actual != expected:
+        raise PipelineError(f"McpCli evaluated release package inventory differs from the approved pair: expected {expected!r}, evaluated {actual!r}")
+
+
 def validate_package(path: Path, *, identity: str, version: str, sha: str) -> None:
     try:
         with zipfile.ZipFile(path) as archive:
@@ -221,6 +244,9 @@ def build_release(prepared: PreparedConfig, output: Path, *, version: str, sha: 
     created = publisher_created(clock)
     flags = [*release_flags(version, sha, repository), f"-p:ContainerProvenanceCreated={created}",
              "-p:ContainerGenerateLabelsImageCreated=false"]
+    mcpcli = repository.casefold() == MCPCLI_REPOSITORY.casefold()
+    if mcpcli and prepared.solution == "none":
+        raise PipelineError("McpCli release requires a solution containing the approved package pair")
     output = output.resolve()
     if output.exists():
         raise PipelineError("release payload directory already exists")
@@ -237,6 +263,8 @@ def build_release(prepared: PreparedConfig, output: Path, *, version: str, sha: 
                 from build_projects import preflight
                 preflight(prepared)
                 projects = discover_projects(prepared, flags)
+                if mcpcli:
+                    require_mcpcli_packages(prepared.root, projects)
                 solution = str(contained_path(prepared.root, prepared.document["solution"], kind="solution"))
                 runtimes = sorted({runtime for project in projects for runtime in project.restore_runtimes})
                 # Prepare every selected container's assets in the one audited restore;

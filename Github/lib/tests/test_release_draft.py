@@ -33,6 +33,7 @@ REPOSITORY = "Example/ReleaseFixture"
 VERSION = "2.3.5"
 RUN = 123
 ARTIFACT = 456
+MCPCLI_PAIR = ("Hexalith.McpCli", "Hexalith.McpCli.Abstractions")
 
 
 def digest(data):
@@ -63,6 +64,20 @@ def artifact(sha, *, version=VERSION, packages=True, manifest=None, extra=(), nu
     if packages:
         files.append(("packages/Fixture.Package." + version + ".nupkg", nuspec or package(sha, version=version)))
     return zip_bytes([*files, *extra])
+
+
+def mcpcli_artifact(sha, *, package_ids=MCPCLI_PAIR, containers=()):
+    manifest = {"sha": sha, "version": VERSION, "packages": [], "containers": []}
+    files = []
+    for package_id in package_ids:
+        path = f"packages/{package_id}.{VERSION}.nupkg"
+        manifest["packages"].append({"id": package_id, "path": path})
+        files.append((path, package(sha, package_id=package_id)))
+    for name, data in containers:
+        path = f"containers/{len(manifest['containers'])}.tar"
+        manifest["containers"].append({"name": name, "path": path})
+        files.append((path, data))
+    return artifact(sha, packages=False, manifest=manifest, extra=files)
 
 
 def git_command(directory, *arguments):
@@ -173,6 +188,35 @@ class InventoryTests(History):
     def test_real_package_metadata_and_empty_payload(self):
         self.assertEqual(self.inventory(self.payload), {"packages": ["Fixture.Package"], "containers": []})
         self.assertEqual(self.inventory(artifact(self.sha, packages=False)), {"packages": [], "containers": []})
+
+    def test_mcpcli_authentic_archive_requires_exact_pair_and_refuses_containers(self):
+        import oci_archive as oci
+        import test_release_oci as fixtures
+
+        repository = "hexalith/hexalith.mcpcli"
+
+        def inventory(payload, **outputs):
+            return draft.artifact_inventory(payload, sha=self.sha, version=VERSION,
+                                             digest=digest(payload), repository=repository, **outputs)
+
+        self.assertEqual({"packages": list(MCPCLI_PAIR), "containers": []}, inventory(mcpcli_artifact(self.sha)))
+        for selected in ((), MCPCLI_PAIR[:1], (*MCPCLI_PAIR, "Fixture.Third"), (MCPCLI_PAIR[0], "Fixture.Other")):
+            with self.subTest(selected=selected):
+                payload = mcpcli_artifact(self.sha, package_ids=selected)
+                self.assertEqual(sorted(selected), self.inventory(payload)["packages"])
+                files, paths, policies = {}, {}, {}
+                with self.assertRaisesRegex(ReleaseError, "archive inventory must contain the approved package pair"):
+                    inventory(payload, files=files, package_paths=paths, package_policies=policies)
+                self.assertEqual(({}, {}, {}), (files, paths, policies))
+
+        source, combined = self.root / "sdk.tar", self.root / "mcpcli.tar"
+        with patch.object(fixtures, "SHA", self.sha), patch.object(fixtures, "REPOSITORY", repository):
+            fixtures.sdk_archive(source, version=VERSION)
+        oci.combine_archives([(source, {"os": "linux", "architecture": "amd64"})], combined,
+                             revision=self.sha, version=VERSION, repository=repository, name="product/image")
+        payload = mcpcli_artifact(self.sha, containers=[("product/image", combined.read_bytes())])
+        with self.assertRaisesRegex(ReleaseError, "release inventory must not contain containers"):
+            inventory(payload)
 
     def test_nested_nuspec_content_is_payload_but_root_nuspec_stays_unique(self):
         with zipfile.ZipFile(io.BytesIO(package(self.sha))) as archive:
@@ -321,7 +365,7 @@ class DraftCreationTests(History):
                 if text is not None:
                     status.write_text(text, encoding="utf-8")
                     self.sha = self.commit("docs: update migration status")
-                self.payload = artifact(self.sha, packages=False)
+                self.payload = mcpcli_artifact(self.sha)
                 api = self.api()
                 api.repository = "Hexalith/Hexalith.McpCli"
                 with self.assertRaisesRegex(ReleaseError, error):
@@ -334,7 +378,7 @@ class DraftCreationTests(History):
         status.parent.mkdir(parents=True)
         status.write_text("## Migration status\n\nRetirement gates remain open.\n", encoding="utf-8")
         self.sha = self.commit("fix: record migration status")
-        self.payload = artifact(self.sha, packages=False)
+        self.payload = mcpcli_artifact(self.sha)
         api = self.api()
         api.repository = "hexalith/hexalith.mcpcli"
 

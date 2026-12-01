@@ -99,7 +99,7 @@ def child_configs(path):
         yield child["platform"], oci.document(files["blobs/sha256/" + manifest["config"]["digest"][7:]])
 
 
-def drafted_inventory(payload):
+def drafted_inventory(payload, *, repository=REPOSITORY):
     """Zip the real payload as the upload does (stored) and read it with the draft parser."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
@@ -107,7 +107,7 @@ def drafted_inventory(payload):
             if path.is_file():
                 archive.write(path, path.relative_to(payload).as_posix())
     data = buffer.getvalue()
-    return release_draft.artifact_inventory(data, sha=SHA, version=VERSION, repository=REPOSITORY,
+    return release_draft.artifact_inventory(data, sha=SHA, version=VERSION, repository=repository,
                                             digest="sha256:" + hashlib.sha256(data).hexdigest())
 
 
@@ -196,6 +196,63 @@ class BuildTests(unittest.TestCase):
         with self.assertRaises(PipelineError):
             build.validate_package(self.root / "payload" / package["path"], identity="other", version=VERSION, sha=SHA)
 
+    def test_mcpcli_checks_the_package_pair_using_the_actual_release_flags(self):
+        root = self.prepared.root
+        repository = "Hexalith/Hexalith.McpCli"
+        pair = ["Hexalith.McpCli", "Hexalith.McpCli.Abstractions"]
+        project_ids = [*pair, "Fixture.ReleaseOnly"]
+        projects = [f"{identity}/{identity}.csproj" for identity in project_ids]
+        (root / "PackageOnly.slnx").write_text("<Solution>" + "".join(
+            f'<Project Path="{path}" />' for path in projects) + "</Solution>")
+        for identity, path in zip(project_ids, projects):
+            (root / path).parent.mkdir()
+            (root / path).with_name("Fixture.cs").write_text("internal class Fixture { }\n")
+            (root / path).write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+                f"<PackageId>{identity}</PackageId><IsPackable>{str(identity in pair).lower()}</IsPackable>"
+                "</PropertyGroup></Project>")
+        package_manifest = root / "tools/release-packages.json"
+        package_manifest.parent.mkdir()
+        approved = {"packages": [{"id": identity, "project": path} for identity, path in zip(pair, projects)]}
+        package_manifest.write_text(json.dumps(approved))
+
+        output = self.root / "approved-pair"
+        manifest = build.build_release(self.prepared, output, version=VERSION, sha=SHA, repository=repository)
+        self.assertEqual(pair, [item["id"] for item in manifest["packages"]])
+        self.assertEqual({"packages": pair, "containers": []}, drafted_inventory(output, repository=repository))
+
+        extra = root / projects[-1]
+        extra.write_text(extra.read_text().replace("</Project>",
+            f"""<PropertyGroup Condition="'$(Version)' == '{VERSION}' and '$(ContinuousIntegrationBuild)' == 'true'">
+                  <IsPackable>true</IsPackable>
+                </PropertyGroup></Project>"""))
+        default = build.discover_projects(self.prepared, ["-p:Configuration=Release", "-p:UseHexalithProjectReferences=false"])
+        self.assertEqual(pair, sorted(project.package for project in default if project.package))
+        refused = self.root / "release-only-payload"
+        with patch.object(build, "audited_command", side_effect=AssertionError("unexpected restore, build or pack")), \
+                self.assertRaisesRegex(PipelineError, "evaluated release package inventory.*Fixture.ReleaseOnly"):
+            build.build_release(self.prepared, refused, version=VERSION, sha=SHA, repository=repository)
+        self.assertEqual([], list(refused.iterdir()))
+
+        extra.write_text(extra.read_text().replace("<IsPackable>true</IsPackable>",
+            "<HexalithPublishContainer>true</HexalithPublishContainer><ContainerRepository>fixture</ContainerRepository>"))
+        refused = self.root / "container-payload"
+        with patch.object(build, "audited_command", side_effect=AssertionError("unexpected restore, build or pack")), \
+                self.assertRaisesRegex(PipelineError, "release inventory must not contain containers"):
+            build.build_release(self.prepared, refused, version=VERSION, sha=SHA, repository=repository)
+        self.assertEqual([], list(refused.iterdir()))
+
+        package_manifest.unlink()
+        with self.assertRaisesRegex(PipelineError, "requires its tools/release-packages.json"):
+            build.require_mcpcli_packages(root, default)
+        package_manifest.write_text(json.dumps({"packages": [approved["packages"][0],
+            {"id": "Fixture.ReleaseOnly", "project": projects[-1]}]}))
+        with self.assertRaisesRegex(PipelineError, "must declare the approved package pair"):
+            build.require_mcpcli_packages(root, default)
+        package_manifest.write_text(json.dumps({"packages": [approved["packages"][0],
+            {"id": pair[1], "project": projects[-1]}]}))
+        with self.assertRaisesRegex(PipelineError, "evaluated release package inventory differs"):
+            build.require_mcpcli_packages(root, default)
+
     def test_none_payload_does_not_execute_sdk_or_submodules(self):
         prepared = fixture(self.root / "none", "none")
         (prepared.root / "global.json").unlink()
@@ -205,6 +262,10 @@ class BuildTests(unittest.TestCase):
                 patch.object(build, "discover_projects", side_effect=AssertionError("discovery")):
             manifest = build.build_release(prepared, self.root / "empty", version=VERSION, sha=SHA, repository=REPOSITORY,
                                            clock=clock)
+            refused = self.root / "mcpcli-empty"
+            with self.assertRaisesRegex(PipelineError, "McpCli release requires a solution containing the approved package pair"):
+                build.build_release(prepared, refused, version=VERSION, sha=SHA, repository="hexalith/hexalith.mcpcli")
+            self.assertFalse(refused.exists())
         self.assertEqual([FIRST], clock.reads)
         self.assertEqual({"sha": SHA, "version": VERSION, "packages": [], "containers": []}, manifest)
         self.assertEqual(["release-manifest.json"], [path.name for path in (self.root / "empty").iterdir()])
