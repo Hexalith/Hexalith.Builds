@@ -132,6 +132,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "79556a3d886e450cf8e7c8fedbf09e51300e8f9aa56e1cb7baedbd82a0037219"
   },
+  "mcpcli/5.0.2": {
+    "repository": "Hexalith.McpCli",
+    "version": "5.0.2",
+    "commit": "c2d214ff435bebbeea6104d07e3644b91663eba4",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "79556a3d886e450cf8e7c8fedbf09e51300e8f9aa56e1cb7baedbd82a0037219"
+  },
   "memories/4.1.0": {
     "repository": "Hexalith.Memories",
     "version": "4.1.0",
