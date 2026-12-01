@@ -81,7 +81,7 @@ rows:
     status: passed
     outcome: unavailable
     artifact_schema: hexalith.module-run-evidence.v1
-    artifact_sha256: f244f90fd48f42a96d168ae9438b2436ee743d0fd6af6f52a7f61d8d30e967ac
+    artifact_sha256: 1b1c8b3f4674076eda64282754e752deff3f281639cd361a14098965a61e6d32
   - key: release-failed
     category: release
     ids: [NFR-11.failed]
@@ -96,7 +96,7 @@ rows:
     status: failed
     outcome: failed
     artifact_schema: hexalith.module-run-evidence.v1
-    artifact_sha256: f244f90fd48f42a96d168ae9438b2436ee743d0fd6af6f52a7f61d8d30e967ac
+    artifact_sha256: 1b1c8b3f4674076eda64282754e752deff3f281639cd361a14098965a61e6d32
   - key: release-skipped
     category: release
     ids: [NFR-11.skipped]

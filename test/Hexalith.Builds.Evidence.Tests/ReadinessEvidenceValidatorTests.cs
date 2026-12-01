@@ -37,6 +37,28 @@ public sealed class ReadinessEvidenceValidatorTests
     }
 
     /// <summary>
+    /// Verifies the synthetic Source readiness artifact reports the Dapr pins declared by its bound manifest.
+    /// </summary>
+    /// <param name="pin">The Dapr pin to compare.</param>
+    [Theory]
+    [InlineData("daprRuntimeVersion")]
+    [InlineData("daprSdkVersion")]
+    public void SyntheticSourceReadinessArtifactMatchesManifestDaprPins(string pin)
+    {
+        using JsonDocument artifact = JsonDocument.Parse(
+            File.ReadAllText(EvidenceFixturePath.Get("positive/evidence/release-passed.json")));
+        string manifestPath = artifact.RootElement.GetProperty("invocation").GetProperty("manifestPath").GetString()!;
+        string repositoryRoot = Path.GetFullPath(EvidenceFixturePath.Get("../../.."));
+        RepositoryPathResolver.TryResolveExistingFile(repositoryRoot, manifestPath, out string manifestFile).ShouldBeTrue();
+
+        using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(manifestFile));
+        JsonElement reportedPins = artifact.RootElement.GetProperty("topology").GetProperty("platform");
+        JsonElement declaredPins = manifest.RootElement.GetProperty("platform");
+
+        reportedPins.GetProperty(pin).GetString().ShouldBe(declaredPins.GetProperty(pin).GetString());
+    }
+
+    /// <summary>
     /// Verifies duplicate YAML keys fail before schema or policy evaluation.
     /// </summary>
     /// <returns>A task that completes after the assertion.</returns>

@@ -340,6 +340,13 @@ dotnet tool run hexalith-module test --manifest module/hexalith-projects.module.
 dotnet tool run hexalith-evidence validate _bmad-output/planning-artifacts/implementation-readiness-traceability-matrix.yaml
 ```
 
+A passing readiness-matrix row binds the artifact's test command, profile and
+filter to the row and verifies the hashes of the manifest and fixture. The
+artifact's platform metadata is schema-checked. In the synthetic Source
+readiness fixture, the reported Dapr runtime and SDK match the manifest for
+consistency. Use G-4 P0 acceptance evidence to establish observed native platform
+pins, which are checked explicitly against the accepted pin set.
+
 `prepare-build --manifest module/hexalith.module-manifest.v2.json --mode source|package
 --workspace <fresh-directory> --output human|json` validates the v2 declaration,
 resolves the same workspace and materializes verified MSBuild imports without
