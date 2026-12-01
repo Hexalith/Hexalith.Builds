@@ -1,0 +1,164 @@
+{
+  "artifactKind": "Builds Owner Story 7.1 G-6 source delivery, not G-6 result acceptance",
+  "workPackage": "6.1-P1R",
+  "consumerStory": "7.1",
+  "recordedAtUtc": "2026-12-01T08:29:14Z",
+  "fixedP1RRecord": {
+    "path": "projects/_bmad-output/implementation-artifacts/6-1-p1r-acceptance.json",
+    "schema": "hexalith.projects.p1r-acceptance.v2",
+    "sha256": "c66dc5dccb7fafcc1928e3db523f532db01c1fc399abac80276f898f66857891",
+    "ownerPacket": {
+      "path": "projects/_bmad-output/implementation-artifacts/6-1-p1r-story-7-1-exact-result-acceptance-draft-20261130.json",
+      "sha256": "d5a1a5d8556c884a0179d981d723960febbe1d7ef69e9fd5fcd3dbb2f0303ff1"
+    },
+    "selected": {
+      "builds_cli_pair_version": "6.12.1",
+      "builds_tag": "v6.12.1",
+      "builds_revision": "dd4b4864bc44cdde05e9273b1654eeaef56befde",
+      "builds_catalog_sha256": "d25b71e2f55c3bf2afd5e78424516831d933b2f3f550c4120597d9b56ca91519",
+      "dapr_runtime_version": "1.19.2",
+      "dapr_cli_version": "1.19.1",
+      "dapr_dotnet_packages_version": "1.19.1",
+      "eventstore_version": "5.8.0",
+      "eventstore_revision": "b100b81c756c257dd3b58fe21a465890323d1680"
+    }
+  },
+  "reviewedExecution": {
+    "commit": "dd392e1da66ed5c89bcce27ff6979639ceae4e37",
+    "subject": "fix(module): clarify durable suite preflight",
+    "reachableFrom": "origin/main",
+    "originMain": "c391e11523e6ca0171897937386f20dbb75695ef",
+    "ancestorOfOriginMain": true,
+    "fetchBySha": {
+      "command": "git fetch --no-tags --depth=1 origin dd392e1da66ed5c89bcce27ff6979639ceae4e37",
+      "result": "prepared"
+    },
+    "catalogCommit": "dd4b4864bc44cdde05e9273b1654eeaef56befde",
+    "catalogTag": "v6.12.1",
+    "catalogSha256": "d25b71e2f55c3bf2afd5e78424516831d933b2f3f550c4120597d9b56ca91519",
+    "catalogMatchesP1R": true,
+    "catalogMatchesV6121": true,
+    "unreachablePriorGitlink": {
+      "commit": "26bd3c59a8e1c23bbfaafbfb2d23224534686552",
+      "fetchBySha": "upload-pack: not our ref"
+    },
+    "originMainCatalogSha256": "ebabf09b61aeba88135365b369788cb6610318f810fd3bebf1018cd675128497",
+    "originMainCatalogMatchesP1R": false,
+    "firstCatalogDrift": {
+      "commit": "aab5641e8cce03552c562a19880dcab3fd984c0e",
+      "subject": "build(deps): update hexalith-polymorphicserializations to 2.0.5",
+      "catalogSha256": "e167d8f9783c99d782eb05507f2f88122aa45c54e329c3171619fc0fa9a09550"
+    },
+    "suppliedSource": {
+      "Props/Directory.Packages.props": "d25b71e2f55c3bf2afd5e78424516831d933b2f3f550c4120597d9b56ca91519",
+      "Props/dapr-toolchain-sha256.json": "e1acfa8244a1d184fe151837c8192c4840c9831ceb06e42b5d61d29025ea03d4",
+      "Tools/g6_current.py": "b99555144f54cc7e4df1753e5236bcc3dd33427b2d1b226628e450b034c9d7b4"
+    },
+    "g6CurrentPyIdenticalAtV6121ExecutionAndHead": true,
+    "daprToolchainFileIdenticalAtV6121ExecutionAndHead": true
+  },
+  "daprToolchainArchives": {
+    "status": "verified",
+    "cli": {
+      "version": "1.19.1",
+      "asset": "dapr_linux_amd64.tar.gz",
+      "committedSha256": "6e9a339d261e430e5914909cc4443572573c197c174c3e14504c34116831de3b",
+      "githubReleaseDigest": "sha256:6e9a339d261e430e5914909cc4443572573c197c174c3e14504c34116831de3b",
+      "upstreamSha256File": "6e9a339d261e430e5914909cc4443572573c197c174c3e14504c34116831de3b *dapr_linux_amd64.tar.gz",
+      "match": true
+    },
+    "runtime": {
+      "version": "1.19.2",
+      "assets": {
+        "daprd_linux_amd64.tar.gz": {
+          "committedSha256": "a5ab822a607f158666c214b918785698883202278312d931da63a6c24d61c8e4",
+          "githubReleaseDigest": "sha256:a5ab822a607f158666c214b918785698883202278312d931da63a6c24d61c8e4",
+          "upstreamSha256File": "a5ab822a607f158666c214b918785698883202278312d931da63a6c24d61c8e4 *daprd_linux_amd64.tar.gz",
+          "match": true
+        },
+        "placement_linux_amd64.tar.gz": {
+          "committedSha256": "36cb7525818db7465f0ffd738e6b8e516e4fa550f6649bbd7d2b2ec10a41fa40",
+          "githubReleaseDigest": "sha256:36cb7525818db7465f0ffd738e6b8e516e4fa550f6649bbd7d2b2ec10a41fa40",
+          "upstreamSha256File": "36cb7525818db7465f0ffd738e6b8e516e4fa550f6649bbd7d2b2ec10a41fa40 *placement_linux_amd64.tar.gz",
+          "match": true
+        },
+        "scheduler_linux_amd64.tar.gz": {
+          "committedSha256": "493e6c7d3475742cc93c00326f0028f11aa3aced7cef5a8bcff9b825a710b538",
+          "githubReleaseDigest": "sha256:493e6c7d3475742cc93c00326f0028f11aa3aced7cef5a8bcff9b825a710b538",
+          "upstreamSha256File": "493e6c7d3475742cc93c00326f0028f11aa3aced7cef5a8bcff9b825a710b538 *scheduler_linux_amd64.tar.gz",
+          "match": true
+        }
+      }
+    }
+  },
+  "namedDecision": {
+    "decision": "approved",
+    "scope": "Story 7.1 G-6 source closure and successor tuple",
+    "roles": ["Builds Owner", "G-6 Policy Owner"],
+    "approvedBy": "Jérôme Piquot",
+    "approvedAtUtc": "2026-12-01T08:40:35Z",
+    "approvalMessage": "approve",
+    "executionCommit": "dd392e1da66ed5c89bcce27ff6979639ceae4e37",
+    "catalogCommit": "dd4b4864bc44cdde05e9273b1654eeaef56befde",
+    "catalogSha256": "d25b71e2f55c3bf2afd5e78424516831d933b2f3f550c4120597d9b56ca91519",
+    "tupleSha256": "c358aad3ea7bb29f5a6668e620fbbf1f2c62509606284a1160dab27849513794",
+    "excludes": [
+      "live G-6 result acceptance",
+      "Platform EventStore 5.8.0 intake and matching Builds catalog gitlink",
+      "CiCd Projects workflow Dapr 1.19.2 pin",
+      "native or image qualification"
+    ]
+  },
+  "successorPolicy": {
+    "path": "projects/tools/qualification/g6-current-policy-2026-11-30-dapr-runtime-1192.json",
+    "sha256": "4fe1e1b6de613f07775f10c75d40b3af8f51648891541580c99430ae0492dbc4",
+    "validator": "Tools/g6_current.py policy_document",
+    "status": "valid",
+    "approvalDecision": "approved",
+    "tupleSha256": "c358aad3ea7bb29f5a6668e620fbbf1f2c62509606284a1160dab27849513794",
+    "tupleSha256Bound": true,
+    "daprPinsMatchP1R": true,
+    "tuple": {
+      "dotnetSdk": "11.0.100",
+      "aspireSdk": "17.0.0",
+      "aspireCli": "17.0.0",
+      "communityToolkitAspireDapr": "17.0.0-preview.1.261120-0454",
+      "daprCli": "1.19.1",
+      "daprRuntime": "1.19.2",
+      "daprDotnetPackages": "1.19.1",
+      "fluentUi": "5.1.0",
+      "nSubstitute": "6.2.0",
+      "fluxor": "6.11.0"
+    }
+  },
+  "platform": {
+    "status": "not-ready",
+    "originMain": "61b42e5bc206e7f479eec314beec79d2128da939",
+    "buildsGitlink": "f7e99f15ad917e8de527400058f05f4f963ded51",
+    "buildsGitlinkTag": "v6.11.2",
+    "buildsGitlinkMatchesP1R": false,
+    "eventStoreGitlink": "b100b81c756c257dd3b58fe21a465890323d1680",
+    "eventStoreGitlinkMatchesP1R": true,
+    "moduleIntakeEventStoreReleases": ["5.4.0", "5.7.1"],
+    "moduleIntakeAdmitsEventStore580": false
+  },
+  "cicd": {
+    "status": "not-ready",
+    "originMain": "bafbd0b37568e2d46f5fe5ee1c569283b93239f1",
+    "buildsGitlink": "c391e11523e6ca0171897937386f20dbb75695ef",
+    "buildsGitlinkMatchesP1RCatalog": false,
+    "projectsRegisteredInSetup": false,
+    "genericTemplatesPinDapr": false,
+    "projectsCiWorkflow": {
+      "path": "projects/.github/workflows/ci.yml",
+      "daprVersion": "1.19.1",
+      "daprRuntimeVersion": "1.19.1",
+      "runtimeMatchesP1R": false
+    }
+  },
+  "governedQualification": {
+    "status": "awaiting-platform-and-cicd",
+    "buildsSourceReady": true,
+    "namedG6Approval": "approved"
+  }
+}
