@@ -341,6 +341,40 @@ public sealed class ReadinessEvidenceValidatorTests
         result.Diagnostics.Select(diagnostic => diagnostic.RuleId).ShouldBe(expectedRuleIds);
     }
 
+    /// <summary>
+    /// Verifies the synthetic run topology reflects the manifest the positive artifact cites.
+    /// </summary>
+    /// <returns>A task that completes after the assertion.</returns>
+    [Fact]
+    public async Task PositiveFixtureModuleTopologyMatchesBoundManifestAsync()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        using JsonDocument evidence = JsonDocument.Parse(
+            await File.ReadAllTextAsync(
+                EvidenceFixturePath.Get("positive/evidence/release-passed.json"),
+                cancellationToken).ConfigureAwait(true));
+
+        string manifestPath = evidence.RootElement.GetProperty("invocation").GetProperty("manifestPath").GetString()!;
+        using JsonDocument manifest = JsonDocument.Parse(
+            await File.ReadAllTextAsync(
+                Path.Combine(EvidenceFixturePath.Get("../../.."), manifestPath),
+                cancellationToken).ConfigureAwait(true));
+
+        evidence.RootElement.GetProperty("topology").GetProperty("modules").EnumerateArray()
+            .Select(ModuleIdentity)
+            .ShouldBe(manifest.RootElement.GetProperty("modules").EnumerateArray()
+                .Select(ModuleIdentity)
+                .OrderBy(module => module.Id, StringComparer.Ordinal));
+
+        static (string? Id, string? Domain, string? ApplicationId, string? ResourceId, string? DescriptorAssembly) ModuleIdentity(JsonElement module) =>
+            (
+                module.GetProperty("id").GetString(),
+                module.GetProperty("domain").GetString(),
+                module.GetProperty("applicationId").GetString(),
+                module.GetProperty("resourceId").GetString(),
+                module.GetProperty("descriptorAssembly").GetString());
+    }
+
     private static async Task AssertRuleAsync(string fixture, string expectedRuleId)
     {
         ToolCommandResult result = await ReadinessEvidenceValidator.ValidateAsync(
