@@ -340,6 +340,13 @@ dotnet tool run hexalith-module test --manifest module/hexalith-projects.module.
 dotnet tool run hexalith-evidence validate _bmad-output/planning-artifacts/implementation-readiness-traceability-matrix.yaml
 ```
 
+For a passed row, YAML readiness validation binds the artifact bytes and test
+invocation to the declared manifest, profile, filter and fixture. The manifest
+is validated against the supported catalog. The G-4 P0 acceptance record adds
+a separate check that run artifacts report the accepted platform pins and
+exact producer revision. The synthetic Source readiness fixture tests the
+readiness contract without running the pinned services.
+
 `prepare-build --manifest module/hexalith.module-manifest.v2.json --mode source|package
 --workspace <fresh-directory> --output human|json` validates the v2 declaration,
 resolves the same workspace and materializes verified MSBuild imports without

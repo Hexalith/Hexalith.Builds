@@ -37,6 +37,28 @@ public sealed class ReadinessEvidenceValidatorTests
     }
 
     /// <summary>
+    /// Verifies the synthetic passing artifact reports the platform pins selected by its manifest.
+    /// </summary>
+    /// <returns>A task that completes after the assertion.</returns>
+    [Fact]
+    public async Task PositiveArtifactPlatformPinsMatchManifestAsync()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        using JsonDocument evidence = JsonDocument.Parse(await File.ReadAllBytesAsync(
+            EvidenceFixturePath.Get("positive/evidence/release-passed.json"),
+            cancellationToken).ConfigureAwait(true));
+        JsonElement artifact = evidence.RootElement;
+        string repositoryRoot = Path.GetFullPath(EvidenceFixturePath.Get("../../.."));
+        string manifestReference = artifact.GetProperty("invocation").GetProperty("manifestPath").GetString() ?? string.Empty;
+        RepositoryPathResolver.TryResolveExistingFile(repositoryRoot, manifestReference, out string manifestPath).ShouldBeTrue();
+        using JsonDocument manifest = JsonDocument.Parse(await File.ReadAllBytesAsync(manifestPath, cancellationToken).ConfigureAwait(true));
+
+        JsonElement reportedPins = artifact.GetProperty("topology").GetProperty("platform");
+        JsonElement manifestPins = manifest.RootElement.GetProperty("platform");
+        JsonElement.DeepEquals(reportedPins, manifestPins).ShouldBeTrue();
+    }
+
+    /// <summary>
     /// Verifies duplicate YAML keys fail before schema or policy evaluation.
     /// </summary>
     /// <returns>A task that completes after the assertion.</returns>
