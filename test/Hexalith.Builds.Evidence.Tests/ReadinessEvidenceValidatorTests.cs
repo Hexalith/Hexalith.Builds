@@ -47,15 +47,36 @@ public sealed class ReadinessEvidenceValidatorTests
     {
         using JsonDocument artifact = JsonDocument.Parse(
             File.ReadAllText(EvidenceFixturePath.Get("positive/evidence/release-passed.json")));
-        string manifestPath = artifact.RootElement.GetProperty("invocation").GetProperty("manifestPath").GetString()!;
-        string repositoryRoot = Path.GetFullPath(EvidenceFixturePath.Get("../../.."));
-        RepositoryPathResolver.TryResolveExistingFile(repositoryRoot, manifestPath, out string manifestFile).ShouldBeTrue();
-
-        using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(manifestFile));
+        using JsonDocument manifest = ReadBoundManifest(artifact.RootElement);
         JsonElement reportedPins = artifact.RootElement.GetProperty("topology").GetProperty("platform");
         JsonElement declaredPins = manifest.RootElement.GetProperty("platform");
 
         reportedPins.GetProperty(pin).GetString().ShouldBe(declaredPins.GetProperty(pin).GetString());
+    }
+
+    /// <summary>
+    /// Verifies the synthetic Source readiness artifact reports the module topology declared by its bound manifest.
+    /// </summary>
+    /// <param name="field">The topology field to compare.</param>
+    [Theory]
+    [InlineData("id")]
+    [InlineData("domain")]
+    [InlineData("applicationId")]
+    [InlineData("resourceId")]
+    [InlineData("descriptorAssembly")]
+    public void SyntheticSourceReadinessArtifactMatchesManifestTopology(string field)
+    {
+        using JsonDocument artifact = JsonDocument.Parse(
+            File.ReadAllText(EvidenceFixturePath.Get("positive/evidence/release-passed.json")));
+        using JsonDocument manifest = ReadBoundManifest(artifact.RootElement);
+        JsonElement reportedModules = artifact.RootElement.GetProperty("topology").GetProperty("modules");
+        JsonElement declaredModules = manifest.RootElement.GetProperty("modules");
+
+        IEnumerable<string?> declaredValues = declaredModules.EnumerateArray()
+            .OrderBy(module => module.GetProperty("id").GetString(), StringComparer.Ordinal)
+            .Select(module => module.GetProperty(field).GetString());
+        reportedModules.EnumerateArray().Select(module => module.GetProperty(field).GetString())
+            .ShouldBe(declaredValues, $"The reported module {field} values must match the bound manifest.");
     }
 
     /// <summary>
@@ -339,6 +360,14 @@ public sealed class ReadinessEvidenceValidatorTests
 
         string[] expectedRuleIds = [.. expectedRoot.GetProperty("ruleIds").EnumerateArray().Select(item => item.GetString()!)];
         result.Diagnostics.Select(diagnostic => diagnostic.RuleId).ShouldBe(expectedRuleIds);
+    }
+
+    private static JsonDocument ReadBoundManifest(JsonElement artifact)
+    {
+        string manifestPath = artifact.GetProperty("invocation").GetProperty("manifestPath").GetString()!;
+        string repositoryRoot = Path.GetFullPath(EvidenceFixturePath.Get("../../.."));
+        RepositoryPathResolver.TryResolveExistingFile(repositoryRoot, manifestPath, out string manifestFile).ShouldBeTrue();
+        return JsonDocument.Parse(File.ReadAllText(manifestFile));
     }
 
     private static async Task AssertRuleAsync(string fixture, string expectedRuleId)
