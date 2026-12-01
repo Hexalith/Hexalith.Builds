@@ -174,8 +174,22 @@ public sealed class ReadinessEvidenceValidatorTests
     /// </summary>
     /// <returns>A task that completes after the assertion.</returns>
     [Fact]
-    public Task PassedRowBoundToNonTestArtifactFailsClosedAsync() =>
-        AssertRuleAsync("negative/binding-mismatch.yaml", "HXE152");
+    public async Task PassedRowBoundToNonTestArtifactFailsClosedAsync()
+    {
+        const string testCommand = "\"command\":\"hexalith-module test ";
+        const string nonTestCommand = "\"command\":\"hexalith-module down ";
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        string positiveArtifact = await File.ReadAllTextAsync(
+            EvidenceFixturePath.Get("positive/evidence/release-passed.json"),
+            cancellationToken).ConfigureAwait(true);
+        string negativeArtifact = await File.ReadAllTextAsync(
+            EvidenceFixturePath.Get("negative/evidence/down-run.json"),
+            cancellationToken).ConfigureAwait(true);
+
+        positiveArtifact.ShouldContain(testCommand);
+        negativeArtifact.ShouldBe(positiveArtifact.Replace(testCommand, nonTestCommand, StringComparison.Ordinal));
+        await AssertRuleAsync("negative/binding-mismatch.yaml", "HXE152").ConfigureAwait(true);
+    }
 
     /// <summary>
     /// Verifies every declared readiness input identity fails closed under the stable binding rule.
