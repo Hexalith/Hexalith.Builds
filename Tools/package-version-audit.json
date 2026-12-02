@@ -2,14 +2,15 @@
   "schemaVersion": 2,
   "generatedFromRevision": "9aff8ac326afdf38b99897c3811d235fa33e509f",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "47602571edf4bbd81d1925f18f97a74adfb5717cafff3c0f3e6a332615e2807c",
-  "catalogRawSha256": "47602571edf4bbd81d1925f18f97a74adfb5717cafff3c0f3e6a332615e2807c",
+  "catalogSha256": "fbeb6b969114363649f0d7b5f6df6b53a3a0897c41f68746cd21ade491ffc6d3",
+  "catalogRawSha256": "fbeb6b969114363649f0d7b5f6df6b53a3a0897c41f68746cd21ade491ffc6d3",
   "snapshot": {
     "mode": "incremental",
     "auditedAtUtc": "2026-12-02T00:02:51.0915574+00:00",
     "refreshedFamilies": [
       "hexalith-conversations",
       "hexalith-folders",
+      "hexalith-mcpcli",
       "hexalith-tenants",
       "hexalith-works"
     ],
@@ -28,7 +29,6 @@
       "hexalith-frontcomposer",
       "hexalith-identitystores",
       "hexalith-keyvaluestorages",
-      "hexalith-mcpcli",
       "hexalith-memories",
       "hexalith-netaspire",
       "hexalith-parties",
@@ -16009,11 +16009,11 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-12-01T08:12:36.9464024+00:00",
-        "generatedFromRevision": "5b9b08c8c2d7bbe97776b78a84efc8a8d9254c63",
-        "familySelectionSha256": "8cc98ddbb1370849d75918c7701380fadfc21a1537d42e9f0e59decc949eae29",
+        "auditedAtUtc": "2026-12-02T00:00:38.9660189+00:00",
+        "generatedFromRevision": "b020c0a91297f47a61a92089b896a3fc9186bfab",
+        "familySelectionSha256": "9cd3733d577e407e326049360b12002401ff6bec8c21ee923b20f7e5b04adbfb",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
-        "packageMetadataSha256": "16c719a6fd537b8f148f68d9c877012116544e775d355645df3689f1826e35a0",
+        "packageMetadataSha256": "decc1399d959681c801d3a0ddcee560df286045e904eb245328a660a78e9a7f7",
         "consumerEvidenceSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       },
       "historicalContext": [
@@ -16213,6 +16213,31 @@
             "familySelectionSha256": "be5fdbc8b085e6498287530d438f56df996db0628f64366525cd252e9058c8e9",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "15f6d5d47b306aedcf35cd937132c846c079ab3092347bf18007919c6d782dd6",
+            "consumerEvidenceSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-01T08:12:36.9464024+00:00",
+          "generatedFromRevision": "5b9b08c8c2d7bbe97776b78a84efc8a8d9254c63",
+          "family": "hexalith-mcpcli",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-mcpcli",
+          "packageIds": [
+            "Hexalith.McpCli.Abstractions"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [],
+          "origin": {
+            "auditedAtUtc": "2026-12-01T08:12:36.9464024+00:00",
+            "generatedFromRevision": "5b9b08c8c2d7bbe97776b78a84efc8a8d9254c63",
+            "familySelectionSha256": "8cc98ddbb1370849d75918c7701380fadfc21a1537d42e9f0e59decc949eae29",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "16c719a6fd537b8f148f68d9c877012116544e775d355645df3689f1826e35a0",
             "consumerEvidenceSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -193740,22 +193765,22 @@
     },
     {
       "id": "Hexalith.McpCli.Abstractions",
-      "auditedVersion": "5.0.2",
-      "selectedVersion": "5.0.2",
-      "latestStable": "5.0.2",
+      "auditedVersion": "5.0.3",
+      "selectedVersion": "5.0.3",
+      "latestStable": "5.0.3",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-mcpcli",
       "disposition": "retained",
       "rollbackGroup": "hexalith-mcpcli",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.0.2, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.0.3, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.0.2",
+          "latestStable": "5.0.3",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -194045,6 +194070,42 @@
             "familySelectionSha256": "be5fdbc8b085e6498287530d438f56df996db0628f64366525cd252e9058c8e9",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "15f6d5d47b306aedcf35cd937132c846c079ab3092347bf18007919c6d782dd6",
+            "consumerEvidenceSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-01T08:12:36.9464024+00:00",
+          "generatedFromRevision": "5b9b08c8c2d7bbe97776b78a84efc8a8d9254c63",
+          "id": "Hexalith.McpCli.Abstractions",
+          "auditedVersion": "5.0.2",
+          "selectedVersion": "5.0.2",
+          "latestStable": "5.0.2",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-mcpcli",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-mcpcli",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.0.2, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.0.2",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-01T08:12:36.9464024+00:00",
+            "generatedFromRevision": "5b9b08c8c2d7bbe97776b78a84efc8a8d9254c63",
+            "familySelectionSha256": "8cc98ddbb1370849d75918c7701380fadfc21a1537d42e9f0e59decc949eae29",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "16c719a6fd537b8f148f68d9c877012116544e775d355645df3689f1826e35a0",
             "consumerEvidenceSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
