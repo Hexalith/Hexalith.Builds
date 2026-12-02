@@ -49,13 +49,8 @@
     <HexalithAspNetCoreOpenApiVersion>11.0.0</HexalithAspNetCoreOpenApiVersion>
     <HexalithOpenApiVersion>3.11.1</HexalithOpenApiVersion>
     <HexalithFrontComposerVersion Condition="'$(HexalithFrontComposerVersion)' == ''">6.4.0</HexalithFrontComposerVersion>
-<<<<<<< HEAD
     <HexalithFoldersVersion Condition="'$(HexalithFoldersVersion)' == ''">2.4.0</HexalithFoldersVersion>
-    <HexalithMcpCliVersion Condition="'$(HexalithMcpCliVersion)' == ''">5.0.2</HexalithMcpCliVersion>
-=======
-    <HexalithFoldersVersion Condition="'$(HexalithFoldersVersion)' == ''">2.3.2</HexalithFoldersVersion>
     <HexalithMcpCliVersion Condition="'$(HexalithMcpCliVersion)' == ''">5.0.3</HexalithMcpCliVersion>
->>>>>>> origin/automation/hexalith-mcpcli-5.0.3
     <HexalithMemoriesVersion Condition="'$(HexalithMemoriesVersion)' == ''">4.1.5</HexalithMemoriesVersion>
     <HexalithTenantsVersion Condition="'$(HexalithTenantsVersion)' == ''">8.1.3</HexalithTenantsVersion>
     <HexalithPartiesVersion Condition="'$(HexalithPartiesVersion)' == ''">4.0.3</HexalithPartiesVersion>

@@ -2,8 +2,8 @@
   "schemaVersion": 2,
   "generatedFromRevision": "9aff8ac326afdf38b99897c3811d235fa33e509f",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "34b70afcf8b8eb5aafcbff7d2c7fb044ea1b72338dcd3a6ccb20b3bda2effd76",
-  "catalogRawSha256": "3698d189c433e198c15404021f6c44bd2cdb03c4395b065b509b57a57892629a",
+  "catalogSha256": "7373bbf191804b7a2a31b495e943977cf669f4539a15ec09814efcc90327bfe5",
+  "catalogRawSha256": "7373bbf191804b7a2a31b495e943977cf669f4539a15ec09814efcc90327bfe5",
   "snapshot": {
     "mode": "incremental",
     "auditedAtUtc": "2026-12-02T00:02:51.0915574+00:00",
