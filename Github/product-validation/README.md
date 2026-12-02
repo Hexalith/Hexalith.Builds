@@ -105,6 +105,66 @@ run-with-temp python3 -I /path/to/qualified/Builds/Github/lib/product_validation
   --workspace /path/to/module --contract tools/product-validation.json
 ```
 
+## Existing-feed mode
+
+Modules that already have a release packer can use the runner directly without
+evaluating, building or packing module projects. Pass the directory of unsigned
+`.nupkg` files and the expected NuGet version explicitly:
+
+```bash
+run-with-temp python3 -I /path/to/qualified/Builds/Github/lib/product_validation.py \
+  --workspace /path/to/module --contract tests/tooling/package-consumers.json \
+  --existing-feed /path/to/module/nupkgs --version 0.0.0-ci-test
+```
+
+```json
+{
+  "schema": "hexalith.product-validation.existing-feed.v1",
+  "manifest": "tools/release-packages.json",
+  "archiveValidator": "scripts/validate-product-packages.py",
+  "targetFramework": "net11.0",
+  "archiveOnly": {"Example.Cli": "example"},
+  "consumers": {
+    "Example.Contracts": {
+      "source": "tests/tooling/Contracts.cs",
+      "assembly": "Example.Contracts"
+    }
+  }
+}
+```
+
+The manifest's `packages` array uses the same `id` and `project` entries as the
+build-output mode. The module's validator owns any other top-level manifest
+fields. Consumer IDs and archive-only IDs must partition the manifest. Each
+archive-only ID maps to the expected command in the `DotnetTool` settings.
+The settings and their declared entry point must be present in the selected
+framework's tool payload. The runner validates and authenticates that archive
+without installing it or treating it as a library reference. Every non-tool
+package needs a library consumer.
+
+The input directory must contain exactly one regular, non-symlinked
+`<id>.<version>.nupkg` per manifest entry. Unexpected files (including symbol
+archives), duplicate or missing packages, and filename/nuspec mismatches are
+errors. The validator receives private copies plus a generated checksum ledger.
+Only those copies are signed, authenticated and restored. The runner compares
+the caller's feed against its original byte snapshot before reporting success.
+
+Each library runs in its own empty package/cache workspace. Exact package
+references and source mappings reserve every candidate ID for the private
+feed, including transitive candidate dependencies. Configuration with a
+second exact mapping for a candidate ID is refused. Public sources supply
+only other dependencies and audit data. The runner checks the actual
+candidate version, cache archive bytes and feed recorded by NuGet. It checks
+that NuGet chose compile and runtime assemblies from the direct candidate,
+then builds without restore. The smoke program must finish its assembly
+proof, which checks the loaded version and records a SHA-256 that must match
+the selected runtime entry in the authenticated archive. An unavailable
+dependency fails restore.
+
+The composite action inputs and `hexalith.product-validation.v1` build-output
+mode are unchanged, including their required symbol packages. Existing-feed
+mode uses the same signature, timestamping, audit and process containment checks.
+
 Job signing exists only for isolated product checks. These bytes and this
 temporary identity are never release or publication inputs, and do not authorize
 adoption or enable a production hook. Release and qualify the immutable interface
