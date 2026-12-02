@@ -8793,8 +8793,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-12-02T00:00:34.2678262+00:00",
-        "generatedFromRevision": "9aff8ac326afdf38b99897c3811d235fa33e509f",
+        "auditedAtUtc": "2026-12-02T00:02:51.0915574+00:00",
+        "generatedFromRevision": "fb30a00693d797c4063af0b6e573664b89c09570",
         "familySelectionSha256": "965a53dd63175013ebdbda74046aa28ac553227fe1f60f61b56ff10baf380598",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "4fa239a4a0f60319bc7c6f8dcddf6e02e2a596ef51c9ec0921953ea8ef5e8124",
@@ -13502,8 +13502,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-12-02T00:00:27.5895325+00:00",
-        "generatedFromRevision": "0d7927c792aed79db5b9fe289943819bd4a5db3d",
+        "auditedAtUtc": "2026-12-02T00:02:51.0915574+00:00",
+        "generatedFromRevision": "fb30a00693d797c4063af0b6e573664b89c09570",
         "familySelectionSha256": "be95a3ed9e4daee5fb79c38c7340608fc3884373d06c679878997003d93b25f8",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "cf4b926f62f9eb7f0b46259d7317a778cdd2fd96eabd26eb9bf2237ea78dca76",
@@ -16009,8 +16009,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-12-02T00:00:38.9660189+00:00",
-        "generatedFromRevision": "b020c0a91297f47a61a92089b896a3fc9186bfab",
+        "auditedAtUtc": "2026-12-02T00:02:51.0915574+00:00",
+        "generatedFromRevision": "fb30a00693d797c4063af0b6e573664b89c09570",
         "familySelectionSha256": "9cd3733d577e407e326049360b12002401ff6bec8c21ee923b20f7e5b04adbfb",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "decc1399d959681c801d3a0ddcee560df286045e904eb245328a660a78e9a7f7",
@@ -20854,8 +20854,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-12-02T00:02:39.1786710+00:00",
-        "generatedFromRevision": "4193e926899bd962206eaf29ee119318158f6340",
+        "auditedAtUtc": "2026-12-02T00:02:51.0915574+00:00",
+        "generatedFromRevision": "fb30a00693d797c4063af0b6e573664b89c09570",
         "familySelectionSha256": "839aa17e113f83649adabf4190a5e3a41e01428e207461e037122751ed7081b7",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "0e7c736d2025c599675bc6b59a1c1d695ddb2b99f33aecdda005ee71b21a60bd",
@@ -22215,7 +22215,7 @@
       "representativeConsumers": [],
       "origin": {
         "auditedAtUtc": "2026-12-02T00:02:51.0915574+00:00",
-        "generatedFromRevision": "061da51be67591f569e187c050314e05077b5cbc",
+        "generatedFromRevision": "fb30a00693d797c4063af0b6e573664b89c09570",
         "familySelectionSha256": "7408c6aca18a1e1b0f84cc7ae41fb73b0a2ef6bb18daab633d3332bed328ca63",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "64544048200f64e97c5ead0b4f0795aadb463b42fdfbe15aee90f52c3246dcfd",
