@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "61d761a20c90ff5bf3a2513decffab2cc1dff61c",
+  "generatedFromRevision": "9aff8ac326afdf38b99897c3811d235fa33e509f",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "fbeb6b969114363649f0d7b5f6df6b53a3a0897c41f68746cd21ade491ffc6d3",
+  "catalogSha256": "7373bbf191804b7a2a31b495e943977cf669f4539a15ec09814efcc90327bfe5",
   "catalogRawSha256": "7373bbf191804b7a2a31b495e943977cf669f4539a15ec09814efcc90327bfe5",
   "snapshot": {
     "mode": "incremental",
@@ -183,7 +183,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "61d761a20c90ff5bf3a2513decffab2cc1dff61c",
+    "repositoryRevision": "9aff8ac326afdf38b99897c3811d235fa33e509f",
     "sha256": "b000af237e17e7d6a168282ed21692ebb7afb236263df8db6718369ac1686b9f",
     "entries": [
       {
