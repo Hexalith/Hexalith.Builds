@@ -1,18 +1,14 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "fb30a00693d797c4063af0b6e573664b89c09570",
+  "generatedFromRevision": "7891ec129d2f06911fb88b376f448d0783ad5c66",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "fbeb6b969114363649f0d7b5f6df6b53a3a0897c41f68746cd21ade491ffc6d3",
-  "catalogRawSha256": "7373bbf191804b7a2a31b495e943977cf669f4539a15ec09814efcc90327bfe5",
+  "catalogSha256": "6984cfc430888d49007798551baf0565fa1cdc928ff8929a68567b1fa16512d8",
+  "catalogRawSha256": "3d6318791d760658c23e2b4d81e74c111cd4c64c199ddd92f9de88ddfe854e9a",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-02T00:02:51.0915574+00:00",
+    "auditedAtUtc": "2026-12-02T17:13:15.5744594+00:00",
     "refreshedFamilies": [
-      "hexalith-conversations",
-      "hexalith-folders",
-      "hexalith-mcpcli",
-      "hexalith-tenants",
-      "hexalith-works"
+      "hexalith-projects"
     ],
     "preservedFamilies": [
       "aspire",
@@ -23,18 +19,22 @@
       "hexalith-applications",
       "hexalith-chatbot",
       "hexalith-commons",
+      "hexalith-conversations",
       "hexalith-documents",
       "hexalith-domains",
       "hexalith-eventstore",
+      "hexalith-folders",
       "hexalith-frontcomposer",
       "hexalith-identitystores",
       "hexalith-keyvaluestorages",
+      "hexalith-mcpcli",
       "hexalith-memories",
       "hexalith-netaspire",
       "hexalith-parties",
       "hexalith-polymorphicserializations",
-      "hexalith-projects",
       "hexalith-security",
+      "hexalith-tenants",
+      "hexalith-works",
       "identity-model",
       "opentelemetry",
       "package:adaptivecards",
@@ -183,7 +183,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "fb30a00693d797c4063af0b6e573664b89c09570",
+    "repositoryRevision": "7891ec129d2f06911fb88b376f448d0783ad5c66",
     "sha256": "b000af237e17e7d6a168282ed21692ebb7afb236263df8db6718369ac1686b9f",
     "entries": [
       {
@@ -20037,8 +20037,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
-        "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+        "auditedAtUtc": "2026-12-02T17:13:15.5744594+00:00",
+        "generatedFromRevision": "7891ec129d2f06911fb88b376f448d0783ad5c66",
         "familySelectionSha256": "fa9f79fad285f048a26feebe6d153af1ddb1e344f70bffaf1014ce6cd72c3986",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "b95f3dd217886a0c88deb1b2c36f3fa407985f31517e898635fa878cddb1d532",
