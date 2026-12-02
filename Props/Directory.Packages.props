@@ -1,25 +1,5 @@
 ﻿<Project>
   <PropertyGroup>
-    <_HexalithProjectsCatalogRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..'))</_HexalithProjectsCatalogRoot>
-  </PropertyGroup>
-  <Choose>
-    <When Condition="'$(UseHexalithProjectReferences)' != 'true'
-          and '$(MSBuildProjectExtension)' == '.csproj'
-          and Exists('$(_HexalithProjectsCatalogRoot)Hexalith.Projects.CI.slnx')
-          and $(MSBuildProjectDirectory.StartsWith('$(_HexalithProjectsCatalogRoot)'))
-          and $([System.Text.RegularExpressions.Regex]::IsMatch('$(MSBuildProjectName)', '^Hexalith\.(Projects|Tenants|Folders|EventStore)(\.|$)'))">
-      <PropertyGroup>
-        <!-- The Projects package fixture loads Folders and Tenants into one SDK catalog.
-             Folders needs EventStore 5.6.0 to retry rejected tenant projection writes.
-             Conversations 2.2.1 and Tenants 8.1.1 match that SDK cohort. -->
-        <_HexalithSelectCatalogEventStore Condition="'$(HexalithEventStoreVersion)' == ''">true</_HexalithSelectCatalogEventStore>
-        <HexalithEventStoreVersion Condition="'$(HexalithEventStoreVersion)' == ''">5.6.0</HexalithEventStoreVersion>
-        <HexalithConversationsVersion Condition="'$(HexalithConversationsVersion)' == ''">2.2.1</HexalithConversationsVersion>
-        <HexalithTenantsVersion Condition="'$(HexalithTenantsVersion)' == ''">8.1.1</HexalithTenantsVersion>
-      </PropertyGroup>
-    </When>
-  </Choose>
-  <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled>
     <HexalithVersionsLoaded>true</HexalithVersionsLoaded>
