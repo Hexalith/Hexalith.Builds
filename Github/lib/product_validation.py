@@ -33,6 +33,14 @@ FRAMEWORK = re.compile(r"net[0-9]+\.[0-9]+\Z")
 PROPERTIES = ("PackageId", "PackageVersion", "IsPackable", "TargetFramework", "TargetFrameworks", "TargetPath", "AssemblyName")
 FLAGS = ("-noAutoResponse", "-p:Configuration=Release", "-p:UseHexalithProjectReferences=false",
          "-p:ShouldUnsetParentConfigurationAndPlatform=false", "-p:UseSharedCompilation=false", "-warnaserror")
+FEED_FLAGS = ("-p:ImportDirectoryBuildProps=false", "-p:ImportDirectoryBuildTargets=false",
+              "-p:RestoreAdditionalProjectSources=", "-p:RestoreFallbackFolders=",
+              "-p:RestoreAdditionalProjectFallbackFolders=",
+              "-p:DisableImplicitNuGetFallbackFolder=true", "-p:RestoreIgnoreFailedSources=false",
+              "-p:CustomBeforeMicrosoftCommonProps=", "-p:CustomAfterMicrosoftCommonProps=",
+              "-p:CustomBeforeMicrosoftCommonTargets=", "-p:CustomAfterMicrosoftCommonTargets=",
+              "-p:NuGetAuditLevel=low")
+ASSEMBLY_PROOF = "candidate-assembly.sha256"
 JOB_AUTHOR = "hexalith-private-validation-job"
 SIGNATURE = ".signature.p7s"
 TIMESTAMPER = "http://timestamp.digicert.com"
@@ -81,8 +89,21 @@ def load_contract(root: Path, relative: str) -> tuple[dict, list[dict]]:
         raise ValidationError("invalid product-validation contract")
     source_path(root, contract["archiveValidator"], ".py")
     manifest = read_json(source_path(root, contract["manifest"], ".json"))
+    if set(manifest) != {"packages"}:
+        raise ValidationError("manifest must contain a nonempty packages array")
+    rows = package_rows(root, manifest)
+    consumers = contract["consumers"]
+    if (not isinstance(consumers, dict) or set(consumers) != {row["id"] for row in rows}):
+        raise ValidationError("consumers must cover exactly the package manifest")
+    for relative in consumers.values():
+        source_path(root, relative, ".cs")
+    source_path(root, "global.json", ".json")
+    return contract, rows
+
+
+def package_rows(root: Path, manifest: dict) -> list[dict]:
     rows = manifest.get("packages")
-    if set(manifest) != {"packages"} or not isinstance(rows, list) or not rows:
+    if not isinstance(rows, list) or not rows:
         raise ValidationError("manifest must contain a nonempty packages array")
     ids, projects = set(), set()
     for row in rows:
@@ -95,12 +116,32 @@ def load_contract(root: Path, relative: str) -> tuple[dict, list[dict]]:
         source_path(root, row["project"], ".csproj")
         ids.add(identity.casefold())
         projects.add(row["project"])
-    consumers = contract["consumers"]
-    if (not isinstance(consumers, dict) or set(consumers) != {row["id"] for row in rows}):
-        raise ValidationError("consumers must cover exactly the package manifest")
-    for relative in consumers.values():
-        source_path(root, relative, ".cs")
+    return rows
+
+
+def load_existing_feed_contract(root: Path, relative: str) -> tuple[dict, list[dict]]:
+    contract = read_json(source_path(root, relative, ".json"))
+    if (set(contract) != {"schema", "manifest", "archiveValidator", "targetFramework", "consumers", "archiveOnly"}
+            or contract["schema"] != "hexalith.product-validation.existing-feed.v1"
+            or not isinstance(contract["targetFramework"], str)
+            or not FRAMEWORK.fullmatch(contract["targetFramework"])):
+        raise ValidationError("invalid existing-feed product-validation contract")
+    source_path(root, contract["archiveValidator"], ".py")
     source_path(root, "global.json", ".json")
+    rows = package_rows(root, read_json(source_path(root, contract["manifest"], ".json")))
+    archive_only = contract["archiveOnly"]
+    consumers = contract["consumers"]
+    if (not isinstance(archive_only, dict) or any(
+            not isinstance(command, str) or not IDENTIFIER.fullmatch(command) for command in archive_only.values())
+            or not isinstance(consumers, dict) or not consumers
+            or set(consumers) & set(archive_only)
+            or set(consumers) | set(archive_only) != {row["id"] for row in rows}):
+        raise ValidationError("consumers and archive-only tools must partition the package manifest")
+    for consumer in consumers.values():
+        if (not isinstance(consumer, dict) or set(consumer) != {"source", "assembly"}
+                or not isinstance(consumer["assembly"], str) or not IDENTIFIER.fullmatch(consumer["assembly"])):
+            raise ValidationError("each existing-feed consumer needs a source and assembly name")
+        source_path(root, consumer["source"], ".cs")
     return contract, rows
 
 
@@ -216,12 +257,37 @@ def require_unchanged(feed: Path, expected: dict[str, str], outputs: dict[Path, 
         raise ValidationError("existing Release assembly/symbol outputs changed during validation")
 
 
-def archive_inventory(feed: Path, rows: list[dict], version: str) -> None:
+def candidate_names(rows: list[dict], version: str, suffixes: tuple[str, ...]) -> set[str]:
+    return {f"{row['id']}.{version}.{suffix}" for row in rows for suffix in suffixes}
+
+
+def validate_tool(archive: zipfile.ZipFile, framework: str, command: str) -> None:
+    settings = [name for name in archive.namelist()
+                if re.fullmatch(rf"tools/{re.escape(framework)}/[A-Za-z0-9_.-]+/DotnetToolSettings\.xml", name)]
+    if not settings:
+        raise ValidationError(f"DotnetTool settings missing for {command}")
+    for path in settings:
+        document = ET.fromstring(archive.read(path))
+        commands = document.findall("./Commands/Command")
+        if (document.tag != "DotNetCliTool" or document.get("Version") != "1" or len(commands) != 1
+                or commands[0].get("Name") != command or commands[0].get("Runner") != "dotnet"):
+            raise ValidationError(f"invalid DotnetTool settings for {command}")
+        entry = commands[0].get("EntryPoint", "")
+        if (not entry.endswith(".dll") or not IDENTIFIER.fullmatch(entry)
+                or (payload := path.rsplit("/", 1)[0] + "/" + entry) not in archive.namelist()
+                or not archive.getinfo(payload).file_size):
+            raise ValidationError(f"DotnetTool entry point missing for {command}")
+
+
+def archive_inventory(feed: Path, rows: list[dict], version: str, *,
+                      archive_only: dict[str, str] | None = None, framework: str = "") -> None:
     """The product validator handles payload/dependency boundaries after this check."""
-    expected = {row["id"] + "." + version + "." + suffix
-                for row in rows for suffix in ("nupkg", "snupkg")}
+    suffixes = ("nupkg", "snupkg") if archive_only is None else ("nupkg",)
+    expected = candidate_names(rows, version, suffixes)
     if {path.name for path in feed.iterdir()} != expected:
-        raise ValidationError("package/symbol output differs from the manifest and built version")
+        if archive_only is None:
+            raise ValidationError("package/symbol output differs from the manifest and built version")
+        raise ValidationError("existing feed differs from the manifest and expected version")
     for path in sorted(feed.iterdir()):
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
@@ -242,6 +308,14 @@ def archive_inventory(feed: Path, rows: list[dict], version: str) -> None:
             if (len(identity) != 1 or len(versions) != 1 or versions[0].text != version
                     or path.name != f"{identity[0].text}.{version}{path.suffix}"):
                 raise ValidationError(f"package identity/version mismatch: {path.name}")
+            if archive_only is not None:
+                kinds = [entry.get("name", "").casefold()
+                         for entry in metadata[0].findall("./packageTypes/packageType")]
+                is_tool = kinds == ["dotnettool"]
+                if (identity[0].text in archive_only) != is_tool or ("dotnettool" in kinds and not is_tool):
+                    raise ValidationError(f"archive-only entries must be exactly the DotnetTool packages: {path.name}")
+                if is_tool:
+                    validate_tool(archive, framework, archive_only[identity[0].text])
     write_ledger(feed)
 
 
@@ -319,7 +393,8 @@ def authenticate_candidate(path: Path, certificate: Path, fingerprint: str, conf
                  "--configfile", str(config), "--verbosity", "minimal"], path.parent.parent, environment, capture=True)
 
 
-def consumer_config(destination: Path, feed: Path, rows: list[dict], base: Path, fingerprint: str) -> None:
+def consumer_config(destination: Path, feed: Path, rows: list[dict], base: Path, fingerprint: str, *,
+                    exclusive: bool = False) -> None:
     """Preserve public policy, adding exact candidate mappings and one job author."""
     document = ET.parse(base)
     root = document.getroot()
@@ -331,6 +406,10 @@ def consumer_config(destination: Path, feed: Path, rows: list[dict], base: Path,
             or re.fullmatch(r"[A-F0-9]{64}", fingerprint) is None
             or root.find("./config/add[@key='signatureValidationMode'][@value='require']") is None):
         raise ValidationError("shared strict NuGet signature/source configuration is required")
+    if exclusive:
+        known = {row["id"].casefold() for row in rows}
+        if any(node.get("pattern", "").casefold() in known for node in mappings.findall("./packageSource/package")):
+            raise ValidationError("a public source also maps an exact candidate package ID")
     ET.SubElement(sources, "add", key="candidate", value=str(feed))
     candidate = ET.SubElement(mappings, "packageSource", key="candidate")
     for row in rows:
@@ -362,7 +441,25 @@ def restored_candidates(assets: dict, cache: Path, feed: Path, rows: list[dict],
             raise ValidationError(f"restored candidate is not from the isolated feed: {key}")
 
 
-def consumer_project(root: Path, source: str, identity: str, assembly: str, framework: str, version: str) -> None:
+def direct_runtime_digest(assets: dict, archive_path: Path, identity: str, version: str,
+                          framework: str, assembly: str) -> str:
+    """Bind the smoke test to the compile/runtime assets NuGet selected for its direct candidate."""
+    candidate = assets.get("targets", {}).get(framework, {}).get(f"{identity}/{version}", {})
+    with zipfile.ZipFile(archive_path) as archive:
+        for kind in ("compile", "runtime"):
+            selected = [path for path in candidate.get(kind, {}) if path.rsplit("/", 1)[-1] == f"{assembly}.dll"]
+            if (len(selected) != 1 or selected[0] not in archive.namelist()
+                    or not archive.getinfo(selected[0]).file_size):
+                raise ValidationError(f"direct candidate did not supply the selected {kind} assembly: {identity}")
+        return hashlib.sha256(archive.read(selected[0])).hexdigest()
+
+
+def existing_feed_flags(cache: Path) -> tuple[str, ...]:
+    return (*FEED_FLAGS, f"-p:RestorePackagesPath={cache}")
+
+
+def consumer_project(root: Path, source: str, identity: str, assembly: str, framework: str, version: str, *,
+                     prove_assembly: bool = False) -> None:
     project = ET.Element("Project", Sdk="Microsoft.NET.Sdk")
     properties = ET.SubElement(project, "PropertyGroup")
     for name, value in {"OutputType": "Exe", "TargetFramework": framework, "ImplicitUsings": "enable",
@@ -374,19 +471,50 @@ def consumer_project(root: Path, source: str, identity: str, assembly: str, fram
     packages = ET.Element("Project")
     ET.SubElement(ET.SubElement(packages, "ItemGroup"), "PackageVersion", Include=identity, Version=f"[{version}]")
     ET.ElementTree(packages).write(root / "Directory.Packages.props", encoding="utf-8")
-    (root / "Program.cs").write_text(source + f'''
+    proof = f'''
 var __hexalithProductAssembly = System.Reflection.Assembly.Load(new System.Reflection.AssemblyName("{assembly}"));
 var __hexalithProductVersion = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(__hexalithProductAssembly)?.InformationalVersion;
 if (__hexalithProductVersion?.Split('+')[0] != "{version}")
     throw new System.InvalidOperationException($"Wrong compiled package informational version: {{__hexalithProductVersion}}");
-''', encoding="utf-8")
+'''
+    if prove_assembly:
+        proof += f'''
+System.IO.File.WriteAllText("{ASSEMBLY_PROOF}", System.Convert.ToHexString(
+    System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(__hexalithProductAssembly.Location))));
+'''
+    (root / "Program.cs").write_text(source + proof, encoding="utf-8")
 
 
-def run(root: Path, contract_path: str, *, nuget_config: Path = NUGET_CONFIG) -> None:
+def copy_existing_feed(source: Path, feed: Path, rows: list[dict], version: str) -> dict[str, str]:
+    if any(path.is_symlink() for path in (source, *source.parents)):
+        raise ValidationError("existing feed must not traverse symlinks")
+    if {path.name for path in source.iterdir()} != candidate_names(rows, version, ("nupkg",)):
+        raise ValidationError("existing feed differs from the manifest and expected version")
+    original = fingerprints(source)
+    for name in original:
+        shutil.copyfile(source / name, feed / name)
+    if fingerprints(feed) != original:
+        raise ValidationError("existing feed changed while creating the private copy")
+    require_unchanged(source, original, {})
+    return original
+
+
+def run(root: Path, contract_path: str, *, nuget_config: Path = NUGET_CONFIG,
+        existing_feed: Path | None = None, expected_version: str | None = None) -> None:
     if sys.platform != "linux":
         raise ValidationError("candidate signing is qualified on Linux only; refusing before packing")
     root = root.resolve()
-    contract, rows = load_contract(root, contract_path)
+    if existing_feed is None:
+        if expected_version is not None:
+            raise ValidationError("an expected version requires an existing feed")
+        contract, rows = load_contract(root, contract_path)
+    else:
+        if expected_version is None or not VERSION.fullmatch(expected_version):
+            raise ValidationError("existing feed requires a valid expected package version")
+        if ".." in existing_feed.parts:
+            raise ValidationError("existing feed must not contain parent traversal")
+        existing_feed = Path(os.path.abspath(existing_feed))
+        contract, rows = load_existing_feed_contract(root, contract_path)
     framework = contract["targetFramework"]
     environment = os.environ.copy()
     for key in list(environment):
@@ -394,15 +522,29 @@ def run(root: Path, contract_path: str, *, nuget_config: Path = NUGET_CONFIG) ->
                 "usehexalithprojectreferences", "usenugetdeps", "msbuildsdkspath", "msbuildextensionspath",
                 "directorybuildpropspath", "directorybuildtargetspath", "directorypackagespropspath"}:
             environment.pop(key)
+        elif existing_feed is not None and key.casefold() in {
+                "restoresources", "nuget_credentialproviders_path", "nuget_plugin_paths"}:
+            environment.pop(key)
     environment.update(DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER="1", MSBUILDDISABLENODEREUSE="1",
                        DOTNET_GENERATE_ASPNET_CERTIFICATE="false")
-    evaluated = [evaluated_package(root, row, framework, environment) for row in rows]
-    versions = {values["PackageVersion"] for values in evaluated}
-    if len(versions) != 1:
-        raise ValidationError("built package versions differ")
-    version = versions.pop()
-    outputs = {path: digest(path) for values in evaluated
-               for path in (Path(values["TargetPath"]), Path(values["TargetPath"]).with_suffix(".pdb"))}
+    if existing_feed is None:
+        evaluated = [evaluated_package(root, row, framework, environment) for row in rows]
+        versions = {values["PackageVersion"] for values in evaluated}
+        if len(versions) != 1:
+            raise ValidationError("built package versions differ")
+        version = versions.pop()
+        outputs = {path: digest(path) for values in evaluated
+                   for path in (Path(values["TargetPath"]), Path(values["TargetPath"]).with_suffix(".pdb"))}
+        consumers = [(row["id"], values["AssemblyName"], contract["consumers"][row["id"]])
+                     for row, values in zip(rows, evaluated, strict=True)]
+        archive_only = None
+    else:
+        version = expected_version
+        outputs = {}
+        consumers = [(identity, consumer["assembly"], consumer["source"])
+                     for identity, consumer in contract["consumers"].items()]
+        archive_only = contract["archiveOnly"]
+
     with tempfile.TemporaryDirectory(prefix="hexalith-product-validation-") as temporary:
         scratch = Path(temporary)
         if scratch.resolve().is_relative_to(root):
@@ -410,13 +552,16 @@ def run(root: Path, contract_path: str, *, nuget_config: Path = NUGET_CONFIG) ->
         (scratch / "global.json").write_bytes((root / "global.json").read_bytes())
         feed = scratch / "feed"
         feed.mkdir()
-        for row in rows:
-            run_command(["dotnet", "pack", row["project"], "--no-build", "--no-restore", "--output", str(feed),
-                         "--include-symbols", "-p:SymbolPackageFormat=snupkg", f"-p:Version={version}",
-                         f"-p:PackageVersion={version}", f"-p:MinVerVersionOverride={version}", *FLAGS], root, environment)
-        if any(digest(path) != original for path, original in outputs.items()):
-            raise ValidationError("packing changed the existing Release assembly/symbol outputs")
-        archive_inventory(feed, rows, version)
+        if existing_feed is None:
+            for row in rows:
+                run_command(["dotnet", "pack", row["project"], "--no-build", "--no-restore", "--output", str(feed),
+                             "--include-symbols", "-p:SymbolPackageFormat=snupkg", f"-p:Version={version}",
+                             f"-p:PackageVersion={version}", f"-p:MinVerVersionOverride={version}", *FLAGS], root, environment)
+            if any(digest(path) != original for path, original in outputs.items()):
+                raise ValidationError("packing changed the existing Release assembly/symbol outputs")
+        else:
+            source_bytes = copy_existing_feed(existing_feed, feed, rows, version)
+        archive_inventory(feed, rows, version, archive_only=archive_only, framework=framework)
         frozen = fingerprints(feed)
         run_command([sys.executable, str(source_path(root, contract["archiveValidator"], ".py")), str(feed)], root, environment)
         require_unchanged(feed, frozen, outputs)
@@ -426,39 +571,57 @@ def run(root: Path, contract_path: str, *, nuget_config: Path = NUGET_CONFIG) ->
                        TMPDIR=str(signing_temp), TMP=str(signing_temp), TEMP=str(signing_temp))
         pfx, fingerprint = job_signer(scratch, signing)
         config = scratch / "NuGet.Config"
-        consumer_config(config, feed, rows, nuget_config, fingerprint)
+        consumer_config(config, feed, rows, nuget_config, fingerprint, exclusive=existing_feed is not None)
         sign_candidates(feed, rows, version, pfx, fingerprint, config, signing)
         shutil.rmtree(pfx.parent)
         frozen = fingerprints(feed)
         require_unchanged(feed, frozen, outputs)
-        for number, (row, values) in enumerate(zip(rows, evaluated, strict=True)):
+        for number, (identity, assembly, source) in enumerate(consumers):
             consumer = scratch / ("consumer-" + str(number))
             consumer.mkdir()
             (consumer / "global.json").write_bytes((root / "global.json").read_bytes())
-            consumer_project(consumer, source_path(root, contract["consumers"][row["id"]], ".cs").read_text(encoding="utf-8"),
-                             row["id"], values["AssemblyName"], framework, version)
+            consumer_project(consumer, source_path(root, source, ".cs").read_text(encoding="utf-8"),
+                             identity, assembly, framework, version, prove_assembly=existing_feed is not None)
             config = consumer / "NuGet.Config"
-            consumer_config(config, feed, rows, nuget_config, fingerprint)
+            consumer_config(config, feed, rows, nuget_config, fingerprint, exclusive=existing_feed is not None)
             private = deepcopy(environment)
             private.update(NUGET_PACKAGES=str(consumer / "packages"), NUGET_HTTP_CACHE_PATH=str(consumer / "http-cache"),
                            NUGET_PLUGINS_CACHE_PATH=str(consumer / "plugins-cache"), DOTNET_CLI_HOME=str(consumer / "cli-home"))
+            cache = Path(private["NUGET_PACKAGES"])
+            isolated = existing_feed_flags(cache) if existing_feed is not None else ()
             run_command(["dotnet", "restore", "Consumer.csproj", "--configfile", str(config), *FLAGS,
-                         "-p:NuGetAudit=true", "-p:NuGetAuditMode=all"], consumer, private)
+                         *isolated, "-p:NuGetAudit=true", "-p:NuGetAuditMode=all"], consumer, private)
             require_unchanged(feed, frozen, outputs)
-            restored_candidates(read_json(consumer / "obj/project.assets.json"), Path(private["NUGET_PACKAGES"]),
-                                feed, rows, version, row["id"])
+            assets = read_json(consumer / "obj/project.assets.json")
+            restored_candidates(assets, cache, feed, rows, version, identity)
+            if existing_feed is not None:
+                assembly_digest = direct_runtime_digest(
+                    assets, feed / f"{identity}.{version}.nupkg", identity, version, framework, assembly)
             run_command(["dotnet", "build", "Consumer.csproj", "--no-restore", *FLAGS,
-                         "-p:NuGetAudit=true", "-p:NuGetAuditMode=all"], consumer, private)
+                         *isolated, "-p:NuGetAudit=true", "-p:NuGetAuditMode=all"], consumer, private)
             require_unchanged(feed, frozen, outputs)
             run_command(["dotnet", str(consumer / "bin/Release" / framework / "Consumer.dll")], consumer, private)
+            if existing_feed is not None:
+                proof = consumer / ASSEMBLY_PROOF
+                if not proof.is_file() or proof.is_symlink():
+                    raise ValidationError(f"consumer did not complete the assembly proof: {identity}")
+                if proof.read_text(encoding="utf-8").casefold() != assembly_digest:
+                    raise ValidationError(f"loaded assembly bytes differ from the direct candidate: {identity}")
             require_unchanged(feed, frozen, outputs)
-            print(f"{row['id']} {version}: isolated consumer passed", flush=True)
+            print(f"{identity} {version}: isolated consumer passed", flush=True)
+        if existing_feed is not None:
+            require_unchanged(existing_feed, source_bytes, {})
+            for row in rows:
+                if row["id"] in archive_only:
+                    print(f"{row['id']} {version}: authenticated archive-only tool passed", flush=True)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, default=os.environ.get("GITHUB_WORKSPACE", "."))
     parser.add_argument("--contract", required=True)
+    parser.add_argument("--existing-feed", type=Path, help="directory of unsigned prepacked .nupkg files")
+    parser.add_argument("--version", help="expected version of all archives in --existing-feed")
     arguments = parser.parse_args()
     # Unwind TemporaryDirectory on ordinary termination as well as exceptions
     # and Ctrl-C; run_command stops and observes the complete command group.
@@ -469,7 +632,8 @@ def main() -> int:
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, terminate)
     try:
-        run(arguments.workspace, arguments.contract)
+        run(arguments.workspace, arguments.contract, existing_feed=arguments.existing_feed,
+            expected_version=arguments.version)
         return 0
     except (ValueError, OSError, KeyError, TypeError, ET.ParseError, zipfile.BadZipFile) as error:
         print(f"Product validation failed: {error}", file=sys.stderr)

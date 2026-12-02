@@ -6,12 +6,14 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
+import zipfile
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "product_validation.py"
@@ -102,6 +104,21 @@ elif args[0] == "restore":
     assert sorted(n.get("pattern") for n in config.findall("./packageSourceMapping/packageSource[@key='candidate']/package")) == sorted(data["ids"])
     assert "-p:NuGetAudit=true" in args and "-p:NuGetAuditMode=all" in args
     candidates=[package] + ([data["ids"][0]] if package != data["ids"][0] else [])
+    if data.get("existing_feed"):
+        assert not project.findall(".//ProjectReference")
+        assert not pathlib.Path(os.environ["NUGET_PACKAGES"]).exists()
+        assert feed != pathlib.Path(data["existing_feed"])
+        assert os.environ.get("RestoreSources") is None
+        assert "-p:RestoreFallbackFolders=" in args
+        assert "-p:RestoreIgnoreFailedSources=false" in args
+        assert "-p:RestorePackagesPath="+os.environ["NUGET_PACKAGES"] in args
+        assert "-p:NuGetAuditLevel=low" in args
+        assert all("-p:Custom"+position+"MicrosoftCommon"+extension+"=" in args
+                   for position in ("Before", "After") for extension in ("Props", "Targets"))
+        if package == data.get("unavailable_candidate_dependency"):
+            assert all(p.get("pattern") == "*" for p in config.findall("./packageSourceMapping/packageSource[@key='nuget.org']/package"))
+            print("NU1102: required candidate dependency version is unavailable", file=sys.stderr)
+            sys.exit(19)
     libraries={}
     for item in candidates:
         actual="0.0.1" if item == data.get("wrong_restored_version") else version
@@ -115,7 +132,17 @@ elif args[0] == "restore":
         (directory / ".nupkg.metadata").write_text(json.dumps({"source":source}))
         libraries[item+"/"+actual]={"type":"project" if item == data.get("source_reference") else "package"}
     (cwd / "obj").mkdir()
-    (cwd / "obj/project.assets.json").write_text(json.dumps({"libraries":libraries}))
+    assets={"libraries":libraries}
+    if data.get("existing_feed"):
+        asset="lib/net11.0/"+package+".dll"
+        selected={"compile":{asset:{}}, "runtime":{asset:{}}}
+        direct=package+"/"+version
+        targets={direct:selected}
+        if package == data.get("transitive_assembly_only"):
+            targets[direct]={"compile":{}, "runtime":{}}
+            targets[data["ids"][1]+"/"+version]=selected
+        assets["targets"]={"net11.0":targets}
+    (cwd / "obj/project.assets.json").write_text(json.dumps(assets))
     if data.get("mutate_feed"):
         next(feed.glob("*.nupkg")).write_bytes(b"changed after restore")
     if data.get("mutate_feed_directory"):
@@ -205,6 +232,10 @@ else:
     package=pathlib.Path(args[0]).read_text()
     if package == data.get("consumer_execution_failure"):
         sys.exit(29)
+    if data.get("existing_feed") and package != data.get("early_success"):
+        assert "SHA256.HashData" in (cwd / "Program.cs").read_text()
+        payload=package.encode() if package != data.get("wrong_assembly_bytes") else b"substituted DLL"
+        (cwd / "candidate-assembly.sha256").write_text(hashlib.sha256(payload).hexdigest())
 '''
 
 
@@ -259,23 +290,174 @@ sys.exit(31 if data.get("validator_failure") else 0)
                                 PRODUCT_TEST_ROOT=str(self.root), TMPDIR=str(self.scratch))
         self.environment.pop("GITHUB_WORKSPACE", None)
 
-    def invoke(self):
+    def invoke(self, *options):
         (self.root / "contract.json").write_text(json.dumps(self.contract))
         (self.root / "packages.json").write_text(json.dumps(self.manifest))
         (self.root / "sdk.json").write_text(json.dumps(self.data))
         return subprocess.run([sys.executable, "-I", "-S", str(SCRIPT), "--workspace", str(self.root),
-                               "--contract", "contract.json"], env=self.environment,
+                               "--contract", "contract.json", *options], env=self.environment,
                               capture_output=True, text=True, check=False, timeout=60)
 
     def commands(self):
         path = self.root / "commands.jsonl"
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
-    def assert_refused(self, marker):
-        result = self.invoke()
+    def assert_refused(self, marker, *options):
+        result = self.invoke(*options)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn(marker, result.stderr)
         self.assertFalse(list(self.scratch.glob("hexalith-product-validation-*")), "scratch leaked on refusal")
+
+    def existing_feed(self):
+        self.data["version"] = "0.0.0-ci-test"
+        feed = self.root / "nupkgs"
+        feed.mkdir()
+        self.data["existing_feed"] = str(feed)
+        self.environment["RestoreSources"] = "https://example.invalid/forbidden"
+        tool = self.ids[-1]
+        self.manifest["nonPackableProjects"] = ["unsupported.csproj"]
+        self.contract["schema"] = "hexalith.product-validation.existing-feed.v1"
+        self.contract["archiveOnly"] = {tool: "example"}
+        self.contract["consumers"] = {
+            identity: {"source": source, "assembly": identity}
+            for identity, source in self.contract["consumers"].items() if identity != tool
+        }
+        for identity in self.ids:
+            self.write_archive(feed, identity, is_tool=identity == tool)
+        return feed, ("--existing-feed", str(feed), "--version", self.data["version"])
+
+    def write_archive(self, feed, identity, *, is_tool=False, archive_version=None, tool_settings=True, tool_entry=True):
+        version = self.data["version"]
+        package_type = '<packageTypes><packageType name="DotnetTool" /></packageTypes>' if is_tool else ""
+        path = feed / f"{identity}.{version}.nupkg"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(f"{identity}.nuspec", "<package><metadata>"
+                             f"<id>{identity}</id><version>{archive_version or version}</version>{package_type}"
+                             "</metadata></package>")
+            if is_tool:
+                layout = "tools/net11.0/any/"
+                if tool_settings:
+                    archive.writestr(layout + "DotnetToolSettings.xml",
+                                     '<DotNetCliTool Version="1"><Commands><Command Name="example" '
+                                     'EntryPoint="tool.dll" Runner="dotnet" /></Commands></DotNetCliTool>')
+                if tool_entry:
+                    archive.writestr(layout + "tool.dll", b"compiled tool")
+            else:
+                archive.writestr(f"lib/net11.0/{identity}.dll", identity.encode())
+        return path
+
+    def test_existing_feed_signs_every_archive_but_only_uses_library_package_references(self):
+        feed, options = self.existing_feed()
+        original = RUNNER.fingerprints(feed)
+        result = self.invoke(*options)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(RUNNER.fingerprints(feed), original)
+        self.assertEqual(result.stdout.count("isolated consumer passed"), 5)
+        self.assertIn(f"{self.ids[-1]} 0.0.0-ci-test: authenticated archive-only tool passed", result.stdout)
+        commands = self.commands()
+        names = [entry["args"][0] for entry in commands]
+        self.assertNotIn("pack", names)
+        self.assertNotIn("msbuild", names)
+        self.assertEqual(names.count("restore"), 5)
+        self.assertEqual(sum(entry["args"][:2] == ["nuget", "verify"] for entry in commands), 6)
+
+    def test_existing_feed_rejects_missing_unexpected_and_duplicate_archives_before_signing(self):
+        feed, options = self.existing_feed()
+        first = next(feed.glob("*.nupkg"))
+        original = first.read_bytes()
+        first.unlink()
+        self.assert_refused("existing feed differs", *options)
+        first.write_bytes(original)
+        duplicate = feed / first.name.lower()
+        duplicate.write_bytes(original)
+        self.assert_refused("existing feed differs", *options)
+        duplicate.unlink()
+        (feed / "Unexpected.0.0.0-ci-test.nupkg").write_bytes(original)
+        self.assert_refused("existing feed differs", *options)
+        self.assertFalse(self.commands())
+
+    def test_existing_feed_rejects_wrong_nuspec_version_and_mislabeled_tool_before_signing(self):
+        feed, options = self.existing_feed()
+        self.write_archive(feed, self.ids[0], archive_version="1.0.0")
+        self.assert_refused("package identity/version mismatch", *options)
+        self.write_archive(feed, self.ids[0])
+        self.write_archive(feed, self.ids[-1])
+        self.assert_refused("must be exactly the DotnetTool packages", *options)
+        self.assertFalse(self.commands())
+
+    def test_existing_feed_cannot_omit_a_library_consumer_by_listing_it_as_archive_only(self):
+        feed, options = self.existing_feed()
+        self.contract["archiveOnly"][self.ids[0]] = "example"
+        del self.contract["consumers"][self.ids[0]]
+        self.assert_refused("must be exactly the DotnetTool packages", *options)
+        self.assertFalse(self.commands())
+
+    def test_existing_feed_rejects_parent_traversal_before_normalization(self):
+        feed, options = self.existing_feed()
+        self.assert_refused("must not contain parent traversal",
+                            options[0], str(feed.parent / "missing" / ".." / feed.name), *options[2:])
+        self.assertFalse(self.commands())
+
+    def test_existing_feed_rejects_label_only_tool_and_missing_declared_entry_point(self):
+        feed, options = self.existing_feed()
+        self.write_archive(feed, self.ids[-1], is_tool=True, tool_settings=False, tool_entry=False)
+        self.assert_refused("DotnetTool settings missing for example", *options)
+        self.write_archive(feed, self.ids[-1], is_tool=True, tool_entry=False)
+        self.assert_refused("DotnetTool entry point missing for example", *options)
+        self.assertFalse(self.commands())
+
+    def test_existing_feed_rejects_early_success_without_assembly_proof(self):
+        _, options = self.existing_feed()
+        self.data["early_success"] = self.ids[0]
+        self.assert_refused("consumer did not complete the assembly proof", *options)
+
+    def test_existing_feed_rejects_runtime_bytes_differing_from_direct_archive(self):
+        _, options = self.existing_feed()
+        self.data["wrong_assembly_bytes"] = self.ids[0]
+        self.assert_refused("loaded assembly bytes differ from the direct candidate", *options)
+
+    def test_existing_feed_rejects_transitive_substitute_for_direct_assembly(self):
+        _, options = self.existing_feed()
+        self.data["transitive_assembly_only"] = self.ids[0]
+        self.assert_refused("direct candidate did not supply the selected compile assembly", *options)
+        self.assertNotIn("build", [entry["args"][0] for entry in self.commands()])
+
+    def test_existing_feed_rejects_competing_case_insensitive_exact_public_mapping(self):
+        config = self.scratch / "base.config"
+        document = ET.parse(RUNNER.NUGET_CONFIG)
+        mapping = document.find("./packageSourceMapping/packageSource[@key='nuget.org']")
+        ET.SubElement(mapping, "package", pattern=self.ids[0].swapcase())
+        document.write(config)
+        with self.assertRaisesRegex(RUNNER.ValidationError, "public source also maps an exact candidate"):
+            RUNNER.consumer_config(self.scratch / "candidate.config", self.scratch / "feed",
+                                   self.manifest["packages"], config, "A" * 64, exclusive=True)
+
+    def test_existing_feed_requires_explicit_version(self):
+        feed, options = self.existing_feed()
+        self.assert_refused("requires a valid expected package version", *options[:2])
+        self.assertFalse(self.commands())
+
+    def test_existing_feed_rejects_symlink_contents(self):
+        feed, options = self.existing_feed()
+        first = next(feed.glob("*.nupkg"))
+        target = self.scratch / first.name
+        first.rename(target)
+        first.symlink_to(target)
+        self.assert_refused("nonregular or symlink", *options)
+        self.assertFalse(self.commands())
+
+    def test_existing_feed_unavailable_dependency_fails_restore_without_public_substitute(self):
+        feed, options = self.existing_feed()
+        self.data["unavailable_candidate_dependency"] = self.ids[0]
+        self.assert_refused("dotnet restore failed (19)", *options)
+        names = [entry["args"][0] for entry in self.commands()]
+        self.assertEqual(names.count("restore"), 1)
+        self.assertNotIn("build", names)
+
+    def test_existing_feed_rejects_published_bytes_even_when_the_version_matches(self):
+        feed, options = self.existing_feed()
+        self.data["wrong_restored_source"] = self.ids[0]
+        self.assert_refused("not from the isolated feed", *options)
 
     def test_six_independent_consumers_reuse_one_built_version_and_clean_every_workspace(self):
         result = self.invoke()
@@ -534,6 +716,85 @@ sys.exit(31 if data.get("validator_failure") else 0)
                 with self.assertRaisesRegex(RUNNER.ValidationError, "strict NuGet signature"):
                     RUNNER.consumer_config(self.scratch / "candidate.config", self.scratch / "feed",
                                            self.manifest["packages"], base, fingerprint)
+
+
+class RealSdkExistingFeedTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("dotnet"), ".NET SDK is required for the local source-mapping control")
+    def test_existing_feed_sdk_excludes_public_substitute_and_ignores_ambient_overrides(self):
+        sdks = subprocess.check_output(["dotnet", "--list-sdks"], text=True).splitlines()
+        if not any(line.startswith("11.0.100 ") for line in sdks):
+            self.skipTest("the local source-mapping control pins .NET SDK 11.0.100")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "global.json").write_text('{"sdk":{"version":"11.0.100","rollForward":"disable"}}')
+            feed = root / "candidate"
+            public = root / "public"
+            feed.mkdir()
+            public.mkdir()
+            for directory, identity, version, dependencies in (
+                    (feed, "Example.Probe", "1.0.0", '<dependency id="Example.Dependency" version="[2.0.0]" />'),
+                    (feed, "Example.Dependency", "1.0.0", ""),
+                    (public, "Example.Dependency", "2.0.0", "")):
+                with zipfile.ZipFile(directory / f"{identity}.{version}.nupkg", "w") as archive:
+                    archive.writestr(f"{identity}.nuspec", "<package><metadata>"
+                                     f"<id>{identity}</id><version>{version}</version>"
+                                     "<authors>local test</authors><description>local test</description>"
+                                     f"<dependencies>{dependencies}</dependencies></metadata></package>")
+                    archive.writestr("lib/net11.0/_._", "")
+
+            base = root / "fixture.config"
+            base.write_text('<configuration><config><add key="signatureValidationMode" value="require"/></config>'
+                            f'<packageSources><clear/><add key="public" value="{public}"/></packageSources>'
+                            '<packageSourceMapping><clear/><packageSource key="public"><package pattern="*"/>'
+                            '</packageSource></packageSourceMapping><trustedSigners><clear/></trustedSigners>'
+                            '</configuration>')
+            config = root / "NuGet.Config"
+            RUNNER.consumer_config(config, feed, [{"id": name} for name in ("Example.Probe", "Example.Dependency")],
+                                   base, "A" * 64, exclusive=True)
+            document = ET.parse(config)
+            # This offline control isolates source selection using unsigned local fixtures.
+            # Production authentication and strict configuration are covered independently.
+            document.find("./config/add[@key='signatureValidationMode']").set("value", "accept")
+            document.write(config)
+            RUNNER.consumer_project(root, "", "Example.Probe", "Example.Probe", "net11.0", "1.0.0",
+                                    prove_assembly=True)
+            hook = root / "ambient.xml"
+            hook.write_text('<Project><PropertyGroup><FixtureImport>loaded</FixtureImport></PropertyGroup>'
+                            '<Target Name="RejectAmbientFixture" BeforeTargets="Restore">'
+                            '<Error Text="ambient hook was imported"/></Target></Project>')
+            environment = dict(os.environ, DOTNET_CLI_HOME=str(root / "cli"), DOTNET_NOLOGO="1",
+                               RestorePackagesPath=str(root / "unexpected"), NuGetAuditLevel="critical",
+                               **{f"Custom{position}MicrosoftCommon{extension}": str(hook)
+                                  for position in ("Before", "After") for extension in ("Props", "Targets")})
+
+            def invoke(*args):
+                return subprocess.run(["dotnet", *args], cwd=root, env=environment, capture_output=True,
+                                      text=True, timeout=30, check=False)
+
+            cache = root / "private"
+            flags = RUNNER.existing_feed_flags(cache)
+            evaluated = invoke("msbuild", "Consumer.csproj", "-getProperty:FixtureImport,NuGetAuditLevel,RestorePackagesPath",
+                               *flags)
+            self.assertEqual(evaluated.returncode, 0, evaluated.stdout + evaluated.stderr)
+            self.assertEqual(json.loads(evaluated.stdout)["Properties"], {
+                "FixtureImport": "", "NuGetAuditLevel": "low", "RestorePackagesPath": str(cache),
+            })
+            restore = ("restore", "Consumer.csproj", "--configfile", str(config), "-p:NuGetAudit=true", "-p:NuGetAuditMode=all")
+            blocked = invoke(*restore, *flags)
+            self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
+            self.assertIn("NU1102", blocked.stdout)
+            self.assertIn("Versions from public were not considered", blocked.stdout)
+            self.assertNotIn("ambient hook was imported", blocked.stdout + blocked.stderr)
+
+            candidate = document.find("./packageSourceMapping/packageSource[@key='candidate']")
+            candidate.remove(candidate.find("./package[@pattern='Example.Dependency']"))
+            document.write(config)
+            control_cache = root / "control-cache"
+            allowed = invoke(*restore, *RUNNER.existing_feed_flags(control_cache))
+            self.assertEqual(allowed.returncode, 0, allowed.stdout + allowed.stderr)
+            metadata = RUNNER.read_json(control_cache / "example.dependency/2.0.0/.nupkg.metadata")
+            self.assertEqual(metadata["source"], str(public))
+            self.assertFalse((root / "unexpected").exists())
 
 
 if __name__ == "__main__":
