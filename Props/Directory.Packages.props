@@ -311,7 +311,7 @@
     <PackageVersion Include="Aspire.Hosting.Kubernetes" Version="17.0.0" />
     <PackageVersion Include="Aspire.Hosting.Orchestration.linux-arm64" Version="17.0.0" />
     <PackageVersion Include="Aspire.Hosting.Orchestration.linux-x64" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Orchestration.osx-arm64" Version="17.0.0" />
+    <PackageVersion Include="Aspire.Hosting.Orchestration.osx-arm64" Version="17.0.1" />
     <PackageVersion Include="Aspire.Hosting.Orchestration.osx-x64" Version="17.0.0" />
     <PackageVersion Include="Aspire.Hosting.Orchestration.win-arm64" Version="17.0.0" />
     <PackageVersion Include="Aspire.Hosting.Orchestration.win-x64" Version="17.0.0" />
