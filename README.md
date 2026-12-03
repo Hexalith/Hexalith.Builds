@@ -369,6 +369,28 @@ composition dependencies, and seals the original MTP and VSTest outputs before
 the hooks run. The job exports `CI_PREPARED_NATIVE_BUILD` and
 `CI_PREPARED_NATIVE_BUILD_SHA256`.
 
+The shared integration stage uses the immutable build-step outputs for those
+two values, along with the same-job managed preparation and successful unit
+state. The selected manifest must declare one native package suite for a
+classified integration project. A distinct source profile for the same project
+can remain available to the local runner. Shared CI runs the package suite at
+that project's ordinal position, with no direct `dotnet test` fallback.
+Configure `tests.minimumExpectedTests` for the expected native count. Passed
+cases must be distinct, and skips never satisfy the runner-owned path.
+
+The pinned module tool verifies the Release receipt and executable inventory
+before allocating the Platform owner. CI requires its same-job owner receipt,
+verified exact-run teardown and matching successful result with its native TRX
+report. A separate finalizer still recovers exact-run cleanup on cancellation.
+Retained owner diagnostics are under `TestResults/shared-ci/runner-owned`.
+Shared report/coverage aggregation is not supported with this runner-owned
+route and is refused, rather than silently dropping a report.
+
+`nativeBuildReuse` does not enroll a new module in Platform. Use it only with
+a package topology that the pinned Platform producer and runtime admit.
+
+For a direct invocation of an admitted package suite:
+
 ```bash
 dotnet tool run hexalith-module test --manifest module/hexalith.module-manifest.v2.json \
   --mode package --profile <declared-profile> \

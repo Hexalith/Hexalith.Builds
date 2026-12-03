@@ -1,8 +1,18 @@
 name: Run shared CI integration tests
-description: Run classified integration projects in ordinal order, completing each project before failing.
+description: Run classified integration projects in order, including runner-owned package suites when enabled.
+inputs:
+  operation:
+    description: Run integration tests or finalize exact runner-owned integration resources.
+    default: integration
+    required: false
 runs:
   using: composite
   steps:
     - name: Run integration projects in ordinal path order
+      if: inputs.operation == 'integration'
       shell: bash
-      run: python3 -I "$GITHUB_ACTION_PATH/../lib/ci_pipeline.py" --phase integration
+      run: exec python3 -I "$GITHUB_ACTION_PATH/../lib/ci_pipeline.py" --phase integration
+    - name: Finalize the exact runner-owned integration session
+      if: always() && inputs.operation == 'finalize'
+      shell: bash
+      run: exec python3 -I "$GITHUB_ACTION_PATH/../lib/ci_pipeline.py" --phase finalize-integration

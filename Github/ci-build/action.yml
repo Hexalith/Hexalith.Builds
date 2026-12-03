@@ -1,8 +1,16 @@
 name: Build shared CI
 description: Restore once and build Release in package mode with analyzers.
+outputs:
+  prepared-native-build:
+    description: Private audited Release handoff path when native build reuse is enabled.
+    value: ${{ steps.build.outputs.prepared-native-build }}
+  prepared-native-build-sha256:
+    description: Independent digest of the Release handoff receipt.
+    value: ${{ steps.build.outputs.prepared-native-build-sha256 }}
 runs:
   using: composite
   steps:
     - name: Restore and build
+      id: build
       shell: bash
       run: python3 -I "$GITHUB_ACTION_PATH/../lib/ci_pipeline.py" --phase build

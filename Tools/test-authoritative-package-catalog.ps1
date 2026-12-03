@@ -7,14 +7,17 @@ $ErrorActionPreference = 'Stop'
 $catalogPath = Join-Path $PSScriptRoot '../Props/Directory.Packages.props'
 # SDK startup notices belong to stderr and cannot become catalog JSON.
 function Invoke-CatalogEvaluation {
-    param([Parameter(Mandatory = $true)][string[]] $Arguments)
+    param(
+        [Parameter(Mandatory = $true)][string[]] $Arguments,
+        [string] $ProjectPath = $catalogPath
+    )
 
     $evaluationDirectory = Join-Path ([IO.Path]::GetTempPath()) "catalog-evaluation-$([Guid]::NewGuid().ToString('N'))"
     try {
         [void] [IO.Directory]::CreateDirectory($evaluationDirectory)
         $stdout = Join-Path $evaluationDirectory 'stdout'
         $stderr = Join-Path $evaluationDirectory 'stderr'
-        & dotnet msbuild $catalogPath -nologo -nr:false @Arguments 1> $stdout 2> $stderr
+        & dotnet msbuild $ProjectPath -nologo -nr:false @Arguments 1> $stdout 2> $stderr
         $exitCode = $LASTEXITCODE
         $evaluationText = [IO.File]::ReadAllText($stdout)
         $diagnostic = [IO.File]::ReadAllText($stderr)
@@ -29,6 +32,7 @@ function Invoke-CatalogEvaluation {
 $evaluation = Invoke-CatalogEvaluation @(
     '-getProperty:CentralPackageVersionOverrideEnabled'
     '-getProperty:HexalithCommonsVersion'
+    '-getProperty:HexalithConversationsVersion'
     '-getProperty:HexalithEventStoreVersion'
     '-getProperty:HexalithMcpCliVersion'
     '-getProperty:HexalithTenantsVersion'
@@ -260,6 +264,37 @@ else {
             $failures.Add("Folders.Aspire loses neutral central selection '$identity'.")
         }
     }
+}
+
+# The retired Projects cohort override matched real .csproj paths below a root
+# containing Hexalith.Projects.CI.slnx and a nested Builds catalog.
+$projectsRoot = Join-Path ([IO.Path]::GetTempPath()) "projects-catalog-$([Guid]::NewGuid().ToString('N'))"
+try {
+    $projectsCatalog = Join-Path $projectsRoot 'references/Hexalith.Builds/Props/Directory.Packages.props'
+    [void] [IO.Directory]::CreateDirectory((Split-Path $projectsCatalog -Parent))
+    [IO.File]::Copy($catalogPath, $projectsCatalog)
+    [IO.File]::WriteAllText((Join-Path $projectsRoot 'Hexalith.Projects.CI.slnx'), '<Solution />')
+    $escapedCatalog = [Security.SecurityElement]::Escape($projectsCatalog)
+    $properties = @('HexalithEventStoreVersion', 'HexalithConversationsVersion', 'HexalithTenantsVersion', 'HexalithMcpCliVersion')
+    foreach ($projectName in @('Hexalith.Projects.PackageFixtures.AppHost', 'Hexalith.Tenants.Server', 'Hexalith.Folders.Server', 'Hexalith.EventStore.Gateway')) {
+        $projectPath = Join-Path $projectsRoot "src/$projectName/$projectName.csproj"
+        [void] [IO.Directory]::CreateDirectory((Split-Path $projectPath -Parent))
+        [IO.File]::WriteAllText($projectPath, "<Project><Import Project=""$escapedCatalog"" /></Project>")
+        $selected = Invoke-CatalogEvaluation -ProjectPath $projectPath -Arguments @(
+            "-getProperty:$($properties -join ',')"
+            '-p:UseHexalithProjectReferences=false'
+        )
+        foreach ($property in $properties) {
+            $neutralVersion = [string] $evaluation.Properties.$property
+            $actualVersion = [string] $selected.Properties.$property
+            if ([string]::IsNullOrWhiteSpace($neutralVersion) -or $actualVersion -cne $neutralVersion) {
+                $failures.Add("Projects layout: '$projectName' selects $property '$actualVersion'; the neutral catalog selects '$neutralVersion'.")
+            }
+        }
+    }
+}
+finally {
+    if (Test-Path -LiteralPath $projectsRoot) { [IO.Directory]::Delete($projectsRoot, $true) }
 }
 
 # Producer host views and frozen v1 evidence have independent authorities.

@@ -528,21 +528,53 @@ public sealed class WorkspaceMsBuildTests
         }
     }
 
-    /// <summary>Verifies an owner submodule guard resolves the active Platform identity without a nested checkout.</summary>
+    /// <summary>Verifies an owner guard checks each mapped submodule against its own root and required file.</summary>
     /// <returns>A task for the assertion.</returns>
     [Fact]
-    public async Task OwnerSubmoduleGuardUsesMappedPlatformRootAsync()
+    public async Task OwnerSubmoduleGuardChecksEachMappedRootWithoutNestedCheckoutsAsync()
     {
-        string root = NewDirectory();
+        string root = Directory.CreateTempSubdirectory("hexalith-msbuild-mapped-owner-").FullName;
         try
         {
             string active = Path.Combine(root, "active");
+            string commons = Path.Combine(root, "commons");
             string platform = Path.Combine(root, "platform");
             _ = Directory.CreateDirectory(active);
+            _ = Directory.CreateDirectory(Path.Combine(commons, ".git"));
             _ = Directory.CreateDirectory(Path.Combine(platform, ".git"));
-            const string content = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup><RequiredRootSubmodule Include=\"references/Hexalith.Platform\"><RootName>Hexalith.Platform</RootName></RequiredRootSubmodule></ItemGroup><Target Name=\"CheckSubmodules\"><Error Condition=\"!Exists('%(RequiredRootSubmodule.ResolvedRoot)/.git')\" Text=\"Nested Platform is unavailable\" /></Target></Project>";
+            string commonsFile = Path.Combine(commons, "src", "Commons.csproj");
+            _ = Directory.CreateDirectory(Path.GetDirectoryName(commonsFile)!);
+            await File.WriteAllTextAsync(commonsFile, "<Project />", TestContext.Current.CancellationToken).ConfigureAwait(true);
+            await File.WriteAllTextAsync(Path.Combine(platform, "Platform.slnx"), "<Solution />", TestContext.Current.CancellationToken).ConfigureAwait(true);
+            const string content = """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+                  <ItemGroup>
+                    <RequiredRootSubmodule Include="references/Hexalith.Commons">
+                      <RequiredFile>src/Commons.csproj</RequiredFile>
+                    </RequiredRootSubmodule>
+                    <RequiredRootSubmodule Include="references/Hexalith.Platform">
+                      <RequiredFile>Platform.slnx</RequiredFile>
+                    </RequiredRootSubmodule>
+                  </ItemGroup>
+                  <Target Name="CheckSubmodules">
+                    <Error Condition="!Exists('%(RequiredRootSubmodule.ResolvedRoot)/.git')"
+                           Text="Missing mapped checkout: %(RequiredRootSubmodule.Identity)" />
+                    <Error Condition="!$([System.IO.File]::Exists('%(RequiredRootSubmodule.ResolvedRoot)/%(RequiredRootSubmodule.RequiredFile)'))"
+                           Text="Missing mapped file: %(RequiredRootSubmodule.Identity) at %(RequiredRootSubmodule.ResolvedRoot)" />
+                  </Target>
+                </Project>
+                """;
             string project = WriteProject(active, content);
-            SourceMapping mapping = Mapping(active, WorkspaceMode.Source) with
+            SourceMapping mapping = new(
+                WorkspaceMode.Source,
+                active,
+                "Hexalith.Active",
+                [
+                    new SourceMappingEntry("Hexalith.Active", "source", active),
+                    new SourceMappingEntry("Hexalith.Commons", "source", commons),
+                ],
+                true)
             {
                 PlatformIdentity = new PlatformIdentity("commit", "commit", "commit", platform, null, null, null, "identity", true),
             };
@@ -552,7 +584,16 @@ public sealed class WorkspaceMsBuildTests
             CompositionProcessResult result = await RunDotnetAsync(active, mapping, workspace, "msbuild", project, "-target:CheckSubmodules", "-v:q").ConfigureAwait(true);
 
             result.ExitCode.ShouldBe(0, result.Output);
-            Directory.Exists(Path.Combine(active, "references", "Hexalith.Platform")).ShouldBeFalse();
+            Directory.Exists(Path.Combine(active, "references")).ShouldBeFalse();
+
+            // A file in the other mapped checkout cannot satisfy the missing Commons input.
+            File.Delete(commonsFile);
+            _ = Directory.CreateDirectory(Path.Combine(platform, "src"));
+            await File.WriteAllTextAsync(Path.Combine(platform, "src", "Commons.csproj"), "<Project />", TestContext.Current.CancellationToken).ConfigureAwait(true);
+            CompositionProcessResult refused = await RunDotnetAsync(active, mapping, workspace, "msbuild", project, "-target:CheckSubmodules", "-v:q").ConfigureAwait(true);
+
+            refused.ExitCode.ShouldNotBe(0);
+            refused.Output.ShouldContain("Missing mapped file: references/Hexalith.Commons at " + commons);
         }
         finally
         {

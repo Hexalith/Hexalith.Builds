@@ -246,6 +246,83 @@ class SubprocessPipelineTests(unittest.TestCase):
             with self.subTest(options=options), self.assertRaisesRegex(PIPE.ConfigError, error):
                 PIPE.validate_config({**self.document, **options}, repository=BUILDS)
 
+    def test_runner_owned_project_replaces_only_its_direct_test_and_preserves_ordinal_order(self):
+        project = "test/Fixture.IntegrationTests.csproj"
+        before, after = "test/A.IntegrationTests.csproj", "test/Z.IntegrationTests.csproj"
+        for path in (before, after):
+            (self.root / path).write_text("<Project />")
+        self.document.update(moduleManifest="module.json", nativeBuildReuse=True)
+        self.document["tests"].update(minimumExpectedTests={project: 2}, failSkips=True)
+        declarations = [
+            {"name": "durable", "mode": "source", "executor": "mtp", "entry": project},
+            {"name": "durable-package", "mode": "package", "executor": "mtp", "entry": project},
+        ]
+        manifest = self.root / "module.json"
+        manifest.write_text(json.dumps({"schema": "hexalith.module-manifest.v2", "modules": [{"tests": declarations}]}))
+        prepared = PIPE.PreparedConfig(self.root, self.root, self.document, "Fixture.slnx", "global.json", ())
+        classified = PIPE.TestProjects((), (before, project, after), ())
+        expected = PIPE.stage_state(prepared, classified)
+        calls = []
+
+        def direct(root, projects, **options):
+            self.assertEqual(root, self.root)
+            self.assertTrue(options["fail_skips"])
+            calls.extend(projects)
+
+        def owned(config, path, profile):
+            self.assertIs(config, prepared)
+            calls.append((path, profile))
+
+        with (mock.patch.object(PIPE, "classified_projects", return_value=classified),
+              mock.patch.object(PIPE, "execute_test_projects", side_effect=direct),
+              mock.patch.object(PIPE, "execute_runner_owned_project", side_effect=owned) as execute):
+            with self.assertRaisesRegex(PIPE.PipelineError, "successful unit stage state"):
+                PIPE.run_integration_tests(prepared, repository=BUILDS)
+            self.assertEqual([], calls)
+            PIPE.run_integration_tests(prepared, repository=BUILDS, expected_state=expected)
+            self.assertEqual([before, (project, "durable-package"), after], calls)
+            execute.side_effect = PIPE.PipelineError("missing owner evidence")
+            calls.clear()
+            with self.assertRaisesRegex(PIPE.PipelineError, "missing owner evidence"):
+                PIPE.run_integration_tests(prepared, repository=BUILDS, expected_state=expected)
+            self.assertEqual([before], calls)
+            manifest.write_text(json.dumps({"schema": "hexalith.module-manifest.v2",
+                                           "modules": [{"tests": declarations[:1]}]}))
+            calls.clear()
+            with self.assertRaisesRegex(PIPE.PipelineError, "one native package profile"):
+                PIPE.run_integration_tests(prepared, repository=BUILDS, expected_state=expected)
+            self.assertEqual([], calls)
+
+    def test_runner_owned_project_checks_classification_and_report_support(self):
+        project = "test/Fixture.IntegrationTests.csproj"
+        self.document.update(moduleManifest="module.json", nativeBuildReuse=True)
+        (self.root / "module.json").write_text(json.dumps({"schema": "hexalith.module-manifest.v2", "modules": [{
+            "tests": [{"name": "package", "mode": "package", "executor": "mtp", "entry": project}]
+        }]}))
+        prepared = PIPE.PreparedConfig(self.root, self.root, self.document, "Fixture.slnx", "global.json", ())
+        with self.assertRaisesRegex(PIPE.PipelineError, "classified integration project"):
+            PIPE.runner_owned_project(prepared, PIPE.TestProjects((project,), (), ()))
+        self.document["tests"]["reports"] = {}
+        with self.assertRaisesRegex(PIPE.PipelineError, "report aggregation"):
+            PIPE.runner_owned_project(prepared, PIPE.TestProjects((), (project,), ()))
+
+    def test_runner_owned_project_passes_the_configured_test_floor_and_bounded_budget(self):
+        project = "test/Fixture.IntegrationTests.csproj"
+        self.document.update(moduleManifest="module.json", nativeBuildReuse=True)
+        self.document["tests"]["minimumExpectedTests"] = {project: 2}
+        prepared = PIPE.PreparedConfig(self.root, self.root, self.document, "Fixture.slnx", "global.json", ())
+        helper = mock.Mock(DEFAULT_STEP_TIMEOUT_MINUTES=40)
+        helper.job_root.return_value = self.root / "temp"
+        helper.derived_timeout.return_value = 800
+        helper.run_integration.return_value = 0
+        with (mock.patch.dict(os.environ, {"CI_JOB_TIMEOUT_MINUTES": "45", "CI_JOB_STARTED_EPOCH": "123"}),
+              mock.patch.object(PIPE, "integration_owner_helper", return_value=helper)):
+            PIPE.execute_runner_owned_project(prepared, project, "package")
+        helper.derived_timeout.assert_called_once_with(40, 45, 123)
+        helper.run_integration.assert_called_once_with(self.root, "module.json", ["package"],
+            self.root / "temp/hexalith-ci-owner.json", self.root / "TestResults/shared-ci/runner-owned", 800,
+            prepared_native_build=True, minimum_tests=2)
+
     def test_leading_dash_solution_is_passed_as_an_absolute_path(self):
         self.document["solution"] = "-consumer solution.slnx"
         solution = self.root / self.document["solution"]

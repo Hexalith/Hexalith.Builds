@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,7 @@ import ci_reports
 
 
 NUGET_CONFIG = Path(__file__).resolve().parents[2] / "NuGet.ci.Config"
+OWNER_HELPER = Path(__file__).resolve().parents[1] / "run-module-integration" / "run_module_integration.py"
 PROPERTIES = ("IsTestProject", "TargetFramework", "TargetFrameworks", "IsCrossTargetingBuild", "XunitTestProject", "TargetPath")
 
 
@@ -623,20 +625,104 @@ def stage_state(prepared: PreparedConfig, classified: TestProjects) -> dict[str,
     return result
 
 
+def runner_owned_project(prepared: PreparedConfig, classified: TestProjects) -> tuple[str, str] | None:
+    """Reserve a manifest-bound project for its package profile, never bare dotnet test."""
+    if not prepared.document.get("nativeBuildReuse", False):
+        return None
+
+    manifest = contained_path(prepared.root, prepared.document["moduleManifest"], kind="module manifest")
+    document = _read_json(manifest)
+    if not isinstance(document, dict) or document.get("schema") != "hexalith.module-manifest.v2":
+        raise PipelineError("runner-owned integration requires a v2 module declaration")
+    try:
+        native = [test for module in document["modules"] for test in module.get("tests", [])
+                  if test["executor"] in ("mtp", "vstest")]
+        package = [(test["entry"], test["name"]) for test in native if test["mode"] == "package"]
+    except (KeyError, TypeError, AttributeError) as error:
+        raise PipelineError("runner-owned integration requires well-formed native test declarations") from error
+    # The same-job receipt and always() finalizer address exactly one owner.
+    # A source profile for the same project remains available outside shared CI.
+    if len(package) != 1 or any(test["entry"] in classified.integration and test["entry"] != package[0][0]
+                                for test in native):
+        raise PipelineError("shared runner-owned integration requires one native package profile with no unpaired source projects")
+    project, profile = package[0]
+    if project not in classified.integration or sum(test["name"] == profile for test in native) != 1:
+        raise PipelineError("runner-owned package profile must uniquely select a classified integration project")
+    if "reports" in prepared.document["tests"]:
+        raise PipelineError("shared test report aggregation cannot include runner-owned integration reports")
+    return project, profile
+
+
+def integration_owner_helper():
+    """Use the running Builds revision's integration owner and cleanup code."""
+    spec = importlib.util.spec_from_file_location("_shared_integration_owner", OWNER_HELPER)
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    return helper
+
+
+def owner_paths(workspace: Path, helper) -> tuple[Path, Path]:
+    return (helper.job_root("RUNNER_TEMP") / "hexalith-ci-owner.json",
+            workspace / "TestResults/shared-ci/runner-owned")
+
+
+def execute_runner_owned_project(prepared: PreparedConfig, project: str, profile: str) -> None:
+    helper = integration_owner_helper()
+    try:
+        receipt, evidence = owner_paths(prepared.workspace, helper)
+        timeout = helper.derived_timeout(helper.DEFAULT_STEP_TIMEOUT_MINUTES,
+                                        int(os.environ["CI_JOB_TIMEOUT_MINUTES"]),
+                                        int(os.environ["CI_JOB_STARTED_EPOCH"]))
+        result = helper.run_integration(
+            prepared.root, prepared.document["moduleManifest"], [profile], receipt, evidence, timeout,
+            prepared_native_build=True, minimum_tests=prepared.document["tests"]["minimumExpectedTests"].get(project, 1))
+    except (OSError, ValueError, KeyError) as error:
+        raise PipelineError(f"{project}: runner-owned package integration refused: {error}") from error
+    if result:
+        raise PipelineError(f"{project}: runner-owned package integration failed ({result}); see {evidence}", result)
+
+
+def finalize_integration_owner(workspace: Path, repository: str, module_root: str) -> None:
+    helper = integration_owner_helper()
+    try:
+        workspace = workspace.resolve()
+        if module_root and repository != BUILDS_REPOSITORY:
+            raise PipelineError("module-root is a test-only Builds input")
+        root = contained_path(workspace, module_root, kind="module-root") if module_root else workspace
+        receipt, evidence = owner_paths(workspace, helper)
+        if not any(path.exists() or path.is_symlink() for path in (receipt, helper.process_record_path(receipt))):
+            return
+        result = helper.finalize(root, receipt, evidence, job_status=os.environ.get("CI_JOB_STATUS", ""))
+    except (OSError, ValueError, KeyError) as error:
+        raise PipelineError(f"runner-owned package integration cleanup refused: {error}") from error
+    if result:
+        raise PipelineError(f"runner-owned package integration cleanup failed ({result}); see {evidence}", result)
+
+
 def run_integration_tests(prepared: PreparedConfig, *, repository: str, module_root: str = "",
                           expected_state: dict[str, Any] | None = None) -> TestProjects:
     """Execute stage 4 projects without checkout, restore, build or setup."""
+    if prepared.document.get("nativeBuildReuse") and expected_state is None:
+        raise PipelineError("runner-owned integration requires the successful unit stage state")
     classified = classified_projects(prepared, repository=repository, module_root=module_root)
     if "reports" in prepared.document["tests"]:
         ci_reports.stage_manifest(prepared.root, "Unit", prepared.document["tests"]["reports"])
     if expected_state is not None and stage_state(prepared, classified) != expected_state:
         raise PipelineError("CI configuration, runner or test classification changed after unit tests")
     if prepared.solution != "none":
-        execute_test_projects(prepared.root, classified.integration,
-                              runner=test_runner(prepared.root), stage="Integration",
-                              minimum_expected_tests=prepared.document["tests"]["minimumExpectedTests"],
-                              fail_skips=prepared.document["tests"]["failSkips"],
-                              **({"reports": prepared.document["tests"]["reports"]} if "reports" in prepared.document["tests"] else {}))
+        owned = runner_owned_project(prepared, classified)
+        options = dict(runner=test_runner(prepared.root), stage="Integration",
+                       minimum_expected_tests=prepared.document["tests"]["minimumExpectedTests"],
+                       fail_skips=prepared.document["tests"]["failSkips"],
+                       **({"reports": prepared.document["tests"]["reports"]} if "reports" in prepared.document["tests"] else {}))
+        if owned is None:
+            execute_test_projects(prepared.root, classified.integration, **options)
+        else:
+            project, profile = owned
+            index = classified.integration.index(project)
+            execute_test_projects(prepared.root, classified.integration[:index], **options)
+            execute_runner_owned_project(prepared, project, profile)
+            execute_test_projects(prepared.root, classified.integration[index + 1:], **options)
         if "reports" in prepared.document["tests"]:
             ci_reports.aggregate_reports(prepared.root, prepared.document["tests"]["reports"],
                                          ("Unit", "Integration"), enforce=True)
@@ -703,11 +789,14 @@ def main() -> int:
     parser.add_argument("--repository", default=os.environ.get("CI_REPOSITORY"), required=not os.environ.get("CI_REPOSITORY"))
     parser.add_argument("--module-root", default=os.environ.get("CI_MODULE_ROOT", ""))
     parser.add_argument("--expected-source", default=os.environ.get("CI_EXPECTED_SOURCE", ""))
-    parser.add_argument("--phase", choices=("prepare", "build", "unit", "integration", "all"), default="all")
+    parser.add_argument("--phase", choices=("prepare", "build", "unit", "integration", "finalize-integration", "all"), default="all")
     args = parser.parse_args()
     try:
         if sys.version_info < (3, 12):
             raise PipelineError("Python 3.12 or later is required")
+        if args.phase == "finalize-integration":
+            finalize_integration_owner(args.workspace, args.repository, args.module_root)
+            return 0
         prepared = prepare_config(args.workspace, repository=args.repository,
                                   module_root=args.module_root, expected_source=args.expected_source)
         if args.phase in ("prepare", "all"):
@@ -716,7 +805,10 @@ def main() -> int:
             initialize_submodules(prepared)
             write_outputs(prepared, repository=args.repository)
         if args.phase in ("build", "unit", "integration", "all") and (prepared.document.get("moduleManifest") or prepared.document.get("publishedBuilds")):
-            from module_preparation import ensure_for_job
+            from module_preparation import STATE_VARIABLE, ensure_for_job
+            if (args.phase == "integration" and prepared.document.get("nativeBuildReuse")
+                    and (not os.environ.get(STATE_VARIABLE) or not os.environ.get("CI_STAGE_STATE"))):
+                raise PipelineError("runner-owned integration requires prior verified build and unit stage handoffs")
             ensure_for_job(prepared, repository=args.repository)
         if args.phase in ("build", "all"):
             restore_and_build(prepared, publish_native_build=True)

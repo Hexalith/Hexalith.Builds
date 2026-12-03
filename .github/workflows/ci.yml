@@ -81,6 +81,11 @@ jobs:
       source-revision: ${{ steps.prepare.outputs.source-revision }}
       module-authority: ${{ steps.prepare.outputs.module-authority }}
     steps:
+      - name: Record job start for owned integration and cleanup budget
+        id: job-started
+        shell: bash
+        run: printf 'epoch=%s\n' "$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - name: Checkout module
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,6 +123,7 @@ jobs:
 
       - name: Stage 2 restore and Release build
         if: steps.prepare.outputs.solution != 'none'
+        id: build
         uses: $/Github/ci-build
 
       - name: Stage 3 unit tests
@@ -159,6 +165,19 @@ jobs:
         uses: $/Github/ci-integration-tests
         env:
           CI_STAGE_STATE: ${{ runner.temp }}/hexalith-ci-stage-state.json
+          CI_PREPARED_NATIVE_BUILD: ${{ steps.build.outputs.prepared-native-build }}
+          CI_PREPARED_NATIVE_BUILD_SHA256: ${{ steps.build.outputs.prepared-native-build-sha256 }}
+          CI_JOB_TIMEOUT_MINUTES: ${{ inputs.job-timeout-minutes }}
+          CI_JOB_STARTED_EPOCH: ${{ steps.job-started.outputs.epoch }}
+
+      - name: Finalize exact runner-owned integration session
+        if: always() && steps.build.outputs.prepared-native-build != ''
+        timeout-minutes: 4
+        uses: $/Github/ci-integration-tests
+        with:
+          operation: finalize
+        env:
+          CI_JOB_STATUS: ${{ job.status }}
 
       - name: After integration tests hook
         if: steps.unit.outputs.after-integration-tests == 'true'

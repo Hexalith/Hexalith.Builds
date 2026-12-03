@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import uuid
+import xml.etree.ElementTree as ET  # nosec B405 -- a bounded native report is authenticated and DTD/entity declarations are refused.
 
 _spec = importlib.util.spec_from_file_location(
     "prepare_module_build", Path(__file__).parents[1] / "prepare-module-build" / "prepare_module_build.py"
@@ -209,6 +210,24 @@ def verify_preparation() -> None:
         },
     }
     _prepare.verified_environment(result, workspace)
+
+
+def prepared_release_arguments() -> list[str]:
+    """Require the prior shared build's path and independent Actions output digest."""
+    digest = os.environ.get("CI_PREPARED_NATIVE_BUILD_SHA256", "")
+    value = os.environ.get("CI_PREPARED_NATIVE_BUILD", "")
+    candidate = Path(value)
+    if not candidate.is_absolute() or re.fullmatch(r"[a-f0-9]{64}", digest, re.ASCII) is None:
+        raise ValueError("runner-owned integration requires the audited Release build receipt and SHA-256")
+    temporary = job_root("RUNNER_TEMP")
+    receipt = bounded_path(candidate, temporary)
+    parts = receipt.relative_to(temporary).parts
+    if (str(receipt) != value or len(parts) != 3 or not parts[0].startswith("hexalith-native-build-")
+            or parts[1:] != ("prepared", "receipt.json") or not receipt.is_file()):
+        raise ValueError("runner-owned integration requires a receipt at the shared build's reserved path")
+    # The pinned tool independently verifies the receipt digest, source, selected
+    # profile, package graph and Release inventory before any owner allocation.
+    return ["--prepared-native-build=" + value, "--prepared-native-build-sha256=" + digest]
 
 
 def read_owner_artifact(path: Path) -> bytes:
@@ -896,6 +915,53 @@ def execution_outcome(returncode: int | None, result: dict | None, receipt: Path
     return 0 if returncode == 0 and receipt.exists() and isinstance(outcome, dict) and outcome.get("exitCode") == "Success" else 1
 
 
+def verify_shared_owner_result(result: dict, receipt: Path, context: dict, profile: str, minimum_tests: int) -> None:
+    """A tool exit alone cannot establish that the exact package owner ran native tests."""
+    owner = receipt_owner(receipt, context)
+    directory = Path(owner["stateDirectory"]) / "diagnostics" / owner["runId"]
+    path = directory / "test-result.json"
+    if result.get("runId") != owner["runId"] or result.get("testResultPath") != str(path):
+        raise ValueError("native result identity does not match the same-job owner receipt")
+    recorded = read_json(read_owner_artifact(directory / "owner.json").decode("utf-8"))
+    selection = recorded["selectedTest"]
+    if (any(recorded.get(key) != owner[key] for key in ("runId", "attemptId", "environmentId", "executionContext"))
+            or selection.get("name") != profile or selection.get("mode") != "package"
+            or selection.get("executor") not in ("mtp", "vstest")):
+        raise ValueError("durable owner does not match the requested package profile")
+    published = read_json(read_owner_artifact(path).decode("utf-8"))
+    validate_diagnostic_owner(published, owner)
+    terminal = published["terminal"]
+    if terminal.get("outcome") != "passed" or terminal.get("cause") != "tests-completed":
+        raise ValueError("package owner has no successful terminal native result")
+    selected = [item for item in declared_diagnostics(published, owner) if item[0] == "native-report"]
+    if len(selected) != 1:
+        raise ValueError("package owner has no native test report")
+    _, filename, maximum, digest = selected[0]
+    held = open_directory(Path(directory.anchor), directory, create=False)
+    try:
+        body = read_private_artifact(held, filename, maximum)
+    finally:
+        os.close(held)
+    markup = body.replace(b"\0", b"").upper()
+    if hashlib.sha256(body).hexdigest() != digest or b"<!DOCTYPE" in markup or b"<!ENTITY" in markup:
+        raise ValueError("native report does not match the owner's declared safe content")
+    document = ET.fromstring(body)  # nosec B314 -- authenticated private bytes and explicit markup restrictions above.
+    namespace = {"trx": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+    summaries = document.findall("./trx:ResultSummary", namespace)
+    counters = document.findall("./trx:ResultSummary/trx:Counters", namespace)
+    rows = document.findall("./trx:Results/trx:UnitTestResult", namespace)
+    ids = {row.get("testId") or row.get("testName") for row in rows}
+    if (document.tag != f"{{{namespace['trx']}}}TestRun" or len(summaries) != 1
+            or summaries[0].get("outcome") not in ("Passed", "Completed")
+            or len(counters) != 1 or len(rows) < minimum_tests
+            or len(ids) != len(rows) or any(not identity or not identity.strip() for identity in ids)
+            or any(counters[0].get(key) != str(len(rows)) for key in ("total", "executed", "passed"))
+            or counters[0].get("failed") != "0"
+            or any(counters[0].get(key, "0") != "0" for key in ("error", "timeout", "aborted", "notExecuted"))
+            or any(row.get("outcome") != "Passed" for row in rows)):
+        raise ValueError("native report did not prove the required number of passing tests without skips")
+
+
 class ToolSession:
     """One gated tool session: records it before launch, signals only the tool's own processes, bounds every stop."""
 
@@ -1003,7 +1069,7 @@ class ToolSession:
 
 
 def execute_integration(command: list[str], root: Path, receipt: Path, evidence: Path, timeout: int,
-                        context: dict | None = None) -> int:
+                        context: dict | None = None, *, shared_profile: str | None = None, minimum_tests: int = 1) -> int:
     """Run the tool in its own recorded session; cancellation stays inside the runner grace, timeouts finalize here."""
     context = context or ci_context()
     session = ToolSession()
@@ -1022,7 +1088,14 @@ def execute_integration(command: list[str], root: Path, receipt: Path, evidence:
         cleanup = finalize(root, receipt, evidence, job_status="")
         if timed_out:
             return 124
-        return execution_outcome(session.child.returncode, result, receipt) or cleanup
+        outcome = execution_outcome(session.child.returncode, result, receipt) or cleanup
+        if outcome == 0 and shared_profile is not None:
+            try:
+                verify_shared_owner_result(result, receipt, context, shared_profile, minimum_tests)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, ET.ParseError) as error:
+                print(f"run-module-integration: native owner result refused ({type(error).__name__})", file=sys.stderr)
+                return 1
+        return outcome
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
@@ -1039,7 +1112,7 @@ def qualification_owners(owners: list[str]) -> list[str]:
 
 def run_integration(
     root: Path, manifest: str, profiles: list[str], receipt: Path, evidence: Path, timeout: int = DEFAULT_TIMEOUT_SECONDS,
-    owners: list[str] | None = None,
+    owners: list[str] | None = None, *, prepared_native_build: bool = False, minimum_tests: int = 1,
 ) -> int:
     owners = qualification_owners(owners or [])
     if (not isinstance(timeout, int) or isinstance(timeout, bool)
@@ -1048,6 +1121,9 @@ def run_integration(
     context = ci_context()
     root, receipt, evidence = checked_paths(root, receipt, evidence)
     manifest_path = selected_manifest(root, manifest, profiles)
+    if prepared_native_build and (len(profiles) != 1 or type(minimum_tests) is not int or minimum_tests < 1):
+        raise ValueError("shared runner-owned integration requires one native package suite and a positive test minimum")
+    native_arguments = prepared_release_arguments() if prepared_native_build else []
     verify_tool(root)
     verify_preparation()
     if receipt.exists() or receipt.is_symlink() or process_record_path(receipt).exists() or process_record_path(receipt).is_symlink():
@@ -1069,6 +1145,9 @@ def run_integration(
     ]
     command += ["--profile=" + profile for profile in profiles]
     command += ["--with-owner=" + owner for owner in owners]
+    if prepared_native_build:
+        return execute_integration(command + native_arguments, root, receipt, evidence, timeout, context,
+                                   shared_profile=profiles[0], minimum_tests=minimum_tests)
     return execute_integration(command, root, receipt, evidence, timeout, context)
 
 

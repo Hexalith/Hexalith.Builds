@@ -94,6 +94,11 @@ def write_receipt():
     receipt.write_text(json.dumps(owner)); receipt.chmod(0o600)
 def report(code):
     print(json.dumps({'outcome': {'exitCode': code}}), flush=True)
+if scenario == 'shared-success':
+    write_receipt()
+    result = pathlib.Path(owner['stateDirectory']) / 'diagnostics' / owner['runId'] / 'test-result.json'
+    print(json.dumps({'outcome': {'exitCode': 'Success'}, 'runId': owner['runId'], 'testResultPath': str(result)}))
+    sys.exit(0)
 if scenario == 'success':
     write_receipt(); report('Success'); sys.exit(0)
 if scenario == 'success-without-receipt':
@@ -1102,6 +1107,85 @@ class IntegrationTests(unittest.TestCase):
                         helper.run_integration(self.root, "module.json", ["real"], self.receipt, self.evidence, timeout=60),
                         expected,
                     )
+
+    def test_shared_runner_requires_the_release_receipt_and_digest_before_launch(self):
+        private = self.runner_temp / "hexalith-native-build-case" / "prepared"
+        private.mkdir(parents=True)
+        path = private / "receipt.json"
+        path.write_text("test-only transport fixture")
+        for value, digest in (("", ""), (str(path), ""), (str(path), "A" * 64),
+                              (str(private / "wrong.json"), "a" * 64),
+                              (str(self.root / "receipt.json"), "a" * 64)):
+            with (self.subTest(value=value, digest=digest),
+                  patch.dict(os.environ, {"CI_PREPARED_NATIVE_BUILD": value, "CI_PREPARED_NATIVE_BUILD_SHA256": digest}),
+                  patch.object(helper.subprocess, "Popen") as process):
+                with self.assertRaises(ValueError):
+                    helper.run_integration(self.root, "module.json", ["real"], self.receipt, self.evidence,
+                                           prepared_native_build=True)
+                process.assert_not_called()
+        path.unlink()
+        path.symlink_to(self.root / "outside.json")
+        with patch.dict(os.environ, {"CI_PREPARED_NATIVE_BUILD": str(path), "CI_PREPARED_NATIVE_BUILD_SHA256": "a" * 64}):
+            with self.assertRaises(ValueError):
+                helper.prepared_release_arguments()
+
+    def test_shared_runner_requires_matching_owned_result_and_complete_native_report(self):
+        private = self.runner_temp / "hexalith-native-build-case" / "prepared"
+        private.mkdir(parents=True)
+        path = private / "receipt.json"
+        path.write_text("test-only transport fixture")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        environment = {"CI_PREPARED_NATIVE_BUILD": str(path), "CI_PREPARED_NATIVE_BUILD_SHA256": digest}
+        for case in ("exact", "missing-result", "missing-owner", "wrong-profile", "foreign-owner", "wrong-context",
+                     "source-mode", "missing-report", "wrong-digest", "only-one", "duplicate-test", "skipped"):
+            with self.subTest(case=case):
+                self.reset_job_records()
+                directory, result, _ = self.published_diagnostics()
+                owner_file = directory / "owner.json"
+                if case == "missing-owner":
+                    owner_file.unlink(missing_ok=True)
+                else:
+                    owner_file.write_text(json.dumps({**self.owner, "selectedTest": {
+                        "name": "another-suite" if case == "wrong-profile" else "real",
+                        "mode": "package", "executor": "mtp",
+                    }}))
+                    owner_file.chmod(0o600)
+                result["terminal"].update(outcome="passed", cause="tests-completed")
+                result["diagnostics"] = [ref for ref in result["diagnostics"] if ref["id"] != "native-report"]
+                outcomes = ["Passed"] if case == "only-one" else ["Passed", "NotExecuted" if case == "skipped" else "Passed"]
+                rows = "".join(f'<UnitTestResult testId="{0 if case == "duplicate-test" else index}" outcome="{outcome}" />'
+                               for index, outcome in enumerate(outcomes))
+                count = len(outcomes)
+                report = (f'<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+                          f'<Results>{rows}</Results><ResultSummary outcome="Completed">'
+                          f'<Counters total="{count}" executed="{count}" passed="{count}" failed="0" />'
+                          f'</ResultSummary></TestRun>').encode()
+                sha = hashlib.sha256(report).hexdigest()
+                report_file = directory / f"native-{sha}.trx"
+                report_file.write_bytes(report if case != "wrong-digest" else report + b"\n")
+                report_file.chmod(0o600)
+                if case != "missing-report":
+                    result["diagnostics"].append({"id": "native-report", "classification": "internal", "redacted": True,
+                                                  "reference": report_file.name, "contentIdentity": "sha256:" + sha})
+                if case == "foreign-owner":
+                    result["bindings"]["run"]["environmentId"] = "d" * 32
+                if case == "wrong-context":
+                    result["bindings"]["environment"]["executionContext"] = {**self.owner["executionContext"], "jobId": "foreign"}
+                if case == "source-mode":
+                    result["bindings"]["environment"]["mode"] = "source"
+                self.publish_result(directory, result)
+                if case == "missing-result":
+                    (directory / "test-result.json").unlink()
+                with (patch.dict(os.environ, environment), self.fake_tool("shared-success"), patch.object(helper, "verify_tool"),
+                      patch.object(helper, "verify_preparation")):
+                    self.assertEqual(helper.run_integration(self.root, "module.json", ["real"], self.receipt, self.evidence,
+                                                           timeout=60, prepared_native_build=True, minimum_tests=2),
+                                     0 if case == "exact" else 1)
+                arguments = json.loads((self.root / "actual-tool-args.json").read_text())
+                self.assertIn("--mode=package", arguments)
+                self.assertIn("--prepared-native-build=" + str(path), arguments)
+                self.assertIn("--prepared-native-build-sha256=" + digest, arguments)
+                self.assertEqual([self.owner["runId"]], [record["runId"] for record in self.downs()])
 
     def test_invalid_child_output_is_recorded_unverified_and_still_finalizes(self):
         with self.fake_tool("invalid-output"), patch.object(helper, "verify_tool"), patch.object(helper, "verify_preparation"):
