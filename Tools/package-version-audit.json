@@ -1,14 +1,19 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "5e2294657d91dc542445d38e20287aeb4c075999",
+  "generatedFromRevision": "70ea77f4d7519d72de1f1c6fdf7824c441b5fcb6",
   "catalogPath": "Props/Directory.Packages.props",
   "catalogSha256": "fc9a9a50a5b2356034178e36b2df72e60ddd2ac723ed6b75b9dec4563ff1d7b1",
   "catalogRawSha256": "814f341a725f01b838d741b31fac1801def01e612339224f2df59c3beca95117",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-03T12:34:41.1020522+00:00",
+    "auditedAtUtc": "2026-12-03T16:13:33.0343076+00:00",
     "refreshedFamilies": [
-      "package:jsonschema.net"
+      "package:microsoft.build",
+      "package:microsoft.build.framework",
+      "package:microsoft.build.utilities.core",
+      "package:microsoft.net.test.sdk",
+      "package:shouldly",
+      "xunit"
     ],
     "preservedFamilies": [
       "aspire",
@@ -93,6 +98,7 @@
       "package:hotchocolate",
       "package:humanizer",
       "package:iso3166",
+      "package:jsonschema.net",
       "package:kreuzberg",
       "package:libgit2sharp",
       "package:mailkit",
@@ -100,13 +106,9 @@
       "package:messagepack",
       "package:microsoft.azure.cosmos",
       "package:microsoft.bot.builder",
-      "package:microsoft.build",
-      "package:microsoft.build.framework",
       "package:microsoft.build.locator",
-      "package:microsoft.build.utilities.core",
       "package:microsoft.graph",
       "package:microsoft.identity.client",
-      "package:microsoft.net.test.sdk",
       "package:microsoft.openapi",
       "package:microsoft.playwright",
       "package:microsoft.semantickernel",
@@ -149,7 +151,6 @@
       "package:serilog.sinks.console",
       "package:serilog.sinks.debug",
       "package:serilog.sinks.file",
-      "package:shouldly",
       "package:sonaranalyzer.csharp",
       "package:stackexchange.redis",
       "package:stylecop.analyzers",
@@ -166,8 +167,7 @@
       "package:threenine.data",
       "package:yamldotnet",
       "roslyn",
-      "verify",
-      "xunit"
+      "verify"
     ]
   },
   "sources": [
@@ -183,8 +183,8 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "5e2294657d91dc542445d38e20287aeb4c075999",
-    "sha256": "b000af237e17e7d6a168282ed21692ebb7afb236263df8db6718369ac1686b9f",
+    "repositoryRevision": "70ea77f4d7519d72de1f1c6fdf7824c441b5fcb6",
+    "sha256": "774fc3c95be62282f8779c4690ebf4f33e6e0839031e5b859c37f26474ceac40",
     "entries": [
       {
         "family": "aspire",
@@ -373,7 +373,7 @@
         "consumer": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
         "packageId": "Microsoft.Build",
         "declarationPath": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
-        "declarationSha256": "53dd4d1fb824c92e8cc53e6e5d3c90b5a387b2bd772f67ccec2a2399600c17fe"
+        "declarationSha256": "53d8accadd264057e016a9b31d9c72eb93ffc7463265f5d1d016529537cae6c5"
       },
       {
         "family": "package:microsoft.build.framework",
@@ -387,7 +387,7 @@
         "consumer": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
         "packageId": "Microsoft.Build.Framework",
         "declarationPath": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
-        "declarationSha256": "53dd4d1fb824c92e8cc53e6e5d3c90b5a387b2bd772f67ccec2a2399600c17fe"
+        "declarationSha256": "53d8accadd264057e016a9b31d9c72eb93ffc7463265f5d1d016529537cae6c5"
       },
       {
         "family": "package:microsoft.build.utilities.core",
@@ -401,7 +401,7 @@
         "consumer": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
         "packageId": "Microsoft.Build.Utilities.Core",
         "declarationPath": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
-        "declarationSha256": "53dd4d1fb824c92e8cc53e6e5d3c90b5a387b2bd772f67ccec2a2399600c17fe"
+        "declarationSha256": "53d8accadd264057e016a9b31d9c72eb93ffc7463265f5d1d016529537cae6c5"
       },
       {
         "family": "package:microsoft.net.test.sdk",
@@ -422,7 +422,7 @@
         "consumer": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
         "packageId": "Microsoft.NET.Test.Sdk",
         "declarationPath": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
-        "declarationSha256": "53dd4d1fb824c92e8cc53e6e5d3c90b5a387b2bd772f67ccec2a2399600c17fe"
+        "declarationSha256": "53d8accadd264057e016a9b31d9c72eb93ffc7463265f5d1d016529537cae6c5"
       },
       {
         "family": "package:microsoft.net.test.sdk",
@@ -492,7 +492,7 @@
         "consumer": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
         "packageId": "Shouldly",
         "declarationPath": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
-        "declarationSha256": "53dd4d1fb824c92e8cc53e6e5d3c90b5a387b2bd772f67ccec2a2399600c17fe"
+        "declarationSha256": "53d8accadd264057e016a9b31d9c72eb93ffc7463265f5d1d016529537cae6c5"
       },
       {
         "family": "package:shouldly",
@@ -625,7 +625,7 @@
         "consumer": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
         "packageId": "xunit.v3",
         "declarationPath": "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
-        "declarationSha256": "53dd4d1fb824c92e8cc53e6e5d3c90b5a387b2bd772f67ccec2a2399600c17fe"
+        "declarationSha256": "53d8accadd264057e016a9b31d9c72eb93ffc7463265f5d1d016529537cae6c5"
       },
       {
         "family": "xunit",
@@ -50684,12 +50684,12 @@
         "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
-        "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+        "auditedAtUtc": "2026-12-03T16:13:33.0343076+00:00",
+        "generatedFromRevision": "70ea77f4d7519d72de1f1c6fdf7824c441b5fcb6",
         "familySelectionSha256": "2f2fb76da20761e3ff1c8bc9f0d39bd88c2db55e92b2f5d88e3865cdcf9d6657",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "32f67418d49c08fa0f63ea36d4e66ec76dd63071abc888655030f0c22ea692cb",
-        "consumerEvidenceSha256": "a72df6aa8f071c7c85f4102257955277fd25a86fbcdb1a77420ae09cbbbd8e06"
+        "consumerEvidenceSha256": "7b028dbbfff03d0d8557581f92905b9947117db12ae14fe9a8d6c5f4ab5f2e5e"
       },
       "historicalContext": [
         {
@@ -50881,6 +50881,34 @@
             "consumerEvidenceSha256": "49eab3ee40b118905962025850d86be3490aa57e8a003077973d0b9bd29683cf"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "family": "package:microsoft.build",
+          "disposition": "retained",
+          "rollbackGroup": "package:microsoft.build",
+          "packageIds": [
+            "Microsoft.Build"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [
+            "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
+            "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj"
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "2f2fb76da20761e3ff1c8bc9f0d39bd88c2db55e92b2f5d88e3865cdcf9d6657",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "32f67418d49c08fa0f63ea36d4e66ec76dd63071abc888655030f0c22ea692cb",
+            "consumerEvidenceSha256": "a72df6aa8f071c7c85f4102257955277fd25a86fbcdb1a77420ae09cbbbd8e06"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -50899,12 +50927,12 @@
         "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
-        "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+        "auditedAtUtc": "2026-12-03T16:13:33.0343076+00:00",
+        "generatedFromRevision": "70ea77f4d7519d72de1f1c6fdf7824c441b5fcb6",
         "familySelectionSha256": "81296857bdbcc945762a40d24b270134c1dc93f6b0301ed8b448d4510ae65c4e",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "dde6acf3ecf7f32b5b578f16ecacc839b9cf6dd8c62393a901f802a3f000e35e",
-        "consumerEvidenceSha256": "bd83d985ed759607b4d34a690b51be6dd985b95ccf418172c47a3ef5d11ce171"
+        "consumerEvidenceSha256": "13bb70d4993fa216fe882edbd40cf4facf3d415307fa2d3f587cead232835d01"
       },
       "historicalContext": [
         {
@@ -51096,6 +51124,34 @@
             "consumerEvidenceSha256": "79502b16d0b070c0b5380e2a370590a73996e6010a639a09d6903dd56a793385"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "family": "package:microsoft.build.framework",
+          "disposition": "retained",
+          "rollbackGroup": "package:microsoft.build.framework",
+          "packageIds": [
+            "Microsoft.Build.Framework"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [
+            "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
+            "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj"
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "81296857bdbcc945762a40d24b270134c1dc93f6b0301ed8b448d4510ae65c4e",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "dde6acf3ecf7f32b5b578f16ecacc839b9cf6dd8c62393a901f802a3f000e35e",
+            "consumerEvidenceSha256": "bd83d985ed759607b4d34a690b51be6dd985b95ccf418172c47a3ef5d11ce171"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -51135,12 +51191,12 @@
         "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
-        "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+        "auditedAtUtc": "2026-12-03T16:13:33.0343076+00:00",
+        "generatedFromRevision": "70ea77f4d7519d72de1f1c6fdf7824c441b5fcb6",
         "familySelectionSha256": "b5be770837408f07cacbf3e8487b254e232dc3c63d53f375e8be0b20ffdb4bd7",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "6021fc846b16c4bc6f207b63bdb40656f80330f8cd87cd890f4fb7cfa88b879d",
-        "consumerEvidenceSha256": "65732c0b6a7d0f36d39d63ab9f6bd9762144c06481a680c6e85e2c9fd27d4a70"
+        "consumerEvidenceSha256": "e1e738d4afeeb5b7b4889f8d2d77882f014453522a599c6241d003be67839cbc"
       },
       "historicalContext": [
         {
@@ -51280,6 +51336,34 @@
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "6021fc846b16c4bc6f207b63bdb40656f80330f8cd87cd890f4fb7cfa88b879d",
             "consumerEvidenceSha256": "a5d34b0ff47e80ca873f851e015bcddd945df9218124a7f608e3e49ad37ea49a"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "family": "package:microsoft.build.utilities.core",
+          "disposition": "retained",
+          "rollbackGroup": "package:microsoft.build.utilities.core",
+          "packageIds": [
+            "Microsoft.Build.Utilities.Core"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [
+            "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
+            "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj"
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "b5be770837408f07cacbf3e8487b254e232dc3c63d53f375e8be0b20ffdb4bd7",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "6021fc846b16c4bc6f207b63bdb40656f80330f8cd87cd890f4fb7cfa88b879d",
+            "consumerEvidenceSha256": "65732c0b6a7d0f36d39d63ab9f6bd9762144c06481a680c6e85e2c9fd27d4a70"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
@@ -52464,12 +52548,12 @@
         "test/Hexalith.Builds.Tooling.IntegrationTests/Hexalith.Builds.Tooling.IntegrationTests.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
-        "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+        "auditedAtUtc": "2026-12-03T16:13:33.0343076+00:00",
+        "generatedFromRevision": "70ea77f4d7519d72de1f1c6fdf7824c441b5fcb6",
         "familySelectionSha256": "b495a589f00ba6e07789b37ab981165b39759570f48d9062c09fb543077b56a0",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "9cbd36d8bf103a3d77857d2cd8944e1ea4855d3086e7f038f3f0eb756c86849e",
-        "consumerEvidenceSha256": "93aacc33619426a1d42ca4c23643d1822b152be03bd77531c6a92a7bf75326f7"
+        "consumerEvidenceSha256": "c176ce4714304cadf7be4e962ff4b2570578ba4cb8f3b86f69f35f36da99fc18"
       },
       "historicalContext": [
         {
@@ -53176,6 +53260,36 @@
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "9cbd36d8bf103a3d77857d2cd8944e1ea4855d3086e7f038f3f0eb756c86849e",
             "consumerEvidenceSha256": "50c74db51a15839e983a2c7db6a892b95e8b90d7f753558b2131eda93b3db01f"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "family": "package:microsoft.net.test.sdk",
+          "disposition": "retained",
+          "rollbackGroup": "package:microsoft.net.test.sdk",
+          "packageIds": [
+            "Microsoft.NET.Test.Sdk"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [
+            "test/fixtures/module/executable/P0Fixture.NativeTests.VsTest/P0Fixture.NativeTests.VsTest.csproj",
+            "test/Hexalith.Builds.Evidence.Tests/Hexalith.Builds.Evidence.Tests.csproj",
+            "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
+            "test/Hexalith.Builds.Tooling.IntegrationTests/Hexalith.Builds.Tooling.IntegrationTests.csproj"
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "b495a589f00ba6e07789b37ab981165b39759570f48d9062c09fb543077b56a0",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "9cbd36d8bf103a3d77857d2cd8944e1ea4855d3086e7f038f3f0eb756c86849e",
+            "consumerEvidenceSha256": "93aacc33619426a1d42ca4c23643d1822b152be03bd77531c6a92a7bf75326f7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
@@ -70404,12 +70518,12 @@
         "test/Hexalith.Builds.Tooling.IntegrationTests/Hexalith.Builds.Tooling.IntegrationTests.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
-        "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+        "auditedAtUtc": "2026-12-03T16:13:33.0343076+00:00",
+        "generatedFromRevision": "70ea77f4d7519d72de1f1c6fdf7824c441b5fcb6",
         "familySelectionSha256": "de0bc2fc828ca39e075ef7430736456cbf11dd9c72ff960c815da89daba365b5",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "b78cf76fb469abd49de2fd485630b2afe74e57dc757dbf4b303e6f67610bdc1f",
-        "consumerEvidenceSha256": "b3eea6b436c630f06cd23e869369fbb9039809367ad414ec2cdcb31093390fd6"
+        "consumerEvidenceSha256": "85a1ddcd8fada2196ce71824eaf8ef6d2d56b25877bded05174d7894963589db"
       },
       "historicalContext": [
         {
@@ -71004,6 +71118,37 @@
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "b78cf76fb469abd49de2fd485630b2afe74e57dc757dbf4b303e6f67610bdc1f",
             "consumerEvidenceSha256": "bbadd91ff15f2fee401a3fdb1abc3cefee34d2b30711cf19f06ece38be8ef1eb"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "family": "package:shouldly",
+          "disposition": "retained",
+          "rollbackGroup": "package:shouldly",
+          "packageIds": [
+            "Shouldly"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [
+            "test/fixtures/module/executable/P0Fixture.NativeTests.VsTest/P0Fixture.NativeTests.VsTest.csproj",
+            "test/fixtures/module/executable/P0Fixture.NativeTests/P0Fixture.NativeTests.csproj",
+            "test/Hexalith.Builds.Evidence.Tests/Hexalith.Builds.Evidence.Tests.csproj",
+            "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
+            "test/Hexalith.Builds.Tooling.IntegrationTests/Hexalith.Builds.Tooling.IntegrationTests.csproj"
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "de0bc2fc828ca39e075ef7430736456cbf11dd9c72ff960c815da89daba365b5",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "b78cf76fb469abd49de2fd485630b2afe74e57dc757dbf4b303e6f67610bdc1f",
+            "consumerEvidenceSha256": "b3eea6b436c630f06cd23e869369fbb9039809367ad414ec2cdcb31093390fd6"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
@@ -79262,12 +79407,12 @@
         "test/Hexalith.Builds.Tooling.IntegrationTests/Hexalith.Builds.Tooling.IntegrationTests.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
-        "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+        "auditedAtUtc": "2026-12-03T16:13:33.0343076+00:00",
+        "generatedFromRevision": "70ea77f4d7519d72de1f1c6fdf7824c441b5fcb6",
         "familySelectionSha256": "2738e3f69315288dcc2894932e5d2db0c904d7f259eef7076782aa8ef83b819f",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "c802fa0e9f80aab3e257f84751982cb36a1f3994dd4a8418aabdfa3f973f8338",
-        "consumerEvidenceSha256": "85adc43f581c0af44b820c9f36941b6abad5708fefb8595596d6a7dae3b974a1"
+        "consumerEvidenceSha256": "d551130ebfb724ed1accf445301035212ab4ea551f559cdb6148d2cb96b25faf"
       },
       "historicalContext": [
         {
@@ -80068,6 +80213,45 @@
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c802fa0e9f80aab3e257f84751982cb36a1f3994dd4a8418aabdfa3f973f8338",
             "consumerEvidenceSha256": "610a0186be6f3cbf4974475795e1c4f24ebd2b291db28e9cab1c0bedb2d6deec"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "family": "xunit",
+          "disposition": "retained",
+          "rollbackGroup": "xunit",
+          "packageIds": [
+            "xunit.runner.visualstudio",
+            "xunit.v3",
+            "xunit.v3.assert",
+            "xunit.v3.extensibility.core"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [
+            "Samples/Hexalith.Sample/test/Hexalith.Sample.HookTests/Hexalith.Sample.HookTests.csproj",
+            "Samples/Hexalith.Sample/test/Hexalith.Sample.IntegrationTests/Hexalith.Sample.IntegrationTests.csproj",
+            "Samples/Hexalith.Sample/test/Hexalith.Sample.MacOSTests/Hexalith.Sample.MacOSTests.csproj",
+            "Samples/Hexalith.Sample/test/Hexalith.Sample.UnitTests/Hexalith.Sample.UnitTests.csproj",
+            "Samples/Hexalith.Sample/test/Hexalith.Sample.WindowsTests/Hexalith.Sample.WindowsTests.csproj",
+            "test/fixtures/module/executable/P0Fixture.NativeTests.VsTest/P0Fixture.NativeTests.VsTest.csproj",
+            "test/fixtures/module/executable/P0Fixture.NativeTests/P0Fixture.NativeTests.csproj",
+            "test/Hexalith.Builds.Evidence.Tests/Hexalith.Builds.Evidence.Tests.csproj",
+            "test/Hexalith.Builds.Module.Tests/Hexalith.Builds.Module.Tests.csproj",
+            "test/Hexalith.Builds.Tooling.IntegrationTests/Hexalith.Builds.Tooling.IntegrationTests.csproj"
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "2738e3f69315288dcc2894932e5d2db0c904d7f259eef7076782aa8ef83b819f",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "c802fa0e9f80aab3e257f84751982cb36a1f3994dd4a8418aabdfa3f973f8338",
+            "consumerEvidenceSha256": "85adc43f581c0af44b820c9f36941b6abad5708fefb8595596d6a7dae3b974a1"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
@@ -253370,6 +253554,42 @@
             "consumerEvidenceSha256": "49eab3ee40b118905962025850d86be3490aa57e8a003077973d0b9bd29683cf"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "id": "Microsoft.Build",
+          "auditedVersion": "18.12.2",
+          "selectedVersion": "18.12.2",
+          "latestStable": "18.12.2",
+          "latestPrerelease": "17.10.0-preview-24081-01",
+          "listingState": "listed",
+          "family": "package:microsoft.build",
+          "disposition": "retained",
+          "rollbackGroup": "package:microsoft.build",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=18.12.2, prerelease=17.10.0-preview-24081-01",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "18.12.2",
+              "latestPrerelease": "17.10.0-preview-24081-01",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "2f2fb76da20761e3ff1c8bc9f0d39bd88c2db55e92b2f5d88e3865cdcf9d6657",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "32f67418d49c08fa0f63ea36d4e66ec76dd63071abc888655030f0c22ea692cb",
+            "consumerEvidenceSha256": "a72df6aa8f071c7c85f4102257955277fd25a86fbcdb1a77420ae09cbbbd8e06"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -253647,6 +253867,42 @@
             "consumerEvidenceSha256": "79502b16d0b070c0b5380e2a370590a73996e6010a639a09d6903dd56a793385"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "id": "Microsoft.Build.Framework",
+          "auditedVersion": "18.12.2",
+          "selectedVersion": "18.12.2",
+          "latestStable": "18.12.2",
+          "latestPrerelease": "17.10.0-preview-24081-01",
+          "listingState": "listed",
+          "family": "package:microsoft.build.framework",
+          "disposition": "retained",
+          "rollbackGroup": "package:microsoft.build.framework",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=18.12.2, prerelease=17.10.0-preview-24081-01",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "18.12.2",
+              "latestPrerelease": "17.10.0-preview-24081-01",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "81296857bdbcc945762a40d24b270134c1dc93f6b0301ed8b448d4510ae65c4e",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "dde6acf3ecf7f32b5b578f16ecacc839b9cf6dd8c62393a901f802a3f000e35e",
+            "consumerEvidenceSha256": "bd83d985ed759607b4d34a690b51be6dd985b95ccf418172c47a3ef5d11ce171"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -253874,6 +254130,42 @@
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "6021fc846b16c4bc6f207b63bdb40656f80330f8cd87cd890f4fb7cfa88b879d",
             "consumerEvidenceSha256": "a5d34b0ff47e80ca873f851e015bcddd945df9218124a7f608e3e49ad37ea49a"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "id": "Microsoft.Build.Utilities.Core",
+          "auditedVersion": "18.12.2",
+          "selectedVersion": "18.12.2",
+          "latestStable": "18.12.2",
+          "latestPrerelease": "17.10.0-preview-24081-01",
+          "listingState": "listed",
+          "family": "package:microsoft.build.utilities.core",
+          "disposition": "retained",
+          "rollbackGroup": "package:microsoft.build.utilities.core",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=18.12.2, prerelease=17.10.0-preview-24081-01",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "18.12.2",
+              "latestPrerelease": "17.10.0-preview-24081-01",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "b5be770837408f07cacbf3e8487b254e232dc3c63d53f375e8be0b20ffdb4bd7",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "6021fc846b16c4bc6f207b63bdb40656f80330f8cd87cd890f4fb7cfa88b879d",
+            "consumerEvidenceSha256": "65732c0b6a7d0f36d39d63ab9f6bd9762144c06481a680c6e85e2c9fd27d4a70"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
@@ -287615,6 +287907,42 @@
             "consumerEvidenceSha256": "50c74db51a15839e983a2c7db6a892b95e8b90d7f753558b2131eda93b3db01f"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "id": "Microsoft.NET.Test.Sdk",
+          "auditedVersion": "18.12.0",
+          "selectedVersion": "18.12.0",
+          "latestStable": "18.12.0",
+          "latestPrerelease": "17.14.0-preview-25107-01",
+          "listingState": "listed",
+          "family": "package:microsoft.net.test.sdk",
+          "disposition": "retained",
+          "rollbackGroup": "package:microsoft.net.test.sdk",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=18.12.0, prerelease=17.14.0-preview-25107-01",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "18.12.0",
+              "latestPrerelease": "17.14.0-preview-25107-01",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "b495a589f00ba6e07789b37ab981165b39759570f48d9062c09fb543077b56a0",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "9cbd36d8bf103a3d77857d2cd8944e1ea4855d3086e7f038f3f0eb756c86849e",
+            "consumerEvidenceSha256": "93aacc33619426a1d42ca4c23643d1822b152be03bd77531c6a92a7bf75326f7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -315978,6 +316306,42 @@
             "consumerEvidenceSha256": "bbadd91ff15f2fee401a3fdb1abc3cefee34d2b30711cf19f06ece38be8ef1eb"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "id": "Shouldly",
+          "auditedVersion": "4.3.0",
+          "selectedVersion": "4.3.0",
+          "latestStable": "4.3.0",
+          "latestPrerelease": "5.0.0-preview.2",
+          "listingState": "listed",
+          "family": "package:shouldly",
+          "disposition": "retained",
+          "rollbackGroup": "package:shouldly",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=4.3.0, prerelease=5.0.0-preview.2",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "4.3.0",
+              "latestPrerelease": "5.0.0-preview.2",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "de0bc2fc828ca39e075ef7430736456cbf11dd9c72ff960c815da89daba365b5",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "b78cf76fb469abd49de2fd485630b2afe74e57dc757dbf4b303e6f67610bdc1f",
+            "consumerEvidenceSha256": "b3eea6b436c630f06cd23e869369fbb9039809367ad414ec2cdcb31093390fd6"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -329254,6 +329618,42 @@
             "consumerEvidenceSha256": "610a0186be6f3cbf4974475795e1c4f24ebd2b291db28e9cab1c0bedb2d6deec"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "id": "xunit.runner.visualstudio",
+          "auditedVersion": "4.0.1",
+          "selectedVersion": "4.0.1",
+          "latestStable": "4.0.1",
+          "latestPrerelease": "4.0.0-pre.5",
+          "listingState": "listed",
+          "family": "xunit",
+          "disposition": "retained",
+          "rollbackGroup": "xunit",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=4.0.1, prerelease=4.0.0-pre.5",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "4.0.1",
+              "latestPrerelease": "4.0.0-pre.5",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "2738e3f69315288dcc2894932e5d2db0c904d7f259eef7076782aa8ef83b819f",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "c802fa0e9f80aab3e257f84751982cb36a1f3994dd4a8418aabdfa3f973f8338",
+            "consumerEvidenceSha256": "85adc43f581c0af44b820c9f36941b6abad5708fefb8595596d6a7dae3b974a1"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -330037,6 +330437,42 @@
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c802fa0e9f80aab3e257f84751982cb36a1f3994dd4a8418aabdfa3f973f8338",
             "consumerEvidenceSha256": "610a0186be6f3cbf4974475795e1c4f24ebd2b291db28e9cab1c0bedb2d6deec"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "id": "xunit.v3",
+          "auditedVersion": "4.0.3",
+          "selectedVersion": "4.0.3",
+          "latestStable": "4.0.3",
+          "latestPrerelease": "0.7.0-pre.15",
+          "listingState": "listed",
+          "family": "xunit",
+          "disposition": "retained",
+          "rollbackGroup": "xunit",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=4.0.3, prerelease=0.7.0-pre.15",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "4.0.3",
+              "latestPrerelease": "0.7.0-pre.15",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "2738e3f69315288dcc2894932e5d2db0c904d7f259eef7076782aa8ef83b819f",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "c802fa0e9f80aab3e257f84751982cb36a1f3994dd4a8418aabdfa3f973f8338",
+            "consumerEvidenceSha256": "85adc43f581c0af44b820c9f36941b6abad5708fefb8595596d6a7dae3b974a1"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
@@ -330824,6 +331260,42 @@
             "consumerEvidenceSha256": "610a0186be6f3cbf4974475795e1c4f24ebd2b291db28e9cab1c0bedb2d6deec"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "id": "xunit.v3.assert",
+          "auditedVersion": "4.0.3",
+          "selectedVersion": "4.0.3",
+          "latestStable": "4.0.3",
+          "latestPrerelease": "4.0.0-pre.154",
+          "listingState": "listed",
+          "family": "xunit",
+          "disposition": "retained",
+          "rollbackGroup": "xunit",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=4.0.3, prerelease=4.0.0-pre.154",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "4.0.3",
+              "latestPrerelease": "4.0.0-pre.154",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "2738e3f69315288dcc2894932e5d2db0c904d7f259eef7076782aa8ef83b819f",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "c802fa0e9f80aab3e257f84751982cb36a1f3994dd4a8418aabdfa3f973f8338",
+            "consumerEvidenceSha256": "85adc43f581c0af44b820c9f36941b6abad5708fefb8595596d6a7dae3b974a1"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -331607,6 +332079,42 @@
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c802fa0e9f80aab3e257f84751982cb36a1f3994dd4a8418aabdfa3f973f8338",
             "consumerEvidenceSha256": "610a0186be6f3cbf4974475795e1c4f24ebd2b291db28e9cab1c0bedb2d6deec"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+          "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+          "id": "xunit.v3.extensibility.core",
+          "auditedVersion": "4.0.3",
+          "selectedVersion": "4.0.3",
+          "latestStable": "4.0.3",
+          "latestPrerelease": "4.0.0-pre.154",
+          "listingState": "listed",
+          "family": "xunit",
+          "disposition": "retained",
+          "rollbackGroup": "xunit",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=4.0.3, prerelease=4.0.0-pre.154",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "4.0.3",
+              "latestPrerelease": "4.0.0-pre.154",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-28T00:48:11.5923298+00:00",
+            "generatedFromRevision": "dd5110b92c89a6723dcbd13ff44de19c9e1e4f05",
+            "familySelectionSha256": "2738e3f69315288dcc2894932e5d2db0c904d7f259eef7076782aa8ef83b819f",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "c802fa0e9f80aab3e257f84751982cb36a1f3994dd4a8418aabdfa3f973f8338",
+            "consumerEvidenceSha256": "85adc43f581c0af44b820c9f36941b6abad5708fefb8595596d6a7dae3b974a1"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
