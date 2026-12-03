@@ -214,12 +214,14 @@ public static class CompositionProcess
     /// <param name="timeout">The bound.</param>
     /// <param name="maximumOutputCharacters">The maximum number of captured standard-output characters.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="standardInput">Optional exact bytes sent to the child.</param>
     /// <returns>The bounded result.</returns>
     internal static Task<CompositionProcessResult> RunAsync(
         ProcessStartInfo start,
         TimeSpan timeout,
         int maximumOutputCharacters,
-        CancellationToken cancellationToken) => RunCoreAsync(start, timeout, maximumOutputCharacters, null, null, cancellationToken);
+        CancellationToken cancellationToken,
+        ReadOnlyMemory<byte> standardInput = default) => RunCoreAsync(start, timeout, maximumOutputCharacters, null, null, cancellationToken, standardInput: standardInput);
 
     /// <summary>Runs a selected native child with its own finite stop allowance and initial stop observation.</summary>
     /// <param name="start">The owned child start information.</param>
@@ -234,17 +236,26 @@ public static class CompositionProcess
     internal static Task<CompositionProcessResult> RunSelectedAsync(ProcessStartInfo start, TimeSpan timeout, TimeSpan stopTimeout, Action<long> onStopping, CancellationToken cancellationToken, Action<IReadOnlyList<int>>? onStopFailure = null, Action<int>? onStarted = null, Func<int, CancellationToken, Task>? onStartedAsync = null) =>
         RunCoreAsync(start, timeout, _maximumOutputCharacters, stopTimeout, onStopping, cancellationToken, onStopFailure, onStarted, onStartedAsync);
 
-    private static async Task<CompositionProcessResult> RunCoreAsync(ProcessStartInfo start, TimeSpan timeout, int maximumOutputCharacters, TimeSpan? selectedStopTimeout, Action<long>? onStopping, CancellationToken cancellationToken, Action<IReadOnlyList<int>>? onStopFailure = null, Action<int>? onStarted = null, Func<int, CancellationToken, Task>? onStartedAsync = null)
+    private static async Task<CompositionProcessResult> RunCoreAsync(ProcessStartInfo start, TimeSpan timeout, int maximumOutputCharacters, TimeSpan? selectedStopTimeout, Action<long>? onStopping, CancellationToken cancellationToken, Action<IReadOnlyList<int>>? onStopFailure = null, Action<int>? onStarted = null, Func<int, CancellationToken, Task>? onStartedAsync = null, ReadOnlyMemory<byte> standardInput = default)
     {
         ArgumentNullException.ThrowIfNull(start);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumOutputCharacters);
+        if (!standardInput.IsEmpty)
+        {
+            start.StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+
         using Process process = new() { StartInfo = start };
         if (!TryStart(process, out CompositionProcessStartFailure? startFailure))
         {
             return new CompositionProcessResult(false, -1, string.Empty, false) { StartFailure = startFailure };
         }
 
-        process.StandardInput.Close();
+        if (standardInput.IsEmpty)
+        {
+            process.StandardInput.Close();
+        }
+
         int processId = process.Id;
         using CancellationTokenSource bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         bound.CancelAfter(timeout);
@@ -266,6 +277,12 @@ public static class CompositionProcess
             if (onStartedAsync is not null)
             {
                 await onStartedAsync(processId, bound.Token).WaitAsync(bound.Token).ConfigureAwait(false);
+            }
+
+            if (!standardInput.IsEmpty)
+            {
+                await process.StandardInput.BaseStream.WriteAsync(standardInput, bound.Token).ConfigureAwait(false);
+                process.StandardInput.Close();
             }
 
             await process.WaitForExitAsync(bound.Token).ConfigureAwait(false);

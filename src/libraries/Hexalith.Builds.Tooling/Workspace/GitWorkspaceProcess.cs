@@ -13,6 +13,18 @@ internal static class GitWorkspaceProcess
     /// <summary>Gets the bound for checking out a required direct submodule.</summary>
     internal static TimeSpan SubmoduleUpdateTimeout { get; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>Runs a bounded Git inspection for callers with synchronous contracts.</summary>
+    /// <param name="directory">The Git working directory.</param>
+    /// <param name="maximumOutputCharacters">The maximum captured standard-output characters.</param>
+    /// <param name="standardInput">Optional exact bytes sent to Git.</param>
+    /// <param name="cancellationToken">The owning cancellation token, when provided.</param>
+    /// <param name="arguments">The Git inspection arguments.</param>
+    /// <returns>The bounded process result.</returns>
+#pragma warning disable VSTHRD002 // Synchronous contract; bounded Git inspection never captures this context.
+    internal static CompositionProcessResult Run(string directory, int maximumOutputCharacters, ReadOnlyMemory<byte> standardInput, CancellationToken cancellationToken, params string[] arguments)
+        => RunAsync(directory, maximumOutputCharacters, standardInput, arguments, cancellationToken).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+
     /// <summary>Runs Git without inherited recursive-submodule configuration.</summary>
     /// <param name="directory">The Git working directory.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -28,6 +40,9 @@ internal static class GitWorkspaceProcess
     /// <param name="arguments">The Git arguments.</param>
     /// <returns>The bounded process result.</returns>
     internal static Task<CompositionProcessResult> RunAsync(string directory, int maximumOutputCharacters, CancellationToken cancellationToken, params string[] arguments)
+        => RunAsync(directory, maximumOutputCharacters, default, arguments, cancellationToken);
+
+    private static Task<CompositionProcessResult> RunAsync(string directory, int maximumOutputCharacters, ReadOnlyMemory<byte> standardInput, string[] arguments, CancellationToken cancellationToken)
     {
         string[] command = ["-c", "submodule.recurse=false", "-C", directory, .. arguments];
         Dictionary<string, string> environment = [with(StringComparer.Ordinal)];
@@ -80,6 +95,7 @@ internal static class GitWorkspaceProcess
             CompositionProcess.CreateStartInfo("git", command, directory, environment),
             timeout,
             maximumOutputCharacters,
-            cancellationToken);
+            cancellationToken,
+            standardInput);
     }
 }

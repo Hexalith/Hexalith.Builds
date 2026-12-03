@@ -6,6 +6,7 @@
 namespace Hexalith.Builds.ModuleTool.Tests;
 
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 
 using Aspire.Hosting;
@@ -115,6 +116,171 @@ public sealed class DeclarationClosureTests
         }
 
         Should.Throw<InvalidDataException>(() => CompositionDeclarationClosure.Load(options)).Message.ShouldContain(diagnostic);
+    }
+
+    /// <summary>Discovers only declared, enrolled owners from canonical Projects source checkouts.</summary>
+    /// <param name="fault">The declaration or mapping change to exercise.</param>
+    /// <param name="diagnostic">The expected refusal, or null for a valid closure.</param>
+    /// <returns>The closure assertions.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The fixture fault is unknown.</exception>
+    [Theory]
+    [InlineData("none", null)]
+    [InlineData("bom", null)]
+    [InlineData("large", null)]
+    [InlineData("source-warnings", null)]
+    [InlineData("not-declared", null)]
+    [InlineData("not-enrolled", "mcpcli: identity.dependencies: owner declaration is unavailable")]
+    [InlineData("missing", "Hexalith.Parties")]
+    [InlineData("unmapped", "Hexalith.Parties")]
+    [InlineData("indirect", "Hexalith.Parties")]
+    [InlineData("noncanonical-mapping", "Hexalith.Parties")]
+    [InlineData("duplicate-extension", "eventstore-extension-duplicate")]
+    [InlineData("wrong-owner", "must identify owner 'parties'")]
+    [InlineData("cycle", "dependency cycle")]
+    [InlineData("unverified", "aligned Platform identity")]
+    [InlineData("platform-drift", "aligned Platform identity")]
+    [InlineData("platform-staged-drift", "aligned Platform identity")]
+    [InlineData("platform-identity-missing", "aligned Platform identity")]
+    [InlineData("platform-identity-mismatch", "aligned Platform identity")]
+    [InlineData("wrong-path", "parties: identity.dependencies: owner declaration is unavailable")]
+    [InlineData("uncommitted", "committed canonical declaration")]
+    public async Task ProjectsSourceClosureRequiresCommittedSelectorAndDirectOwnersAsync(string fault, string? diagnostic)
+    {
+        using PlatformManifestTestWorkspace workspace = new();
+        string root = workspace.Root;
+        string[] dependencies = fault switch
+        {
+            "not-declared" => ["folders", "parties"],
+            "not-enrolled" => ["parties", "folders", "conversations", "mcpcli"],
+            _ => ["parties", "folders", "conversations"],
+        };
+        CompositionDeclarationOptions options = await ProjectsSourceOptionsAsync(root, dependencies, fault).ConfigureAwait(true);
+        SourceMapping mapping = options.Mapping;
+        string manifest = options.DeclarationPaths.Single();
+        string parties = Path.Combine(root, "references", "Hexalith.Parties");
+        switch (fault)
+        {
+            case "not-declared":
+                // An undeclared checkout must not be read, even if mapped and present.
+                await File.WriteAllTextAsync(
+                    Path.Combine(root, "references", "Hexalith.Conversations", "module", "hexalith.module-manifest.v2.json"),
+                    "{",
+                    TestContext.Current.CancellationToken).ConfigureAwait(true);
+                break;
+            case "missing":
+                Directory.Delete(parties, recursive: true);
+                break;
+            case "unmapped":
+                mapping = mapping with { Entries = [.. mapping.Entries.Where(entry => entry.Identity != "Hexalith.Parties")] };
+                break;
+            case "indirect":
+                string nested = Path.Combine(root, "references", "Hexalith.Folders", "references");
+                _ = Directory.CreateDirectory(nested);
+                string nestedParties = Path.Combine(nested, "Hexalith.Parties");
+                Directory.Move(parties, nestedParties);
+                mapping = mapping with { Entries = [.. mapping.Entries.Select(entry => entry.Identity == "Hexalith.Parties" ? entry with { Path = nestedParties } : entry)] };
+                break;
+            case "noncanonical-mapping":
+                string substitute = Path.Combine(root, "substituted-parties");
+                _ = CompleteEnvironmentFixture.WriteManifest(substitute, "parties", ["eventstore", "tenants"]);
+                mapping = mapping with { Entries = [.. mapping.Entries.Select(entry => entry.Identity == "Hexalith.Parties" ? entry with { Path = substitute } : entry)] };
+                break;
+            case "duplicate-extension":
+                foreach (string repository in new[] { "Hexalith.Parties", "Hexalith.Folders" })
+                {
+                    string ownerPath = Path.Combine(root, "references", repository, "module", "hexalith.module-manifest.v2.json");
+                    CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+                    JsonNode owner = JsonNode.Parse(await File.ReadAllTextAsync(ownerPath, cancellationToken).ConfigureAwait(true))!;
+                    owner["modules"]![0]!["runtime"]!["eventStoreExtensions"] = JsonNode.Parse("""
+                        [{"packageId":"Hexalith.Shared.EventStoreExtensions","extensionId":"shared","extensionApiMajor":1,"configurationInputs":[]}]
+                        """);
+                    await File.WriteAllTextAsync(ownerPath, owner.ToJsonString(), cancellationToken).ConfigureAwait(true);
+                }
+
+                break;
+            case "wrong-owner":
+                _ = CompleteEnvironmentFixture.WriteManifest(parties, "folders", []);
+                break;
+            case "cycle":
+                _ = CompleteEnvironmentFixture.WriteManifest(parties, "parties", ["projects"]);
+                break;
+            case "unverified":
+                mapping = mapping with { PlatformIdentity = null };
+                break;
+            case "platform-drift":
+                mapping = mapping with { PlatformIdentity = mapping.PlatformIdentity! with { CheckoutCommit = new string('b', 40) } };
+                break;
+            case "platform-staged-drift":
+                mapping = mapping with { PlatformIdentity = mapping.PlatformIdentity! with { CompositionCommit = new string('b', 40) } };
+                break;
+            case "platform-identity-missing":
+            case "platform-identity-mismatch":
+                mapping = mapping with { IdentityFindings = [new PlatformIdentityFinding(fault == "platform-identity-missing" ? "HXW007" : "HXW008", "Platform identity is unavailable or changed.", root)] };
+                break;
+            case "source-warnings":
+                mapping = mapping with { IdentityFindings = [new PlatformIdentityFinding("HXW009", "Builds catalog differs.", root), new PlatformIdentityFinding("HXW011", "No release tag.", root)] };
+                break;
+            case "wrong-path":
+                string alternative = Path.Combine(root, "other.json");
+                File.Copy(manifest, alternative);
+                manifest = alternative;
+                break;
+            case "uncommitted":
+                await File.AppendAllTextAsync(manifest, " ", TestContext.Current.CancellationToken).ConfigureAwait(true);
+                break;
+            case "none":
+            case "bom":
+            case "large":
+            case "not-enrolled":
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(fault));
+        }
+
+        options = options with { Mapping = mapping, DeclarationPaths = [manifest] };
+        if (diagnostic is not null)
+        {
+            Should.Throw<InvalidDataException>(() => CompositionDeclarationClosure.Load(options)).Message.ShouldContain(diagnostic);
+            return;
+        }
+
+        IReadOnlyList<PlatformModuleDeclaration> closure = CompositionDeclarationClosure.Load(options);
+        closure.Select(declaration => CompositionDeclarationClosure.Id(declaration.Declaration)).Order(StringComparer.Ordinal).ShouldBe(fault == "not-declared"
+            ? ["eventstore", "folders", "memories", "parties", "projects", "tenants"]
+            : ["conversations", "eventstore", "folders", "memories", "parties", "projects", "tenants"]);
+        closure.Single(declaration => CompositionDeclarationClosure.Id(declaration.Declaration) == "parties").FullPath
+            .ShouldBe(Path.Combine(parties, "module", "hexalith.module-manifest.v2.json"));
+    }
+
+    /// <summary>Verifies the Projects AppHost reuses the coordinated closure and refuses drift before composing.</summary>
+    /// <returns>The AppHost closure assertions.</returns>
+    [Fact]
+    public async Task ProjectsAppHostRequiresTheCoordinatedSourceClosureAsync()
+    {
+        using PlatformManifestTestWorkspace workspace = new();
+        CompositionDeclarationOptions options = await ProjectsSourceOptionsAsync(workspace.Root, ["parties", "folders", "conversations"]).ConfigureAwait(true);
+        string manifest = options.DeclarationPaths.Single();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        IReadOnlyList<PlatformModuleDeclaration> closure = CompositionDeclarationClosure.Load(options);
+        CompositionRunPlan plan = CompositionTestFiles.CreatePlan(workspace.Root) with
+        {
+            PlatformDeclarationPaths = options.DeclarationPaths,
+            PlatformActiveModule = "projects",
+            PlatformModelAssemblyPath = Path.Combine(workspace.Root, "missing-model.dll"),
+            PlatformDeclarationHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(manifest, token).ConfigureAwait(true))),
+            SourceMapping = options.Mapping,
+            CompositionContentIdentity = TestEnvironmentDescriptorWriter.CompositionIdentity(closure, null),
+        };
+
+        IReadOnlyList<PlatformModuleDeclaration> verified = RunTopology.VerifyPlatformDeclaration(plan).ShouldNotBeNull();
+        string owner = closure.Single(declaration => CompositionDeclarationClosure.Id(declaration.Declaration) == "conversations").FullPath!;
+        await File.AppendAllTextAsync(owner, " ", token).ConfigureAwait(true);
+        CompositionDeclarationClosure.ComposeVerifiedModel(plan, verified, () =>
+            CompositionDeclarationClosure.Load(options with { Workspace = plan.Workspace }).ShouldBeSameAs(verified));
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
+        Should.Throw<InvalidDataException>(() => RunTopology.Compose(builder, plan, "fixture-signing-key")).Message.ShouldContain("Projects source declaration closure changed");
+
+        RunTopology.VerifyPlatformDeclaration(plan with { SourceMapping = options.Mapping with { Mode = WorkspaceMode.Package } }).ShouldBeNull();
     }
 
     /// <summary>Refuses a matching owner identity whose Projects release metadata differs from the pinned catalog.</summary>
@@ -457,5 +623,35 @@ public sealed class DeclarationClosureTests
             ReleaseCommits = commits,
             ReleaseSnapshotHashes = hashes,
         };
+    }
+
+    private static async Task<CompositionDeclarationOptions> ProjectsSourceOptionsAsync(string root, IReadOnlyList<string> dependencies, string format = "none")
+    {
+        SourceMapping fixture = CompleteEnvironmentFixture.CreateSourceOptions(root).Mapping;
+        SourceMapping mapping = fixture with
+        {
+            ActiveModule = "Hexalith.Projects",
+            Entries = [
+                .. fixture.Entries.Where(entry => entry.Identity is not ("Hexalith.Platform" or "Hexalith.Projects")),
+                new SourceMappingEntry("Hexalith.Projects", "source", root),
+            ],
+            PlatformIdentity = fixture.PlatformIdentity! with { IsPlatformRepository = false, PlatformPath = Path.Combine(root, "references", "Hexalith.Platform") },
+        };
+        string manifest = CompleteEnvironmentFixture.WriteManifest(root, "projects", dependencies);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        if (format == "bom")
+        {
+            string text = await File.ReadAllTextAsync(manifest, token).ConfigureAwait(true);
+            await File.WriteAllTextAsync(manifest, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), token).ConfigureAwait(true);
+        }
+        else if (format == "large")
+        {
+            await File.AppendAllTextAsync(manifest, new string(' ', 128 * 1024), token).ConfigureAwait(true);
+        }
+
+        _ = await WorkspaceGitFixture.RunGitAsync(root, "init", "-b", "main").ConfigureAwait(true);
+        _ = await WorkspaceGitFixture.RunGitAsync(root, "add", "--", Path.GetRelativePath(root, manifest)).ConfigureAwait(true);
+        _ = await WorkspaceGitFixture.RunGitAsync(root, "-c", "user.name=Workspace Test", "-c", "user.email=workspace@example.invalid", "commit", "-m", "fixture Projects declaration").ConfigureAwait(true);
+        return new CompositionDeclarationOptions(mapping, [manifest]) { ActiveModule = "projects" };
     }
 }

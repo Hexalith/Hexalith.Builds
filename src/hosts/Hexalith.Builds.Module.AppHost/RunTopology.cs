@@ -250,7 +250,7 @@ internal static class RunTopology
 
     /// <summary>Refuses an edited declaration before the Platform model can add resources.</summary>
     /// <param name="plan">The signed run plan.</param>
-    /// <returns>The verified complete closure when the plan uses the complete selector.</returns>
+    /// <returns>The exact verified closure when required by the plan.</returns>
     /// <exception cref="InvalidDataException">The selected declaration changed or is unavailable.</exception>
     internal static IReadOnlyList<PlatformModuleDeclaration>? VerifyPlatformDeclaration(CompositionRunPlan plan)
     {
@@ -264,12 +264,9 @@ internal static class RunTopology
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))),
             plan.PlatformDeclarationHash,
             StringComparison.OrdinalIgnoreCase);
-        return plan.PlatformActiveModule switch
-        {
-            _ when !matches => throw new InvalidDataException($"Platform v2 declaration '{path}' changed after the signed run plan was created."),
-            PlatformManifestCommand.CompleteEnvironmentModule => CompositionDeclarationClosure.VerifyCompleteEnvironmentPlan(plan),
-            _ => null,
-        };
+        return matches
+            ? CompositionDeclarationClosure.VerifyPlanClosure(plan)
+            : throw new InvalidDataException($"Platform v2 declaration '{path}' changed after the signed run plan was created.");
     }
 
     /// <summary>

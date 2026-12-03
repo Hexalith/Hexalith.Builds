@@ -19,6 +19,8 @@ public static class CompositionDeclarationClosure
 {
     private static readonly string[] _referenceOwners = ["eventstore", "tenants", "memories"];
     private static readonly string[] _completeOwners = ["eventstore", "tenants", "parties", "folders", "projects", "mcpcli", "memories"];
+    private static readonly string[] _projectsSourceRepositories =
+        ["Hexalith.EventStore", "Hexalith.Tenants", "Hexalith.Memories", "Hexalith.Parties", "Hexalith.Folders", "Hexalith.Conversations"];
 
     [ThreadStatic]
     private static (CompositionRunPlan Plan, IReadOnlyList<PlatformModuleDeclaration> Declarations)? _verifiedModelCall;
@@ -32,7 +34,7 @@ public static class CompositionDeclarationClosure
         ArgumentNullException.ThrowIfNull(options);
         return _verifiedModelCall switch
         {
-            { } verified when options.ActiveModule == PlatformManifestCommand.CompleteEnvironmentModule
+            { } verified when options.ActiveModule == verified.Plan.PlatformActiveModule
                 && ReferenceEquals(options.Mapping, verified.Plan.SourceMapping)
                 && ReferenceEquals(options.DeclarationPaths, verified.Plan.PlatformDeclarationPaths)
                 && string.Equals(options.Workspace, verified.Plan.Workspace, StringComparison.Ordinal) => verified.Declarations,
@@ -62,7 +64,7 @@ public static class CompositionDeclarationClosure
 
         return options.Mapping.Mode == WorkspaceMode.Package && options.ConsumerProjectName is not null && options.Workspace is null
             ? LoadColdConsumerAsync(options, cancellationToken)
-            : Task.FromResult(LoadCore(options));
+            : Task.FromResult(LoadCore(options, cancellationToken));
     }
 
     /// <summary>Returns the declared module identity.</summary>
@@ -102,14 +104,21 @@ public static class CompositionDeclarationClosure
         _ => "Hexalith." + char.ToUpperInvariant(module[0]) + module[1..],
     };
 
-    /// <summary>Verifies the AppHost will use the complete closure selected by startup coordination.</summary>
+    /// <summary>Verifies the AppHost will use the authoritative closure selected by startup coordination.</summary>
     /// <param name="plan">The runner's plan including its selected declaration content identity.</param>
-    /// <returns>The complete closure verified against the plan.</returns>
-    /// <exception cref="InvalidDataException">The complete declaration set changed after startup coordination.</exception>
-    internal static IReadOnlyList<PlatformModuleDeclaration> VerifyCompleteEnvironmentPlan(CompositionRunPlan plan)
+    /// <returns>The verified closure for the complete Platform or canonical Projects source run, otherwise null.</returns>
+    /// <exception cref="InvalidDataException">The declaration set changed after startup coordination.</exception>
+    internal static IReadOnlyList<PlatformModuleDeclaration>? VerifyPlanClosure(CompositionRunPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        SourceMapping mapping = plan.SourceMapping ?? throw new InvalidDataException("The complete Platform run has no verified source mapping.");
+        bool complete = plan.PlatformActiveModule == PlatformManifestCommand.CompleteEnvironmentModule;
+        if (!complete && !IsProjectsSourceRun(plan.SourceMapping, plan.PlatformActiveModule, plan.PlatformDeclarationPaths))
+        {
+            return null;
+        }
+
+        string scope = complete ? "complete Platform" : "Projects source";
+        SourceMapping mapping = plan.SourceMapping ?? throw new InvalidDataException($"The {scope} run has no verified source mapping.");
         IReadOnlyList<PlatformModuleDeclaration> closure = LoadCore(new CompositionDeclarationOptions(mapping, plan.PlatformDeclarationPaths)
         {
             ActiveModule = plan.PlatformActiveModule,
@@ -119,12 +128,27 @@ public static class CompositionDeclarationClosure
         string identity = TestEnvironment.TestEnvironmentDescriptorWriter.CompositionIdentity(closure, plan.SelectedTest, plan.QualificationOwners);
         return string.Equals(identity, plan.CompositionContentIdentity, StringComparison.Ordinal)
             ? closure
-            : throw new InvalidDataException("The complete Platform declaration closure changed after startup coordination.");
+            : throw new InvalidDataException($"The {scope} declaration closure changed after startup coordination.");
     }
+
+    /// <summary>Identifies the mapped direct owners eligible for Projects source closure.</summary>
+    /// <param name="repository">The mapped repository identity.</param>
+    /// <returns>Whether the repository is a possible Projects dependency.</returns>
+    internal static bool IsProjectsSourceOwner(string repository) =>
+        _projectsSourceRepositories.Contains(repository, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Identifies the lexical root-owned Projects selector; the declaration loader checks physical and committed identity.</summary>
+    /// <param name="root">The candidate workspace root.</param>
+    /// <param name="path">The selected declaration path.</param>
+    /// <returns>Whether the selector occupies the canonical workspace path.</returns>
+    internal static bool IsRootSelectorPath(string root, string path) => string.Equals(
+        Path.GetFullPath(path),
+        Path.GetFullPath(Path.Combine(root, PlatformManifestCommand.OwnerManifestPath)),
+        FilesystemPathRules.Comparison(root));
 
     /// <summary>Supplies the verified declarations only to the synchronous call for this AppHost plan.</summary>
     /// <param name="plan">The verified run plan.</param>
-    /// <param name="closure">The verified closure, or null for individual-module composition.</param>
+    /// <param name="closure">The verified closure, or null when no exact closure is carried.</param>
     /// <param name="compose">The synchronous Platform composition call.</param>
     internal static void ComposeVerifiedModel(CompositionRunPlan plan, IReadOnlyList<PlatformModuleDeclaration>? closure, Action compose)
     {
@@ -149,12 +173,12 @@ public static class CompositionDeclarationClosure
     private static string CanonicalSelector(CompositionDeclarationOptions options) =>
         Path.GetFullPath(Path.Combine(options.Mapping.Root, PlatformManifestCommand.OwnerManifestPath));
 
-    private static IReadOnlyList<PlatformModuleDeclaration> LoadCore(CompositionDeclarationOptions options)
+    private static IReadOnlyList<PlatformModuleDeclaration> LoadCore(CompositionDeclarationOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
         try
         {
-            return LoadDeclarations(options);
+            return LoadDeclarations(options, cancellationToken);
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or XmlException)
         {
@@ -178,7 +202,7 @@ public static class CompositionDeclarationClosure
             CompositionWorkspace.CreatePrivateDirectory(temporary);
             await CatalogVersionMaterializer.WriteAsync(options.Mapping, temporary, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            declarations = LoadCore(options with { Workspace = temporary });
+            declarations = LoadCore(options with { Workspace = temporary }, cancellationToken);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -198,12 +222,12 @@ public static class CompositionDeclarationClosure
         return declarations!;
     }
 
-    private static IReadOnlyList<PlatformModuleDeclaration> LoadDeclarations(CompositionDeclarationOptions options)
+    private static IReadOnlyList<PlatformModuleDeclaration> LoadDeclarations(CompositionDeclarationOptions options, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> qualificationOwners = CompositionQualificationOwners.Normalize(options.QualificationOwners);
         IReadOnlyList<PlatformModuleDeclaration> suppliedDeclarations = options.DeclarationPaths.Count == 0
             ? []
-            : ValidateDeclarations(options.DeclarationPaths);
+            : ValidateDeclarations(options.DeclarationPaths, cancellationToken: cancellationToken);
         if (suppliedDeclarations.Any(declaration => Id(declaration.Declaration) == PlatformManifestCommand.CompleteEnvironmentModule)
             || options.ActiveModule == PlatformManifestCommand.CompleteEnvironmentModule)
         {
@@ -218,7 +242,7 @@ public static class CompositionDeclarationClosure
         Dictionary<string, PlatformModuleDeclaration> snapshots = [with(StringComparer.Ordinal)];
         foreach (string owner in _referenceOwners)
         {
-            PlatformModuleDeclaration declaration = LoadOwner(options, owner, authenticatedReleaseHashes);
+            PlatformModuleDeclaration declaration = LoadOwner(options, owner, authenticatedReleaseHashes, cancellationToken: cancellationToken);
             paths.Add(declaration.Source);
             if (options.Mapping.Mode == WorkspaceMode.Package)
             {
@@ -278,20 +302,26 @@ public static class CompositionDeclarationClosure
             }
         }
 
-        IReadOnlyList<PlatformModuleDeclaration> declarations = ValidateDeclarations(paths, authenticatedReleaseHashes);
+        IReadOnlyList<PlatformModuleDeclaration> declarations = ValidateDeclarations(paths, authenticatedReleaseHashes, cancellationToken);
         Dictionary<string, PlatformModuleDeclaration> byId = declarations.ToDictionary(declaration => Id(declaration.Declaration), StringComparer.Ordinal);
+        bool projectsSource = IsProjectsSourceRun(options.Mapping, options.ActiveModule, options.DeclarationPaths);
+        if (projectsSource && (suppliedDeclarations.Count != 1 || !byId.TryGetValue("projects", out PlatformModuleDeclaration? selector)
+            || !IsCommittedProjectsSelector(options, selector, pathComparer, cancellationToken)))
+        {
+            throw new InvalidDataException("The Projects source selector requires the committed canonical declaration and an aligned Platform identity.");
+        }
+
         HashSet<string> selected = [with(StringComparer.Ordinal)];
         HashSet<string> visiting = [with(StringComparer.Ordinal)];
-        void Select(string identity) => SelectDependency(
+        void Select(string identity, bool activeProjects = false) => SelectDependency(
             identity,
-            dependency => byId.GetValueOrDefault(dependency)
-                ?? throw new InvalidDataException($"{dependency}: identity.dependencies: owner declaration is unavailable."),
+            dependency => GetDependency(dependency, activeProjects),
             selected,
             visiting);
 
         if (options.ActiveModule is not null)
         {
-            Select(options.ActiveModule);
+            Select(options.ActiveModule, options.ActiveModule == "projects");
         }
 
         foreach (string owner in qualificationOwners)
@@ -313,8 +343,117 @@ public static class CompositionDeclarationClosure
             }
         }
 
+        if (projectsSource)
+        {
+            declarations = ValidateDeclarations(paths, authenticatedReleaseHashes, cancellationToken);
+            if (declarations.Count != byId.Count || !declarations.All(UnchangedProjectsClosureDeclaration))
+            {
+                throw new InvalidDataException("The Projects source declarations changed during dependency selection.");
+            }
+        }
+
         return [.. declarations.Where(declaration => selected.Contains(Id(declaration.Declaration)))];
+
+        bool UnchangedProjectsClosureDeclaration(PlatformModuleDeclaration declaration)
+        {
+            string id = Id(declaration.Declaration);
+            string relative = id == "projects" ? PlatformManifestCommand.OwnerManifestPath : DirectOwnerManifest(id);
+            bool requiresCanonicalPath = id == "projects" || IsProjectsSourceOwner(Repository(id));
+            return byId.TryGetValue(id, out PlatformModuleDeclaration? owner)
+                && pathComparer.Equals(declaration.FullPath, owner.FullPath)
+                && declaration.SourceHash == owner.SourceHash
+                && (!requiresCanonicalPath || (pathComparer.Equals(declaration.FullPath, Path.GetFullPath(Path.Combine(options.Mapping.Root, relative)))
+                    && IsCanonicalSourceFile(options.Mapping.Root, relative, pathComparer)));
+        }
+
+        PlatformModuleDeclaration GetDependency(string dependency, bool activeProjects)
+        {
+            if (byId.TryGetValue(dependency, out PlatformModuleDeclaration? declaration))
+            {
+                return declaration;
+            }
+
+            if (!projectsSource || !activeProjects || dependency is not ("parties" or "folders" or "conversations"))
+            {
+                throw new InvalidDataException($"{dependency}: identity.dependencies: owner declaration is unavailable.");
+            }
+
+            string relative = DirectOwnerManifest(dependency);
+            if (!IsCanonicalSourceFile(options.Mapping.Root, relative, pathComparer))
+            {
+                throw new InvalidDataException($"{Repository(dependency)}: identity.dependencies: canonical direct source declaration '{relative}' is unavailable.");
+            }
+
+            declaration = LoadOwner(options, dependency, authenticatedReleaseHashes, requireDirect: true, cancellationToken);
+            byId.Add(dependency, declaration);
+            paths.Add(declaration.Source);
+            return declaration;
+        }
     }
+
+    private static bool IsProjectsSourceRun(SourceMapping? mapping, string? activeModule, IReadOnlyList<string> paths) =>
+        activeModule == "projects"
+        && mapping is { Mode: WorkspaceMode.Source, HasGit: true, ActiveModule: "Hexalith.Projects" }
+        && paths is [string path] && IsRootSelectorPath(mapping.Root, path);
+
+    private static string DirectOwnerManifest(string owner) =>
+        Path.Combine("references", Repository(owner), PlatformManifestCommand.OwnerManifestPath);
+
+    private static bool IsCommittedProjectsSelector(
+        CompositionDeclarationOptions options,
+        PlatformModuleDeclaration selector,
+        StringComparer pathComparer,
+        CancellationToken cancellationToken)
+    {
+        string root = options.Mapping.Root;
+        string relative = PlatformManifestCommand.OwnerManifestPath;
+        string canonical = CanonicalSelector(options);
+        if (options.Mapping.PlatformIdentity is not { IsPlatformRepository: false, CheckoutCommit.Length: > 0 } platform
+            || !string.Equals(platform.Commit, platform.CompositionCommit, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(platform.Commit, platform.CheckoutCommit, StringComparison.OrdinalIgnoreCase)
+            || options.Mapping.IdentityFindings.Any(finding => finding.RuleId is "HXW007" or "HXW008")
+            || !pathComparer.Equals(platform.PlatformPath, Path.Combine(root, "references", "Hexalith.Platform"))
+            || !options.Mapping.Entries.Any(entry => entry.Identity == "Hexalith.Projects" && entry.Origin == "source" && pathComparer.Equals(entry.Path, root))
+            || !pathComparer.Equals(selector.FullPath, canonical)
+            || !IsCanonicalSourceFile(root, relative, pathComparer))
+        {
+            return false;
+        }
+
+        CompositionProcessResult tracked = GitWorkspaceProcess.Run(root, 1024, default, cancellationToken, "ls-tree", "-z", "HEAD", "--", relative);
+        if (!GitSucceeded(tracked) || !PlatformIdentityResolver.IsRegularBlob(tracked.Output, relative))
+        {
+            return false;
+        }
+
+        // Hash one bounded raw snapshot, so the exact bytes approved by manifest validation are the bytes Git compares to HEAD.
+        using FileStream stream = File.OpenRead(canonical);
+        long length = stream.CanSeek ? stream.Length : 0;
+        if (length is <= 0 or > 1_048_576)
+        {
+            return false;
+        }
+
+        byte[] bytes = new byte[length];
+        if (stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false) != bytes.Length || stream.ReadByte() != -1
+            || Convert.ToHexString(SHA256.HashData(bytes)) != selector.SourceHash)
+        {
+            return false;
+        }
+
+        CompositionProcessResult working = GitWorkspaceProcess.Run(root, 1024, bytes, cancellationToken, "hash-object", "--no-filters", "--stdin");
+        int objectStart = "100644 blob ".Length;
+        return GitSucceeded(working)
+            && tracked.Output.AsSpan(objectStart, tracked.Output.IndexOf('\t', StringComparison.Ordinal) - objectStart).SequenceEqual(working.Output.AsSpan().Trim());
+    }
+
+    private static bool GitSucceeded(CompositionProcessResult result) =>
+        result is { Started: true, TimedOut: false, OutputTruncated: false, ExitCode: 0 };
+
+    private static bool IsCanonicalSourceFile(string root, string relative, StringComparer pathComparer) =>
+        RepositoryPathResolver.TryResolveExistingFile(root, relative, out string file)
+        && RepositoryPathResolver.TryResolvePathWithinRoot(root, ".", out string physicalRoot)
+        && pathComparer.Equals(Path.GetFullPath(Path.Combine(physicalRoot, relative)), file);
 
     private static IReadOnlyList<PlatformModuleDeclaration> LoadCompleteEnvironment(
         CompositionDeclarationOptions options,
@@ -422,7 +561,8 @@ public static class CompositionDeclarationClosure
         CompositionDeclarationOptions options,
         string owner,
         Dictionary<string, string> authenticatedReleaseHashes,
-        bool requireDirect = false)
+        bool requireDirect = false,
+        CancellationToken cancellationToken = default)
     {
         string repository = Repository(owner);
         string path;
@@ -448,7 +588,7 @@ public static class CompositionDeclarationClosure
             path = AuthenticateRelease(options, owner, repository, authenticatedReleaseHashes);
         }
 
-        PlatformManifestValidationResult result = PlatformManifestValidator.Validate([path], authenticatedReleaseHashes);
+        PlatformManifestValidationResult result = PlatformManifestValidator.Validate([path], authenticatedReleaseHashes, cancellationToken);
         IReadOnlyList<PlatformModuleDeclaration> declarations = result.IsValid
             ? result.Declarations!
             : throw new InvalidDataException($"{repository}: '{path}': {ValidationError(result)}");
@@ -515,11 +655,12 @@ public static class CompositionDeclarationClosure
 
     private static IReadOnlyList<PlatformModuleDeclaration> ValidateDeclarations(
         IEnumerable<string> paths,
-        IReadOnlyDictionary<string, string>? authenticatedReleaseHashes = null)
+        IReadOnlyDictionary<string, string>? authenticatedReleaseHashes = null,
+        CancellationToken cancellationToken = default)
     {
         PlatformManifestValidationResult result = authenticatedReleaseHashes is null
-            ? PlatformManifestValidator.Validate(paths)
-            : PlatformManifestValidator.Validate(paths, authenticatedReleaseHashes);
+            ? PlatformManifestValidator.Validate(paths, cancellationToken)
+            : PlatformManifestValidator.Validate(paths, authenticatedReleaseHashes, cancellationToken);
         return result.IsValid
             ? result.Declarations!
             : throw new InvalidDataException(ValidationError(result));

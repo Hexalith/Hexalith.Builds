@@ -44,6 +44,49 @@ public sealed class StartupCoordinationTests
         request.Deadline.IsOverride.ShouldBeTrue();
     }
 
+    /// <summary>Probes aligned direct Projects owners despite source warnings and leaves missing references uninitialized.</summary>
+    /// <returns>The cold startup deadline and checkout assertions.</returns>
+    [Fact]
+    public async Task ProjectsRootProbeDiscoversDirectOwnerDeadlineWithoutInitializationAsync()
+    {
+        using WorkspaceGitFixture fixture = await CompleteEnvironmentFixture.CreateGitAsync().ConfigureAwait(true);
+        _ = await CompleteEnvironmentFixture.PopulateGitAsync(fixture, package: false).ConfigureAwait(true);
+        string root = fixture.Checkout;
+        _ = await WorkspaceGitFixture.RunGitAsync(root, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", "references/Hexalith.Builds", "references/Hexalith.Platform").ConfigureAwait(true);
+        foreach (string owner in new[] { "eventstore", "tenants", "memories", "parties", "folders", "conversations" })
+        {
+            string origin = Path.Combine(fixture.Directory, "owner-" + owner);
+            string reference = "references/" + CompositionDeclarationClosure.Repository(owner);
+            _ = await WorkspaceGitFixture.RunGitAsync(root, "-c", "protocol.file.allow=always", "submodule", "add", new Uri(origin).AbsoluteUri, reference).ConfigureAwait(true);
+        }
+
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string manifest = CompleteEnvironmentFixture.WriteManifest(root, "projects", ["parties", "folders", "conversations"]);
+        _ = await WorkspaceGitFixture.RunGitAsync(root, "add", "--", Path.GetRelativePath(root, manifest)).ConfigureAwait(true);
+        _ = await WorkspaceGitFixture.RunGitAsync(root, "-c", "user.name=Workspace Test", "-c", "user.email=workspace@example.invalid", "commit", "-m", "select Projects source owners").ConfigureAwait(true);
+        await File.WriteAllTextAsync(Path.Combine(root, "references", "Hexalith.Platform", "source-warning.txt"), "Nonfatal source warning.", token).ConfigureAwait(true);
+        string unrelated = Path.Combine(root, "references", "Hexalith.Dep");
+        SubmoduleInitializer.IsInitialized(unrelated).ShouldBeFalse();
+        DateTimeOffset requestedAt = DateTimeOffset.UtcNow;
+        using CompositionStartupRequest request = new(requestedAt, TimeSpan.FromSeconds(60), token);
+
+        await request.ConfigureAsync(manifest, WorkspaceMode.Source, null).ConfigureAwait(true);
+
+        request.RequestedAt.ShouldBe(requestedAt);
+        request.Deadline.TimeoutSeconds.ShouldBe(120);
+        request.Deadline.ModuleId.ShouldBe("conversations");
+        request.Deadline.IsOverride.ShouldBeTrue();
+        SubmoduleInitializer.IsInitialized(unrelated).ShouldBeFalse();
+
+        _ = await WorkspaceGitFixture.RunGitAsync(root, "submodule", "deinit", "--", "references/Hexalith.Conversations").ConfigureAwait(true);
+        string conversations = Path.Combine(root, "references", "Hexalith.Conversations");
+        SubmoduleInitializer.IsInitialized(conversations).ShouldBeFalse();
+        using CompositionStartupRequest missing = new(requestedAt, TimeSpan.FromSeconds(60), token);
+        await missing.ConfigureAsync(manifest, WorkspaceMode.Source, null).ConfigureAwait(true);
+        missing.Deadline.TimeoutSeconds.ShouldBe(60);
+        SubmoduleInitializer.IsInitialized(conversations).ShouldBeFalse();
+    }
+
     /// <summary>Cancellation before recorded-reference restoration never issues a working-tree suite.</summary>
     /// <returns>The stale-binding nonissuance assertions.</returns>
     [Fact]

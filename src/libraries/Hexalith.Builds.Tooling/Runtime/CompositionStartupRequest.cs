@@ -64,7 +64,7 @@ internal sealed class CompositionStartupRequest : IDisposable
             // Discover the complete available owner set under the original finite default bound.
             // A partial active-module override could cancel the linked token before a dependency's
             // larger override is known. Expensive source mapping receives only the selected bound.
-            mapping ??= await (mappingProbe?.Invoke(manifestPath, mode, Token) ?? ProbeMappingAsync(manifestPath, mode, activeModule == PlatformManifestCommand.CompleteEnvironmentModule, Token)).ConfigureAwait(false);
+            mapping ??= await (mappingProbe?.Invoke(manifestPath, mode, Token) ?? ProbeMappingAsync(manifestPath, mode, activeModule, Token)).ConfigureAwait(false);
             IReadOnlyList<PlatformModuleDeclaration> declarations = await CompositionDeclarationClosure.LoadForConsumerAsync(
                 new CompositionDeclarationOptions(mapping, [Path.GetFullPath(manifestPath)])
                 {
@@ -82,7 +82,7 @@ internal sealed class CompositionStartupRequest : IDisposable
         }
     }
 
-    private static async Task<SourceMapping> ProbeMappingAsync(string manifestPath, WorkspaceMode mode, bool verifyPlatform, CancellationToken cancellationToken)
+    private static async Task<SourceMapping> ProbeMappingAsync(string manifestPath, WorkspaceMode mode, string? activeModule, CancellationToken cancellationToken)
     {
         string active = ManifestPathValidator.FindRepositoryRoot(Path.GetFullPath(manifestPath));
         string root = active;
@@ -102,7 +102,10 @@ internal sealed class CompositionStartupRequest : IDisposable
             }
         }
 
-        List<SourceMappingEntry> entries = [new(Path.GetFileName(active), "source", active)];
+        bool projectsSource = probe.ExitCode == 0 && mode == WorkspaceMode.Source && activeModule == "projects"
+            && CompositionDeclarationClosure.IsRootSelectorPath(root, manifestPath);
+        string activeIdentity = projectsSource ? "Hexalith.Projects" : Path.GetFileName(active);
+        List<SourceMappingEntry> entries = [new(activeIdentity, "source", projectsSource ? root : active)];
         IReadOnlyList<string> references = await WorkspaceRootResolver.ReadDirectReferencesAsync(root, cancellationToken).ConfigureAwait(false);
         foreach (string path in references)
         {
@@ -119,16 +122,28 @@ internal sealed class CompositionStartupRequest : IDisposable
             entries.Add(new SourceMappingEntry("Hexalith.Platform", "source", root));
         }
 
-        SourceMapping mapping = new(mode, root, Path.GetFileName(active), entries, probe.ExitCode == 0);
-        if ((mode == WorkspaceMode.Package || verifyPlatform) && probe.ExitCode == 0)
+        PlatformIdentity? platformIdentity = null;
+        IReadOnlyList<PlatformIdentityFinding> findings = [];
+        if ((mode == WorkspaceMode.Package || activeModule == PlatformManifestCommand.CompleteEnvironmentModule || projectsSource) && probe.ExitCode == 0)
         {
             // Inspect local objects only. The normal resolver owns any later reference initialization.
             IReadOnlyDictionary<string, string> recorded = await SubmoduleInitializer.ValidateRecordedGitlinksAsync(root, references, cancellationToken, collectMissingBuilds: true).ConfigureAwait(false);
-            (PlatformIdentity? identity, IReadOnlyList<PlatformIdentityFinding> findings) = await PlatformIdentityResolver.ResolveAsync(root, references, recorded, cancellationToken).ConfigureAwait(false);
-            mapping = mapping with { PlatformIdentity = findings.Count == 0 ? identity : null, IdentityFindings = findings };
+            if (projectsSource)
+            {
+                string[] ownerReferences = [.. references.Where(reference => CompositionDeclarationClosure.IsProjectsSourceOwner(Path.GetFileName(reference)))];
+                await SubmoduleInitializer.ValidateInitializedPackageRootsAsync(root, ownerReferences, recorded, cancellationToken).ConfigureAwait(false);
+                _ = entries.RemoveAll(entry => CompositionDeclarationClosure.IsProjectsSourceOwner(entry.Identity)
+                    && !SubmoduleInitializer.IsInitialized(entry.Path!));
+            }
+
+            (platformIdentity, findings) = await PlatformIdentityResolver.ResolveAsync(root, references, recorded, cancellationToken).ConfigureAwait(false);
         }
 
-        return mapping;
+        return new SourceMapping(mode, root, activeIdentity, entries, probe.ExitCode == 0)
+        {
+            PlatformIdentity = projectsSource || findings.Count == 0 ? platformIdentity : null,
+            IdentityFindings = findings,
+        };
     }
 
     private void Apply(CompositionEffectiveDeadline deadline)

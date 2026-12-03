@@ -286,9 +286,7 @@ internal static partial class IsolatedBuildReferenceContract
 
     private static string Git(string root, params string[] arguments)
     {
-#pragma warning disable VSTHRD002 // ITask.Execute is synchronous; bounded Git inspection never captures this context.
-        CompositionProcessResult result = GitWorkspaceProcess.RunAsync(root, 4 * 1024 * 1024, CancellationToken.None, arguments).GetAwaiter().GetResult();
-#pragma warning restore VSTHRD002
+        CompositionProcessResult result = GitWorkspaceProcess.Run(root, 4 * 1024 * 1024, default, CancellationToken.None, arguments);
         return !result.Started || result.TimedOut || result.OutputTruncated || result.ExitCode != 0
             ? throw new InvalidDataException("Isolated build source identity inspection failed.")
             : result.Output;
