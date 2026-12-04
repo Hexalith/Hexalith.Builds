@@ -609,6 +609,18 @@
       "default": false,
       "description": "Prepare audited Release outputs for declared package-mode native profiles before CI hooks."
     },
+    "nativeAttachedProfiles": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 32,
+      "propertyNames": {
+        "$ref": "#/$defs/profileName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/profileName"
+      },
+      "description": "Optional mapping from attached package-mode native profile names to their live owner profile names. Omitted by default; requires nativeBuildReuse=true. The loader rejects self-attachment and chained or cyclic bindings."
+    },
     "additionalSdkVersion": {
       "type": "string",
       "pattern": "^11\\.0\\.(?:0|[1-9][0-9]*)(?![\\s\\S])",
@@ -692,6 +704,15 @@
       "then": {
         "required": ["moduleManifest"],
         "properties": { "moduleManifest": { "type": "string" } }
+      }
+    },
+    {
+      "if": {
+        "required": ["nativeAttachedProfiles"]
+      },
+      "then": {
+        "required": ["nativeBuildReuse"],
+        "properties": { "nativeBuildReuse": { "const": true } }
       }
     },
     {
@@ -944,6 +965,11 @@
     "actionName": {
       "type": "string",
       "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+    },
+    "profileName": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?![\\s\\S])"
     },
     "minutes": {
       "type": "integer",

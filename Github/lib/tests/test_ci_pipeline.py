@@ -323,6 +323,216 @@ class SubprocessPipelineTests(unittest.TestCase):
             self.root / "temp/hexalith-ci-owner.json", self.root / "TestResults/shared-ci/runner-owned", 800,
             prepared_native_build=True, minimum_tests=2)
 
+    def test_multi_profile_with_attached_plans_runs_slots_and_fail_fast(self):
+        platform_proj = "test/Module.Platform.IntegrationTests.csproj"
+        lifecycle_proj = "test/Module.Lifecycle.IntegrationTests.csproj"
+        attached_proj = "test/Module.Attached.IntegrationTests.csproj"
+        direct_before = "test/A.Direct.IntegrationTests.csproj"
+        direct_after = "test/Z.Direct.IntegrationTests.csproj"
+        for path in (direct_before, attached_proj, lifecycle_proj, platform_proj, direct_after):
+            (self.root / path).write_text("<Project />")
+        self.document.update(
+            moduleManifest="module.json",
+            nativeBuildReuse=True,
+            nativeAttachedProfiles={"attached-lifecycle-package": "lifecycle-package"},
+        )
+        self.document["tests"].update(
+            minimumExpectedTests={platform_proj: 5, lifecycle_proj: 3, attached_proj: 2},
+            failSkips=True,
+        )
+        declarations = [
+            {"name": "platform-source", "mode": "source", "executor": "mtp", "entry": platform_proj},
+            {"name": "platform-package", "mode": "package", "executor": "mtp", "entry": platform_proj},
+            {"name": "lifecycle-source", "mode": "source", "executor": "mtp", "entry": lifecycle_proj},
+            {"name": "lifecycle-package", "mode": "package", "executor": "mtp", "entry": lifecycle_proj},
+            {"name": "attached-lifecycle-source", "mode": "source", "executor": "mtp", "entry": attached_proj},
+            {"name": "attached-lifecycle-package", "mode": "package", "executor": "mtp", "entry": attached_proj},
+        ]
+        manifest = self.root / "module.json"
+        manifest.write_text(json.dumps({"schema": "hexalith.module-manifest.v2", "modules": [{"tests": declarations}]}))
+        prepared = PIPE.PreparedConfig(self.root, self.root, self.document, "Fixture.slnx", "global.json", ())
+        classified = PIPE.TestProjects(
+            (),
+            tuple(sorted((direct_before, attached_proj, lifecycle_proj, platform_proj, direct_after))),
+            (),
+        )
+        expected = PIPE.stage_state(prepared, classified)
+        events = []
+
+        def direct(root, projects, **options):
+            events.append(("direct", projects))
+
+        def run_helper(root, manifest_rel, profiles, receipt, evidence, timeout, *,
+                       prepared_native_build=False, minimum_tests=1,
+                       attached_profiles=None, attached_minimum_tests=None, attached_evidence=None):
+            events.append((
+                "owner",
+                profiles,
+                receipt.relative_to(self.root / "temp").as_posix(),
+                evidence.relative_to(self.root).as_posix(),
+                prepared_native_build,
+                minimum_tests,
+                attached_profiles,
+                attached_minimum_tests,
+                {k: v.relative_to(self.root).as_posix() for k, v in (attached_evidence or {}).items()},
+            ))
+            return 0
+
+        helper = mock.Mock(DEFAULT_STEP_TIMEOUT_MINUTES=40)
+        helper.job_root.return_value = self.root / "temp"
+        helper.owner_slot_receipt.side_effect = lambda temp, prof: temp / "hexalith-ci-owners" / prof / "hexalith-ci-owner.json"
+        helper.derived_timeout.return_value = 900
+        helper.run_integration.side_effect = run_helper
+        with (mock.patch.dict(os.environ, {"CI_JOB_TIMEOUT_MINUTES": "45", "CI_JOB_STARTED_EPOCH": "123"}),
+              mock.patch.object(PIPE, "classified_projects", return_value=classified),
+              mock.patch.object(PIPE, "execute_test_projects", side_effect=direct),
+              mock.patch.object(PIPE, "integration_owner_helper", return_value=helper)):
+            PIPE.run_integration_tests(prepared, repository=BUILDS, expected_state=expected)
+        self.assertEqual([
+            ("direct", (direct_before,)),
+            ("owner", ["lifecycle-package"], "hexalith-ci-owners/lifecycle-package/hexalith-ci-owner.json",
+             "TestResults/shared-ci/runner-owned/lifecycle-package", True, 3,
+             ["attached-lifecycle-package"], {"attached-lifecycle-package": 2},
+             {"attached-lifecycle-package": "TestResults/shared-ci/runner-owned/attached-lifecycle-package"}),
+            ("owner", ["platform-package"], "hexalith-ci-owners/platform-package/hexalith-ci-owner.json",
+             "TestResults/shared-ci/runner-owned/platform-package", True, 5,
+             None, None, {}),
+            ("direct", (direct_after,)),
+        ], events)
+        # Fail-fast: when the first standalone owner fails, later standalone owners and direct projects never start.
+        events.clear()
+        helper.run_integration.side_effect = lambda *args, **kwargs: (events.append(("owner", args[2])), 1)[1]
+        with (mock.patch.dict(os.environ, {"CI_JOB_TIMEOUT_MINUTES": "45", "CI_JOB_STARTED_EPOCH": "123"}),
+              mock.patch.object(PIPE, "classified_projects", return_value=classified),
+              mock.patch.object(PIPE, "execute_test_projects", side_effect=direct),
+              mock.patch.object(PIPE, "integration_owner_helper", return_value=helper)):
+            with self.assertRaises(PIPE.PipelineError):
+                PIPE.run_integration_tests(prepared, repository=BUILDS, expected_state=expected)
+        self.assertEqual([("direct", (direct_before,)), ("owner", ["lifecycle-package"])], events)
+
+    def test_multi_profile_refuses_unpaired_source_and_invalid_attachment_bindings(self):
+        p1 = "test/First.IntegrationTests.csproj"
+        p2 = "test/Second.IntegrationTests.csproj"
+        self.document.update(moduleManifest="module.json", nativeBuildReuse=True)
+        classified = PIPE.TestProjects((), (p1, p2), ())
+        manifest = self.root / "module.json"
+        # Unpaired source project p2 alongside package p1.
+        manifest.write_text(json.dumps({"schema": "hexalith.module-manifest.v2", "modules": [{"tests": [
+            {"name": "first-package", "mode": "package", "executor": "mtp", "entry": p1},
+            {"name": "second-source", "mode": "source", "executor": "mtp", "entry": p2},
+        ]}]}))
+        prepared = PIPE.PreparedConfig(self.root, self.root, self.document, "Fixture.slnx", "global.json", ())
+        with self.assertRaisesRegex(PIPE.PipelineError, "no unpaired source projects"):
+            PIPE.runner_owned_project(prepared, classified)
+        # Unknown owner/attached profile in nativeAttachedProfiles.
+        manifest.write_text(json.dumps({"schema": "hexalith.module-manifest.v2", "modules": [{"tests": [
+            {"name": "first-package", "mode": "package", "executor": "mtp", "entry": p1},
+            {"name": "second-package", "mode": "package", "executor": "mtp", "entry": p2},
+        ]}]}))
+        for bad_map, pattern in (
+            ({"unknown-att": "first-package"}, "declared native package profiles"),
+            ({"second-package": "unknown-owner"}, "declared native package profiles"),
+            ({"first-package": "first-package"}, "cannot target itself"),
+            ({"second-package": "first-package", "first-package": "second-package"}, "chain/cycle"),
+        ):
+            with self.subTest(bad_map=bad_map):
+                bad_doc = dict(self.document, nativeAttachedProfiles=bad_map)
+                bad_prepared = PIPE.PreparedConfig(self.root, self.root, bad_doc, "Fixture.slnx", "global.json", ())
+                with self.assertRaisesRegex(PIPE.PipelineError, pattern):
+                    PIPE.runner_owned_project(bad_prepared, classified)
+        # Non-string / unhashable test entry must raise PipelineError, never uncaught TypeError.
+        manifest.write_text(json.dumps({"schema": "hexalith.module-manifest.v2", "modules": [{"tests": [
+            {"name": "first-package", "mode": "package", "executor": "mtp", "entry": ["unhashable"]},
+        ]}]}))
+        with self.assertRaisesRegex(PIPE.PipelineError, "well-formed native test declarations"):
+            PIPE.runner_owned_project(prepared, classified)
+
+    def test_seal_native_build_refuses_undeclared_or_source_only_attached_profiles_before_tool(self):
+        owner_project = "test/Owner.IntegrationTests.csproj"
+        source_project = "test/Source.IntegrationTests.csproj"
+        for path in (owner_project, source_project):
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("<Project />")
+        manifest = self.root / "module.json"
+        manifest.write_text(json.dumps({"schema": "hexalith.module-manifest.v2", "modules": [{"tests": [
+            {"name": "owner-package", "mode": "package", "executor": "mtp", "entry": owner_project},
+            {"name": "source-only", "mode": "source", "executor": "mtp", "entry": source_project},
+        ]}]}))
+        props = {
+            "TargetFramework": "net11.0",
+            "TargetFrameworks": "",
+            "TargetPath": str(self.root / "bin/Release/net11.0/Owner.IntegrationTests.dll"),
+            "ProjectAssetsFile": str(self.root / "obj/project.assets.json"),
+        }
+        for bad_map in (
+            {"undeclared-profile": "owner-package"},
+            {"source-only": "owner-package"},
+            {"owner-package": "source-only"},
+        ):
+            with self.subTest(bad_map=bad_map):
+                document = dict(self.document, moduleManifest="module.json", nativeBuildReuse=True,
+                                nativeAttachedProfiles=bad_map)
+                prepared = PIPE.PreparedConfig(self.root, self.root, document, "Fixture.slnx", "global.json", ())
+                with (mock.patch.dict(os.environ, {"RUNNER_TEMP": str(self.root)}),
+                      mock.patch.object(PIPE, "evaluated_properties", return_value=props),
+                      mock.patch.object(PIPE, "run_command") as run_mock):
+                    with self.assertRaisesRegex(PIPE.PipelineError, "declared native package profiles"):
+                        PIPE.seal_native_build(prepared, {owner_project, source_project}, ["-c", "Release"])
+                run_mock.assert_not_called()
+
+    def test_run_integration_tests_does_not_flush_direct_batch_on_attached_only_project(self):
+        direct_a = "test/A.Direct.IntegrationTests.csproj"
+        attached_proj = "test/B.AttachedOnly.IntegrationTests.csproj"
+        direct_b = "test/C.Direct.IntegrationTests.csproj"
+        owner_proj = "test/D.Owner.IntegrationTests.csproj"
+        self.document.update(
+            moduleManifest="module.json",
+            nativeBuildReuse=True,
+            nativeAttachedProfiles={"attached-package": "owner-package"},
+        )
+        (self.root / "module.json").write_text(json.dumps({"schema": "hexalith.module-manifest.v2", "modules": [{"tests": [
+            {"name": "owner-package", "mode": "package", "executor": "mtp", "entry": owner_proj},
+            {"name": "attached-package", "mode": "package", "executor": "mtp", "entry": attached_proj},
+        ]}]}))
+        prepared = PIPE.PreparedConfig(self.root, self.root, self.document, "Fixture.slnx", "global.json", ())
+        classified = PIPE.TestProjects((), (direct_a, attached_proj, direct_b, owner_proj), ())
+        expected = PIPE.stage_state(prepared, classified)
+        events = []
+        helper = mock.Mock()
+        helper.job_root.return_value = self.root / "temp"
+        helper.owner_slot_receipt.side_effect = lambda temp, prof: temp / "hexalith-ci-owners" / prof / "hexalith-ci-owner.json"
+        helper.derived_timeout.return_value = 900
+        helper.DEFAULT_STEP_TIMEOUT_MINUTES = 40
+        helper.run_integration.side_effect = lambda *args, **kwargs: (events.append(("owner", args[2], kwargs.get("attached_profiles"))), 0)[1]
+        with (mock.patch.dict(os.environ, {"CI_JOB_TIMEOUT_MINUTES": "45", "CI_JOB_STARTED_EPOCH": "123"}),
+              mock.patch.object(PIPE, "classified_projects", return_value=classified),
+              mock.patch.object(PIPE, "execute_test_projects", side_effect=lambda root, projects, **kw: events.append(("direct", projects))),
+              mock.patch.object(PIPE, "integration_owner_helper", return_value=helper)):
+            PIPE.run_integration_tests(prepared, repository=BUILDS, expected_state=expected)
+        self.assertEqual([
+            ("direct", (direct_a, direct_b)),
+            ("owner", ["owner-package"], ["attached-package"]),
+        ], events)
+
+    def test_finalize_integration_owner_delegates_to_finalize_all(self):
+        helper = mock.Mock()
+        helper.job_root.return_value = self.root / "temp"
+        helper.finalize_all.return_value = 0
+        with (mock.patch.dict(os.environ, {"CI_JOB_STATUS": "cancelled"}),
+              mock.patch.object(PIPE, "integration_owner_helper", return_value=helper)):
+            PIPE.finalize_integration_owner(self.root, BUILDS, "")
+        helper.finalize_all.assert_called_once_with(
+            self.root.resolve(),
+            self.root.resolve() / "TestResults/shared-ci/runner-owned",
+            job_status="cancelled",
+        )
+        helper.finalize_all.return_value = 1
+        with (mock.patch.dict(os.environ, {"CI_JOB_STATUS": "failure"}),
+              mock.patch.object(PIPE, "integration_owner_helper", return_value=helper)):
+            with self.assertRaisesRegex(PIPE.PipelineError, "cleanup failed"):
+                PIPE.finalize_integration_owner(self.root, BUILDS, "")
+
     def test_leading_dash_solution_is_passed_as_an_absolute_path(self):
         self.document["solution"] = "-consumer solution.slnx"
         solution = self.root / self.document["solution"]

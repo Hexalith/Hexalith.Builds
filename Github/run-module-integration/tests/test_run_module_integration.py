@@ -47,7 +47,8 @@ def resources(**changes):
     return value
 if 'down' in args:
     number = len(list(root.glob('actual-down-*.json'))) + 1
-    record = {'runId': owner['runId'], 'jobStatus': os.environ.get('HEXALITH_CI_JOB_STATUS'), 'args': args}
+    down_run_id = next((arg.split('=', 1)[1] for arg in args if arg.startswith('--run-id=')), owner['runId']) if os.environ.get('FAKE_DOWN_ECHO_RUN_ID') == '1' else owner['runId']
+    record = {'runId': down_run_id, 'jobStatus': os.environ.get('HEXALITH_CI_JOB_STATUS'), 'args': args}
     lock = os.environ.get('FAKE_LOCK')
     if lock:
         handle = open(lock, 'a+')
@@ -56,7 +57,7 @@ if 'down' in args:
         except BlockingIOError:
             record['locked'] = True
             (root / f'actual-down-{number}.json').write_text(json.dumps(record))
-            print(json.dumps({'runId': owner['runId'], 'outcome': {'exitCode': 'TopologyOrLifecycle', 'ruleId': 'HXR037'},
+            print(json.dumps({'runId': down_run_id, 'outcome': {'exitCode': 'TopologyOrLifecycle', 'ruleId': 'HXR037'},
                               'remainingResources': resources(unverified=True)}))
             sys.exit(3)
     if scenario == 'owned-survivor':
@@ -84,7 +85,7 @@ if 'down' in args:
         (root / f'actual-down-{number}.json').write_text(json.dumps(record))
         sys.exit(0)
     (root / f'actual-down-{number}.json').write_text(json.dumps(record))
-    print(json.dumps({'runId': owner['runId'], 'outcome': {'exitCode': 'Success'}, 'remainingResources': resources()}))
+    print(json.dumps({'runId': down_run_id, 'outcome': {'exitCode': 'Success'}, 'remainingResources': resources()}))
     sys.exit(0)
 assert 'test' in args
 receipt = pathlib.Path(next(arg.split('=', 1)[1] for arg in args if arg.startswith('--ci-owner-receipt=')))
@@ -97,8 +98,11 @@ def report(code):
 if scenario == 'shared-success':
     write_receipt()
     result = pathlib.Path(owner['stateDirectory']) / 'diagnostics' / owner['runId'] / 'test-result.json'
-    print(json.dumps({'outcome': {'exitCode': 'Success'}, 'runId': owner['runId'], 'testResultPath': str(result)}))
-    sys.exit(0)
+    payload = {'outcome': {'exitCode': 'Success'}, 'runId': owner['runId'], 'testResultPath': str(result)}
+    if 'FAKE_ATTACHED_RESULTS' in os.environ:
+        payload['attachedResults'] = json.loads(os.environ['FAKE_ATTACHED_RESULTS'])
+    print(json.dumps(payload))
+    sys.exit(int(os.environ.get('FAKE_EXIT_CODE', '0')))
 if scenario == 'success':
     write_receipt(); report('Success'); sys.exit(0)
 if scenario == 'success-without-receipt':
@@ -1863,6 +1867,751 @@ class IntegrationTests(unittest.TestCase):
                     os.kill(int(descendant), signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+
+    def test_owner_slot_receipt_allowlist_accepts_only_canonical_profile_slots(self):
+        valid_slot = helper.owner_slot_receipt(self.runner_temp, "lifecycle-package")
+        self.assertEqual(valid_slot, self.runner_temp / "hexalith-ci-owners" / "lifecycle-package" / "hexalith-ci-owner.json")
+        _, checked, _ = helper.checked_paths(self.root, valid_slot, self.evidence)
+        self.assertEqual(checked, valid_slot)
+        _, checked_legacy, _ = helper.checked_paths(self.root, self.receipt, self.evidence)
+        self.assertEqual(checked_legacy, self.receipt)
+        bad_paths = [
+            self.runner_temp / "alternate.json",
+            self.runner_temp / "hexalith-ci-owners" / "hexalith-ci-owner.json",
+            self.runner_temp / "hexalith-ci-owners" / "UpperCase" / "hexalith-ci-owner.json",
+            self.runner_temp / "hexalith-ci-owners" / "1bad" / "hexalith-ci-owner.json",
+            self.runner_temp / "hexalith-ci-owners" / ("a" * 64) / "hexalith-ci-owner.json",
+            self.runner_temp / "hexalith-ci-owners" / "valid-slot" / "other.json",
+            self.runner_temp / "hexalith-ci-owners" / "a" / "b" / "hexalith-ci-owner.json",
+            self.runner_temp / "hexalith-ci-owners" / ".." / "hexalith-ci-owner.json",
+        ]
+        for candidate in bad_paths:
+            with self.subTest(candidate=candidate), self.assertRaises(ValueError):
+                helper.checked_paths(self.root, candidate, self.evidence)
+        outside = self.root / "outside-slots"
+        outside.mkdir()
+        (self.runner_temp / "hexalith-ci-owners").symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            helper.checked_paths(self.root, valid_slot, self.evidence)
+
+    def test_shared_runner_forwards_attach_profile_verifies_and_retains_per_profile_reports(self):
+        private = self.runner_temp / "hexalith-native-build-multi" / "prepared"
+        private.mkdir(parents=True)
+        receipt_path = private / "receipt.json"
+        receipt_path.write_text("prepared-receipt")
+        digest = hashlib.sha256(receipt_path.read_bytes()).hexdigest()
+        (self.root / "module.json").write_text(json.dumps({"modules": [{"tests": [
+            {"name": "lifecycle-package", "mode": "package"},
+            {"name": "attached-lifecycle-package", "mode": "package"},
+        ]}]}))
+        base_env = {"CI_PREPARED_NATIVE_BUILD": str(receipt_path), "CI_PREPARED_NATIVE_BUILD_SHA256": digest}
+
+        def trx_bytes(outcomes):
+            rows = "".join(f'<UnitTestResult testId="t-{idx}" outcome="{outcome}" />'
+                           for idx, outcome in enumerate(outcomes))
+            passed = sum(1 for outcome in outcomes if outcome == "Passed")
+            failed = sum(1 for outcome in outcomes if outcome == "Failed")
+            not_executed = sum(1 for outcome in outcomes if outcome == "NotExecuted")
+            return (f'<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+                    f'<Results>{rows}</Results><ResultSummary outcome="{"Completed" if failed == 0 else "Failed"}">'
+                    f'<Counters total="{len(outcomes)}" executed="{len(outcomes) - not_executed}" '
+                    f'passed="{passed}" failed="{failed}" notExecuted="{not_executed}" />'
+                    f'</ResultSummary></TestRun>').encode()
+
+        for case in ("exact", "attached-below-floor", "attached-skipped", "attached-tampered-trx",
+                     "attached-missing-result", "attached-wrong-profile", "attached-foreign-owner",
+                     "attached-failed-retains-both"):
+            with self.subTest(case=case):
+                self.reset_job_records()
+                shutil.rmtree(self.runner_temp / "hexalith-ci-owners", ignore_errors=True)
+                shutil.rmtree(self.root / "TestResults", ignore_errors=True)
+                slot_receipt = helper.owner_slot_receipt(self.runner_temp, "lifecycle-package")
+                owner_evidence = self.root / "TestResults" / "shared-ci" / "runner-owned" / "lifecycle-package"
+                attached_evidence = self.root / "TestResults" / "shared-ci" / "runner-owned" / "attached-lifecycle-package"
+                owner_dir, owner_result, _ = self.published_diagnostics()
+                owner_file = owner_dir / "owner.json"
+                owner_file.write_text(json.dumps({**self.owner, "selectedTest": {
+                    "name": "lifecycle-package", "mode": "package", "executor": "mtp",
+                }}))
+                owner_file.chmod(0o600)
+                owner_trx = trx_bytes(["Passed", "Passed", "Passed"])
+                owner_sha = hashlib.sha256(owner_trx).hexdigest()
+                owner_trx_file = owner_dir / f"native-{owner_sha}.trx"
+                owner_trx_file.write_bytes(owner_trx)
+                owner_trx_file.chmod(0o600)
+                owner_result["terminal"].update(outcome="passed", cause="tests-completed")
+                owner_result["diagnostics"] = [ref for ref in owner_result["diagnostics"] if ref["id"] != "native-report"]
+                owner_result["diagnostics"].append({"id": "native-report", "classification": "internal", "redacted": True,
+                                                    "reference": owner_trx_file.name, "contentIdentity": "sha256:" + owner_sha})
+                self.publish_result(owner_dir, owner_result)
+
+                attached_run_id = "d" * 32
+                attached_attempt_id = "e" * 32
+                attached_dir = self.state / "diagnostics" / attached_run_id
+                shutil.rmtree(attached_dir, ignore_errors=True)
+                attached_dir.mkdir(parents=True)
+                attached_outcomes = (
+                    ["Passed"] if case == "attached-below-floor"
+                    else ["Passed", "NotExecuted"] if case == "attached-skipped"
+                    else ["Passed", "Failed"] if case == "attached-failed-retains-both"
+                    else ["Passed", "Passed"]
+                )
+                attached_trx = trx_bytes(attached_outcomes)
+                attached_sha = hashlib.sha256(attached_trx).hexdigest()
+                attached_trx_file = attached_dir / f"native-{attached_sha}.trx"
+                attached_trx_file.write_bytes(attached_trx if case != "attached-tampered-trx" else attached_trx + b"\n")
+                attached_trx_file.chmod(0o600)
+                attached_lifecycle = json.dumps({"runId": attached_run_id, "outcome": "passed"}).encode()
+                attached_lifecycle_sha = hashlib.sha256(attached_lifecycle).hexdigest()
+                attached_lifecycle_file = attached_dir / f"lifecycle-{attached_lifecycle_sha}.json"
+                attached_lifecycle_file.write_bytes(attached_lifecycle)
+                attached_lifecycle_file.chmod(0o600)
+                attached_result = {
+                    "schema": "hexalith.test-result.v1",
+                    "policyId": "hexalith.platform.candidate-and-attachment-policy.v1",
+                    "bindings": {
+                        "run": {
+                            "runId": attached_run_id,
+                            "ownerRunId": "f" * 32 if case == "attached-foreign-owner" else self.owner["runId"],
+                            "attemptId": attached_attempt_id,
+                            "environmentId": self.owner["environmentId"],
+                            "role": "attached",
+                        },
+                        "environment": {
+                            "mode": "package",
+                            "executionContext": self.owner["executionContext"],
+                        },
+                    },
+                    "terminal": {
+                        "outcome": "failed" if case == "attached-failed-retains-both" else "passed",
+                        "cause": "test-failure" if case == "attached-failed-retains-both" else "tests-completed",
+                    },
+                    "diagnostics": [
+                        {"id": "lifecycle", "classification": "internal", "redacted": True,
+                         "reference": attached_lifecycle_file.name, "contentIdentity": "sha256:" + attached_lifecycle_sha},
+                        {"id": "native-report", "classification": "internal", "redacted": True,
+                         "reference": attached_trx_file.name, "contentIdentity": "sha256:" + attached_sha},
+                    ],
+                }
+                if case != "attached-missing-result":
+                    self.publish_result(attached_dir, attached_result)
+
+                attachment_record = {
+                    "originalAttachmentRequestId": "9" * 32,
+                    "environmentId": self.owner["environmentId"],
+                    "ownerRunId": self.owner["runId"],
+                    "attachedRunId": attached_run_id,
+                    "outcome": "failed" if case == "attached-failed-retains-both" else "passed",
+                    "endReason": "terminal-outcome",
+                    "termination": {"leftoverWorkIds": [], "failures": []},
+                    "execution": {
+                        "profile": "other-package" if case == "attached-wrong-profile" else "attached-lifecycle-package",
+                        "mode": "package",
+                        "attemptId": attached_attempt_id,
+                    },
+                }
+                attachments_file = owner_dir / "attachments.json"
+                attachments_file.write_text(json.dumps({
+                    "schema": helper.ATTACHMENTS_SCHEMA,
+                    "ownerRunId": self.owner["runId"],
+                    "attachments": [attachment_record],
+                }))
+                attachments_file.chmod(0o600)
+
+                relayed_attached = [{
+                    "profile": "attached-lifecycle-package",
+                    "status": "failed" if case == "attached-failed-retains-both" else "completed",
+                    "outcome": {"exitCode": "ProductOrTest" if case == "attached-failed-retains-both" else "Success"},
+                    "diagnostics": [],
+                    "runId": attached_run_id,
+                    "attachment": attachment_record,
+                    "testResultPath": str(attached_dir / "test-result.json"),
+                }]
+                extra_env = {
+                    **base_env,
+                    "FAKE_ATTACHED_RESULTS": json.dumps(relayed_attached),
+                    "FAKE_EXIT_CODE": "1" if case == "attached-failed-retains-both" else "0",
+                }
+                with (patch.dict(os.environ, extra_env), self.fake_tool("shared-success"),
+                      patch.object(helper, "verify_tool"), patch.object(helper, "verify_preparation")):
+                    code = helper.run_integration(
+                        self.root, "module.json", ["lifecycle-package"], slot_receipt, owner_evidence,
+                        timeout=60, prepared_native_build=True, minimum_tests=3,
+                        attached_profiles=["attached-lifecycle-package"],
+                        attached_minimum_tests={"attached-lifecycle-package": 2},
+                        attached_evidence={"attached-lifecycle-package": attached_evidence},
+                    )
+                self.assertEqual(code, 0 if case == "exact" else 1)
+                arguments = json.loads((self.root / "actual-tool-args.json").read_text())
+                self.assertIn("--attach-profile=attached-lifecycle-package", arguments)
+                self.assertIn("--ci-owner-receipt=" + str(slot_receipt), arguments)
+                self.assertEqual([self.owner["runId"]], [record["runId"] for record in self.downs()])
+                if case in ("exact", "attached-failed-retains-both"):
+                    self.assertTrue((owner_evidence / "test-result.json").is_file())
+                    self.assertTrue((owner_evidence / owner_trx_file.name).is_file())
+                    self.assertTrue((attached_evidence / "test-result.json").is_file())
+                    self.assertTrue((attached_evidence / attached_trx_file.name).is_file())
+
+    def test_finalize_all_cleans_every_slot_even_when_an_earlier_slot_fails(self):
+        evidence_root = self.root / "TestResults" / "shared-ci" / "runner-owned"
+        first_slot = helper.owner_slot_receipt(self.runner_temp, "alpha-package")
+        second_slot = helper.owner_slot_receipt(self.runner_temp, "beta-package")
+        for slot, run_id in ((first_slot, "1" * 32), (second_slot, "2" * 32)):
+            slot.parent.mkdir(parents=True, exist_ok=True)
+            slot.write_text(json.dumps({**self.owner, "runId": run_id}))
+            slot.chmod(0o600)
+        attempted = []
+
+        def fake_finalize(root, receipt, evidence, timeout=helper.DOWN_TIMEOUT_SECONDS, job_status=""):
+            attempted.append((receipt.parent.name, evidence.name, job_status))
+            return 1 if receipt == first_slot else 0
+
+        with patch.object(helper, "finalize", side_effect=fake_finalize):
+            self.assertEqual(helper.finalize_all(self.root, evidence_root, job_status="cancelled"), 1)
+        self.assertEqual(attempted, [("alpha-package", "alpha-package", "cancelled"),
+                                     ("beta-package", "beta-package", "cancelled")])
+        # All slots succeed -> returns 0.
+        attempted.clear()
+        with patch.object(helper, "finalize", return_value=0) as finalize_mock:
+            self.assertEqual(helper.finalize_all(self.root, evidence_root, job_status="success"), 0)
+        self.assertEqual(finalize_mock.call_count, 2)
+        # Symlinked slot root fails closed.
+        shutil.rmtree(self.runner_temp / "hexalith-ci-owners")
+        outside = self.root / "outside-owners"
+        outside.mkdir()
+        (self.runner_temp / "hexalith-ci-owners").symlink_to(outside, target_is_directory=True)
+        self.assertEqual(helper.finalize_all(self.root, evidence_root, job_status="failure"), 1)
+
+    def test_multi_slot_cancellation_defers_cleanup_and_finalize_all_drains_and_retains_both_slots(self):
+        private = self.runner_temp / "hexalith-native-build-cancel" / "prepared"
+        private.mkdir(parents=True)
+        prepared_receipt = private / "receipt.json"
+        prepared_receipt.write_text("prepared-receipt")
+        prepared_digest = hashlib.sha256(prepared_receipt.read_bytes()).hexdigest()
+        (self.root / "module.json").write_text(json.dumps({"modules": [{"tests": [
+            {"name": "platform-package", "mode": "package"},
+            {"name": "lifecycle-package", "mode": "package"},
+            {"name": "attached-lifecycle-package", "mode": "package"},
+        ]}]}))
+        prepared_env = {"CI_PREPARED_NATIVE_BUILD": str(prepared_receipt), "CI_PREPARED_NATIVE_BUILD_SHA256": prepared_digest}
+        evidence_root = self.root / "TestResults" / "shared-ci" / "runner-owned"
+
+        def write_owner_diagnostics(owner_record, profile_name, trx_count, *, terminal_outcome="passed", terminal_cause="tests-completed"):
+            directory = self.state / "diagnostics" / owner_record["runId"]
+            directory.mkdir(parents=True, exist_ok=True)
+            owner_file = directory / "owner.json"
+            owner_file.write_text(json.dumps({**owner_record, "selectedTest": {
+                "name": profile_name, "mode": "package", "executor": "mtp",
+            }}))
+            owner_file.chmod(0o600)
+            rows = "".join(f'<UnitTestResult testId="t-{idx}" outcome="Passed" />' for idx in range(trx_count))
+            trx = (f'<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+                   f'<Results>{rows}</Results><ResultSummary outcome="Completed">'
+                   f'<Counters total="{trx_count}" executed="{trx_count}" passed="{trx_count}" failed="0" />'
+                   f'</ResultSummary></TestRun>').encode()
+            trx_sha = hashlib.sha256(trx).hexdigest()
+            trx_file = directory / f"native-{trx_sha}.trx"
+            trx_file.write_bytes(trx)
+            trx_file.chmod(0o600)
+            lifecycle = json.dumps({"runId": owner_record["runId"], "outcome": terminal_outcome}).encode()
+            lc_sha = hashlib.sha256(lifecycle).hexdigest()
+            lc_file = directory / f"lifecycle-{lc_sha}.json"
+            lc_file.write_bytes(lifecycle)
+            lc_file.chmod(0o600)
+            result_doc = {
+                "schema": "hexalith.test-result.v1",
+                "policyId": "hexalith.platform.candidate-and-attachment-policy.v1",
+                "bindings": {
+                    "run": {
+                        "runId": owner_record["runId"],
+                        "ownerRunId": owner_record["runId"],
+                        "attemptId": owner_record["attemptId"],
+                        "environmentId": owner_record["environmentId"],
+                        "role": "owner",
+                    },
+                    "environment": {
+                        "mode": "package",
+                        "executionContext": owner_record["executionContext"],
+                    },
+                },
+                "terminal": {"outcome": terminal_outcome, "cause": terminal_cause},
+                "diagnostics": [
+                    {"id": "lifecycle", "classification": "internal", "redacted": True,
+                     "reference": lc_file.name, "contentIdentity": "sha256:" + lc_sha},
+                    {"id": "native-report", "classification": "internal", "redacted": True,
+                     "reference": trx_file.name, "contentIdentity": "sha256:" + trx_sha},
+                ],
+            }
+            self.publish_result(directory, result_doc)
+            return directory, trx_file.name
+
+        # Slot 1: platform-package completes cleanly.
+        owner1 = {**self.owner, "runId": "1" * 32, "attemptId": "2" * 32, "environmentId": "3" * 32}
+        _, slot1_trx = write_owner_diagnostics(owner1, "platform-package", 2)
+        slot1_receipt = helper.owner_slot_receipt(self.runner_temp, "platform-package")
+        slot1_evidence = evidence_root / "platform-package"
+        with (patch.dict(os.environ, prepared_env), self.fake_tool("shared-success", FAKE_CI_OWNER=json.dumps(owner1)),
+              patch.object(helper, "verify_tool"), patch.object(helper, "verify_preparation")):
+            self.assertEqual(
+                helper.run_integration(self.root, "module.json", ["platform-package"], slot1_receipt, slot1_evidence,
+                                       timeout=60, prepared_native_build=True, minimum_tests=2),
+                0,
+            )
+        self.assertEqual([owner1["runId"]], [record["runId"] for record in self.downs()])
+
+        # Slot 2: lifecycle-package with attached-lifecycle-package is interrupted mid-run by SIGINT.
+        owner2 = {**self.owner, "runId": "4" * 32, "attemptId": "5" * 32, "environmentId": "6" * 32}
+        owner2_dir, slot2_trx = write_owner_diagnostics(owner2, "lifecycle-package", 2, terminal_outcome="cancelled", terminal_cause="run-cancelled")
+        attached_run_id = "7" * 32
+        attached_attempt_id = "8" * 32
+        attached_dir = self.state / "diagnostics" / attached_run_id
+        attached_dir.mkdir(parents=True, exist_ok=True)
+        attached_trx = (b'<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+                        b'<Results><UnitTestResult testId="a-0" outcome="Passed" /></Results>'
+                        b'<ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="1" failed="0" />'
+                        b'</ResultSummary></TestRun>')
+        attached_trx_sha = hashlib.sha256(attached_trx).hexdigest()
+        attached_trx_file = attached_dir / f"native-{attached_trx_sha}.trx"
+        attached_trx_file.write_bytes(attached_trx)
+        attached_trx_file.chmod(0o600)
+        attached_result_doc = {
+            "schema": "hexalith.test-result.v1",
+            "policyId": "hexalith.platform.candidate-and-attachment-policy.v1",
+            "bindings": {
+                "run": {
+                    "runId": attached_run_id,
+                    "ownerRunId": owner2["runId"],
+                    "attemptId": attached_attempt_id,
+                    "environmentId": owner2["environmentId"],
+                    "role": "attached",
+                },
+                "environment": {
+                    "mode": "package",
+                    "executionContext": owner2["executionContext"],
+                },
+            },
+            "terminal": {"outcome": "withdrawn", "cause": "ci-job-cancelled"},
+            "diagnostics": [
+                {"id": "native-report", "classification": "internal", "redacted": True,
+                 "reference": attached_trx_file.name, "contentIdentity": "sha256:" + attached_trx_sha},
+            ],
+        }
+        self.publish_result(attached_dir, attached_result_doc)
+        attachments_file = owner2_dir / "attachments.json"
+        attachments_file.write_text(json.dumps({
+            "schema": helper.ATTACHMENTS_SCHEMA,
+            "ownerRunId": owner2["runId"],
+            "attachments": [{
+                "originalAttachmentRequestId": "9" * 32,
+                "environmentId": owner2["environmentId"],
+                "ownerRunId": owner2["runId"],
+                "attachedRunId": attached_run_id,
+                "outcome": "withdrawn",
+                "execution": {
+                    "profile": "attached-lifecycle-package",
+                    "mode": "package",
+                    "attemptId": attached_attempt_id,
+                },
+            }],
+        }))
+        attachments_file.chmod(0o600)
+
+        slot2_receipt = helper.owner_slot_receipt(self.runner_temp, "lifecycle-package")
+        slot2_evidence = evidence_root / "lifecycle-package"
+        attached_evidence = evidence_root / "attached-lifecycle-package"
+        (self.root / "actual-tool-ready").unlink(missing_ok=True)
+
+        def send_sigint():
+            self.wait_for(self.root / "actual-tool-ready")
+            os.kill(os.getpid(), signal.SIGINT)
+
+        canceller = threading.Thread(target=send_sigint, daemon=True)
+        started = time.monotonic()
+        with (patch.dict(os.environ, prepared_env), self.fake_tool("wait", FAKE_CI_OWNER=json.dumps(owner2)),
+              patch.object(helper, "verify_tool"), patch.object(helper, "verify_preparation")):
+            canceller.start()
+            code = helper.run_integration(
+                self.root, "module.json", ["lifecycle-package"], slot2_receipt, slot2_evidence,
+                timeout=60, prepared_native_build=True, minimum_tests=2,
+                attached_profiles=["attached-lifecycle-package"],
+                attached_minimum_tests={"attached-lifecycle-package": 1},
+                attached_evidence={"attached-lifecycle-package": attached_evidence},
+            )
+            canceller.join(timeout=10)
+        self.assertEqual(code, 130)
+        self.assertLess(time.monotonic() - started, helper.CANCELLATION_FINAL_SECONDS)
+        # Slot 2 cleanup is deferred to the always() finalizer, so only slot 1 has run down so far.
+        self.assertEqual([owner1["runId"]], [record["runId"] for record in self.downs()])
+
+        # Run the REAL unmocked finalize_all across both slots.
+        with (self.fake_tool("shared-success", FAKE_DOWN_ECHO_RUN_ID="1"),
+              patch.object(helper, "verify_tool")):
+            self.assertEqual(helper.finalize_all(self.root, evidence_root, job_status="cancelled"), 0)
+
+        finalizer_downs = [record for record in self.downs() if record["jobStatus"] == "cancelled"]
+        self.assertEqual({owner1["runId"], owner2["runId"]}, {record["runId"] for record in finalizer_downs})
+        for slot_dir in (slot1_evidence, slot2_evidence):
+            cleanups = sorted(slot_dir.glob("cleanup-*.json"))
+            self.assertTrue(cleanups, f"Missing cleanup records in {slot_dir}")
+            latest = json.loads(cleanups[-1].read_text())
+            self.assertTrue(latest["verified"])
+            self.assertEqual(latest["jobStatus"], "cancelled")
+        self.assertTrue((slot1_evidence / "test-result.json").is_file())
+        self.assertTrue((slot1_evidence / slot1_trx).is_file())
+        self.assertTrue((slot2_evidence / "test-result.json").is_file())
+        self.assertTrue((slot2_evidence / "attachments.json").is_file())
+        self.assertTrue((slot2_evidence / slot2_trx).is_file())
+        self.assertTrue((attached_evidence / "test-result.json").is_file())
+        self.assertTrue((attached_evidence / attached_trx_file.name).is_file())
+
+    def test_finalize_all_legacy_unmocked_isolation_priority_shared_deadline_and_idle_validation(self):
+        evidence_root = self.root / "TestResults" / "shared-ci" / "runner-owned"
+        # Idle invalid job_status must still raise ValueError.
+        with self.assertRaisesRegex(ValueError, "unsupported CI finalizer job status"):
+            helper.finalize_all(self.root, evidence_root, job_status="bogus")
+
+        # Unmocked finalize_all on legacy $RUNNER_TEMP/hexalith-ci-owner.json.
+        legacy = self.runner_temp / helper.OWNER_RECEIPT
+        legacy.write_text(json.dumps(self.owner))
+        legacy.chmod(0o600)
+        with (self.fake_tool("shared-success", FAKE_DOWN_ECHO_RUN_ID="1"),
+              patch.object(helper, "verify_tool")):
+            self.assertEqual(helper.finalize_all(self.root, evidence_root, job_status="cancelled"), 0)
+        self.assertEqual([self.owner["runId"]], [record["runId"] for record in self.downs()])
+        cleanups = sorted(evidence_root.glob("cleanup-*.json"))
+        self.assertTrue(cleanups)
+        self.assertTrue(json.loads(cleanups[-1].read_text())["verified"])
+
+        # Exception isolation across legacy + slots, and unfinalized-first priority with shared monotonic deadline.
+        alpha_slot = helper.owner_slot_receipt(self.runner_temp, "alpha-package")
+        beta_slot = helper.owner_slot_receipt(self.runner_temp, "beta-package")
+        for slot, run_id in ((alpha_slot, "a" * 32), (beta_slot, "b" * 32)):
+            slot.parent.mkdir(parents=True, exist_ok=True)
+            slot.write_text(json.dumps({**self.owner, "runId": run_id}))
+            slot.chmod(0o600)
+        # Mark alpha-package as already cleaned; legacy already has verified cleanup above; beta-package is unfinalized.
+        alpha_evidence = evidence_root / "alpha-package"
+        helper.write_cleanup_record(alpha_evidence, {
+            "schema": helper.CLEANUP_SCHEMA,
+            "status": "completed",
+            "executionContext": helper.ci_context(),
+            "jobStatus": "",
+            "verified": True,
+        })
+
+        order = []
+        observed_timeouts = []
+        clock = [100.0]
+
+        def fake_monotonic():
+            return clock[0]
+
+        def fake_finalize(root, receipt, evidence, timeout=helper.DOWN_TIMEOUT_SECONDS, job_status=""):
+            label = "legacy" if receipt == legacy else receipt.parent.name
+            order.append(label)
+            observed_timeouts.append(timeout)
+            clock[0] += 4.0
+            if label == "beta-package":
+                raise OSError("boom")
+            return 0
+
+        with (patch.object(helper.time, "monotonic", side_effect=fake_monotonic),
+              patch.object(helper, "finalize", side_effect=fake_finalize)):
+            # Timeout of 10s: beta-package runs first (unfinalized, gets 10s, raises OSError, advances clock +4s),
+            # then legacy (gets 6s, advances +4s), then alpha-package (gets 2s, advances +4s).
+            self.assertEqual(helper.finalize_all(self.root, evidence_root, timeout=10, job_status="cancelled"), 1)
+        self.assertEqual(order, ["beta-package", "legacy", "alpha-package"])
+        self.assertEqual(observed_timeouts, [10, 6, 2])
+
+        # When the shared monotonic deadline is exhausted by an earlier slot, remaining slots fail closed without running.
+        order.clear()
+        clock[0] = 200.0
+
+        def slow_finalize(root, receipt, evidence, timeout=helper.DOWN_TIMEOUT_SECONDS, job_status=""):
+            label = "legacy" if receipt == legacy else receipt.parent.name
+            order.append(label)
+            clock[0] += 12.0
+            return 0
+
+        with (patch.object(helper.time, "monotonic", side_effect=fake_monotonic),
+              patch.object(helper, "finalize", side_effect=slow_finalize)):
+            self.assertEqual(helper.finalize_all(self.root, evidence_root, timeout=10, job_status="cancelled"), 1)
+        self.assertEqual(order, ["beta-package"])
+
+    def test_finalize_protects_attached_run_id_process_until_exact_down(self):
+        attached_run_id = "e" * 32
+        owner_dir = self.state / "diagnostics" / self.owner["runId"]
+        owner_dir.mkdir(parents=True, exist_ok=True)
+        attachments_file = owner_dir / "attachments.json"
+        attachments_file.write_text(json.dumps({
+            "schema": helper.ATTACHMENTS_SCHEMA,
+            "ownerRunId": self.owner["runId"],
+            "attachments": [{
+                "originalAttachmentRequestId": "9" * 32,
+                "environmentId": self.owner["environmentId"],
+                "ownerRunId": self.owner["runId"],
+                "attachedRunId": attached_run_id,
+                "outcome": None,
+            }],
+        }))
+        attachments_file.chmod(0o600)
+        receipt = self.runner_temp / helper.OWNER_RECEIPT
+        receipt.write_text(json.dumps(self.owner))
+        receipt.chmod(0o600)
+
+        # Spawn a real session leader (gate) -> tool (direct child) -> attached child (grandchild tagged with attachedRunId).
+        pid_file = self.root / "attached-child.pid"
+        tool_script = (
+            "import os, pathlib, subprocess, sys, time\n"
+            "env = {**os.environ, 'HEXALITH_G4_RUN_ID': sys.argv[1]}\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], env=env)\n"
+            "pathlib.Path(sys.argv[2]).write_text(str(child.pid))\n"
+            "time.sleep(60)\n"
+        )
+        launcher = subprocess.Popen(
+            [sys.executable, "-c", (
+                "import subprocess, sys, time\n"
+                "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], sys.argv[3]])\n"
+                "time.sleep(60)\n"
+            ), tool_script, attached_run_id, str(pid_file)],
+            start_new_session=True,
+        )
+        try:
+            self.wait_for(pid_file)
+            attached_pid = int(pid_file.read_text().strip())
+            record = helper.write_process_record(receipt, helper.ci_context(), launcher.pid)
+            self.assertIn(attached_run_id, helper.verified_attached_run_ids(self.owner))
+            # Verify unowned_survivors leaves the attached child protected when attachedRunId is included.
+            protected = {self.owner["runId"], *helper.verified_attached_run_ids(self.owner)}
+            self.assertNotIn(attached_pid, helper.unowned_survivors(record, protected))
+
+            observed_alive_at_down = []
+
+            def check_alive_in_down(*args, **kwargs):
+                observed_alive_at_down.append(helper.process_identity(attached_pid) is not None)
+                return 0
+
+            with (patch.object(helper, "verify_tool"),
+                  patch.object(helper, "exact_down", side_effect=check_alive_in_down)):
+                self.assertEqual(helper.finalize(self.root, receipt, self.evidence, job_status="cancelled"), 0)
+            self.assertEqual(observed_alive_at_down, [True])
+        finally:
+            try:
+                if pid_file.exists():
+                    os.kill(int(pid_file.read_text().strip()), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                launcher.kill()
+                launcher.wait(timeout=5)
+            except OSError:
+                pass
+
+    def test_run_integration_prelaunch_guards_and_strict_attached_verification_and_retention(self):
+        (self.root / "module.json").write_text(json.dumps({"modules": [{"tests": [
+            {"name": "lifecycle-package", "mode": "package"},
+            {"name": "attached-one", "mode": "package"},
+            {"name": "attached-two", "mode": "package"},
+        ]}]}))
+        slot_receipt = helper.owner_slot_receipt(self.runner_temp, "lifecycle-package")
+        evidence_root = self.root / "TestResults" / "shared-ci" / "runner-owned"
+        owner_evidence = evidence_root / "lifecycle-package"
+        att_one_evidence = evidence_root / "attached-one"
+
+        # 1. Pre-launch ValueError guards in run_integration.
+        with self.assertRaisesRegex(ValueError, "at least one owner profile"):
+            helper.run_integration(self.root, "module.json", [], slot_receipt, owner_evidence,
+                                   attached_profiles=["attached-one"])
+        with self.assertRaisesRegex(ValueError, "qualification owners"):
+            helper.run_integration(self.root, "module.json", ["lifecycle-package"], slot_receipt, owner_evidence,
+                                   owners=["eventstore"], attached_profiles=["attached-one"])
+        with self.assertRaisesRegex(ValueError, "require prepared_native_build"):
+            helper.run_integration(self.root, "module.json", ["lifecycle-package"], slot_receipt, owner_evidence,
+                                   prepared_native_build=False, attached_profiles=["attached-one"],
+                                   attached_minimum_tests={"attached-one": 1})
+        for bad_mins in ({"unknown": 1}, {"attached-one": 0}, {"attached-one": True}):
+            with self.subTest(bad_mins=bad_mins):
+                with self.assertRaises(ValueError):
+                    helper.run_integration(self.root, "module.json", ["lifecycle-package"], slot_receipt, owner_evidence,
+                                           prepared_native_build=True, attached_profiles=["attached-one"],
+                                           attached_minimum_tests=bad_mins)
+        # Colliding attached_evidence with owner evidence or sibling attached evidence.
+        with self.assertRaisesRegex(ValueError, "distinct from owner and sibling evidence"):
+            helper.run_integration(self.root, "module.json", ["lifecycle-package"], slot_receipt, owner_evidence,
+                                   attached_profiles=["attached-one"],
+                                   attached_evidence={"attached-one": owner_evidence})
+        with self.assertRaisesRegex(ValueError, "distinct from owner and sibling evidence"):
+            helper.run_integration(self.root, "module.json", ["lifecycle-package"], slot_receipt, owner_evidence,
+                                   attached_profiles=["attached-one", "attached-two"],
+                                   attached_evidence={"attached-one": att_one_evidence, "attached-two": att_one_evidence})
+        with self.assertRaisesRegex(ValueError, "TestResults"):
+            helper.run_integration(self.root, "module.json", ["lifecycle-package"], slot_receipt, owner_evidence,
+                                   attached_profiles=["attached-one"],
+                                   attached_evidence={"attached-one": self.root / "outside"})
+
+        # 2. validate_diagnostic_attached rejects missing/owner-matching attemptId even when attempt_id=None.
+        attached_run_id = "c" * 32
+        base_attached_doc = {
+            "schema": "hexalith.test-result.v1",
+            "policyId": "hexalith.platform.candidate-and-attachment-policy.v1",
+            "bindings": {
+                "run": {
+                    "runId": attached_run_id,
+                    "ownerRunId": self.owner["runId"],
+                    "attemptId": self.owner["attemptId"],
+                    "environmentId": self.owner["environmentId"],
+                    "role": "attached",
+                },
+                "environment": {"mode": "package", "executionContext": self.owner["executionContext"]},
+            },
+            "terminal": {"outcome": "passed", "cause": "tests-completed"},
+            "diagnostics": [],
+        }
+        with self.assertRaisesRegex(ValueError, "foreign result"):
+            helper.validate_diagnostic_attached(base_attached_doc, self.owner, attached_run_id, None)
+        bad_attempt_doc = json.loads(json.dumps(base_attached_doc))
+        bad_attempt_doc["bindings"]["run"]["attemptId"] = "not-hex"
+        with self.assertRaisesRegex(ValueError, "foreign result"):
+            helper.validate_diagnostic_attached(bad_attempt_doc, self.owner, attached_run_id, None)
+
+        # 3. retain_attached_artifacts: strict allowlist (no fallthrough), collision, duplicates, malformed entry, digest-before-write.
+        attached_attempt_id = "d" * 32
+        attached_dir = self.state / "diagnostics" / attached_run_id
+        attached_dir.mkdir(parents=True, exist_ok=True)
+        valid_attached_doc = json.loads(json.dumps(base_attached_doc))
+        valid_attached_doc["bindings"]["run"]["attemptId"] = attached_attempt_id
+        self.publish_result(attached_dir, valid_attached_doc)
+        entry_one = {
+            "ownerRunId": self.owner["runId"],
+            "environmentId": self.owner["environmentId"],
+            "attachedRunId": attached_run_id,
+            "execution": {"profile": "attached-one", "mode": "package", "attemptId": attached_attempt_id},
+        }
+        doc = {"schema": helper.ATTACHMENTS_SCHEMA, "ownerRunId": self.owner["runId"], "attachments": [entry_one]}
+        # No fallthrough from attached_evidence to slot_evidence_root.
+        with self.assertRaisesRegex(ValueError, "allowlist"):
+            helper.retain_attached_artifacts(self.owner, doc, owner_evidence,
+                                             attached_evidence={}, slot_evidence_root=evidence_root)
+        # Collision with owner evidence.
+        with self.assertRaisesRegex(ValueError, "collides"):
+            helper.retain_attached_artifacts(self.owner, doc, owner_evidence,
+                                             attached_evidence={"attached-one": owner_evidence})
+        # Collision with existing sibling owner slot directory.
+        sibling_slot = helper.owner_slot_receipt(self.runner_temp, "attached-one")
+        sibling_slot.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with self.assertRaisesRegex(ValueError, "collides"):
+                helper.retain_attached_artifacts(self.owner, doc, owner_evidence, slot_evidence_root=evidence_root)
+        finally:
+            shutil.rmtree(sibling_slot.parent)
+        # Malformed non-dict entry refused.
+        with self.assertRaisesRegex(ValueError, "malformed"):
+            helper.retain_attached_artifacts(self.owner, {**doc, "attachments": ["bad"]}, owner_evidence,
+                                             slot_evidence_root=evidence_root)
+        # Duplicate profile refused.
+        dup_entry = {**entry_one, "attachedRunId": "f" * 32}
+        with self.assertRaisesRegex(ValueError, "duplicate attached profile"):
+            helper.retain_attached_artifacts(self.owner, {**doc, "attachments": [entry_one, dup_entry]}, owner_evidence,
+                                             slot_evidence_root=evidence_root)
+        # Tampered declared diagnostic fails BEFORE writing test-result.json.
+        bad_diag_sha = "0" * 64
+        bad_lc = attached_dir / f"lifecycle-{bad_diag_sha}.json"
+        bad_lc.write_bytes(b'{"runId": "mismatch"}')
+        bad_lc.chmod(0o600)
+        tampered_attached_doc = {
+            **valid_attached_doc,
+            "diagnostics": [{"id": "lifecycle", "classification": "internal", "redacted": True,
+                             "reference": bad_lc.name, "contentIdentity": "sha256:" + bad_diag_sha}],
+        }
+        self.publish_result(attached_dir, tampered_attached_doc)
+        fresh_dest = evidence_root / "attached-one-tampered"
+        with self.assertRaisesRegex(ValueError, "content identity"):
+            helper.retain_attached_artifacts(self.owner, doc, owner_evidence,
+                                             attached_evidence={"attached-one": fresh_dest})
+        self.assertFalse((fresh_dest / "test-result.json").exists())
+
+        # 4. Strict verify_shared_owner_result checks.
+        owner_dir = self.state / "diagnostics" / self.owner["runId"]
+        owner_dir.mkdir(parents=True, exist_ok=True)
+        owner_file = owner_dir / "owner.json"
+        owner_file.write_text(json.dumps({**self.owner, "selectedTest": {"name": "lifecycle-package", "mode": "package", "executor": "mtp"}}))
+        owner_file.chmod(0o600)
+        trx = (b'<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+               b'<Results><UnitTestResult testId="t1" outcome="Passed" /></Results>'
+               b'<ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="1" failed="0" /></ResultSummary></TestRun>')
+        trx_sha = hashlib.sha256(trx).hexdigest()
+        for target_dir, run_id, att_id, role in (
+            (owner_dir, self.owner["runId"], self.owner["attemptId"], "owner"),
+            (attached_dir, attached_run_id, attached_attempt_id, "attached"),
+        ):
+            trx_file = target_dir / f"native-{trx_sha}.trx"
+            trx_file.write_bytes(trx)
+            trx_file.chmod(0o600)
+            self.publish_result(target_dir, {
+                "schema": "hexalith.test-result.v1",
+                "policyId": "hexalith.platform.candidate-and-attachment-policy.v1",
+                "bindings": {
+                    "run": {"runId": run_id, "ownerRunId": self.owner["runId"], "attemptId": att_id,
+                            "environmentId": self.owner["environmentId"], "role": role},
+                    "environment": {"mode": "package", "executionContext": self.owner["executionContext"]},
+                },
+                "terminal": {"outcome": "passed", "cause": "tests-completed"},
+                "diagnostics": [{"id": "native-report", "classification": "internal", "redacted": True,
+                                 "reference": trx_file.name, "contentIdentity": "sha256:" + trx_sha}],
+            })
+        slot_receipt.parent.mkdir(parents=True, exist_ok=True)
+        slot_receipt.write_text(json.dumps(self.owner))
+        slot_receipt.chmod(0o600)
+
+        def build_valid_case():
+            durable = {
+                "ownerRunId": self.owner["runId"],
+                "environmentId": self.owner["environmentId"],
+                "attachedRunId": attached_run_id,
+                "outcome": "passed",
+                "endReason": "terminal-outcome",
+                "termination": {"leftoverWorkIds": [], "failures": []},
+                "execution": {"profile": "attached-one", "mode": "package", "attemptId": attached_attempt_id},
+            }
+            relayed = {
+                "runId": self.owner["runId"],
+                "testResultPath": str(owner_dir / "test-result.json"),
+                "attachedResults": [{
+                    "profile": "attached-one",
+                    "status": "completed",
+                    "outcome": {"exitCode": "Success"},
+                    "runId": attached_run_id,
+                    "attachment": json.loads(json.dumps(durable)),
+                    "testResultPath": str(attached_dir / "test-result.json"),
+                }],
+            }
+            return durable, relayed
+
+        mutations = (
+            ("extra-attachment", lambda d, r: ([d, {**d, "attachedRunId": "f" * 32}], r)),
+            ("bad-status", lambda d, r: ([d], {**r, "attachedResults": [{**r["attachedResults"][0], "status": "passed"}]})),
+            ("bad-attachment-outcome", lambda d, r: ([d], {**r, "attachedResults": [{**r["attachedResults"][0], "attachment": {**d, "outcome": "failed"}}]})),
+            ("bad-end-reason", lambda d, r: ([{**d, "endReason": "expired"}], r)),
+            ("mismatched-relayed-attempt", lambda d, r: ([d], {**r, "attachedResults": [{**r["attachedResults"][0], "attachment": {**d, "execution": {**d["execution"], "attemptId": "9" * 32}}}]})),
+            ("dirty-termination-failures", lambda d, r: ([{**d, "termination": {"leftoverWorkIds": [], "failures": ["work:1"]}}], r)),
+            ("dirty-termination-leftovers", lambda d, r: ([{**d, "termination": {"leftoverWorkIds": ["proc:1"], "failures": []}}], r)),
+        )
+        # Control passes.
+        durable_ok, relayed_ok = build_valid_case()
+        att_file = owner_dir / "attachments.json"
+        att_file.write_text(json.dumps({"schema": helper.ATTACHMENTS_SCHEMA, "ownerRunId": self.owner["runId"], "attachments": [durable_ok]}))
+        att_file.chmod(0o600)
+        helper.verify_shared_owner_result(relayed_ok, slot_receipt, helper.ci_context(), "lifecycle-package", 1,
+                                          attached_profiles=["attached-one"], attached_minimum_tests={"attached-one": 1})
+        for label, mutate in mutations:
+            with self.subTest(mutation=label):
+                durable, relayed = build_valid_case()
+                att_list, mutated_relayed = mutate(durable, relayed)
+                att_file.write_text(json.dumps({"schema": helper.ATTACHMENTS_SCHEMA, "ownerRunId": self.owner["runId"], "attachments": att_list}))
+                att_file.chmod(0o600)
+                with self.assertRaises(ValueError):
+                    helper.verify_shared_owner_result(mutated_relayed, slot_receipt, helper.ci_context(), "lifecycle-package", 1,
+                                                      attached_profiles=["attached-one"], attached_minimum_tests={"attached-one": 1})
 
 
 if __name__ == "__main__":

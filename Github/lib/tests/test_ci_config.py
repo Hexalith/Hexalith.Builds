@@ -84,6 +84,58 @@ class SharedContractTests(unittest.TestCase):
             self.assertIsNone(SCHEMA["properties"][key]["default"])
             self.assertNotIn(key, SCHEMA["required"])
 
+    def test_native_attached_profiles_contract_agrees_in_schema_and_loader(self):
+        base = next(copy.deepcopy(case["document"]) for case in CORPUS
+                    if case["valid"] and case["document"]["solution"] != "none")
+        self.assertNotIn("nativeAttachedProfiles", SCHEMA["required"])
+        self.assertNotIn("default", SCHEMA["properties"]["nativeAttachedProfiles"])
+        valid = dict(base, moduleManifest="module/manifest.json", nativeBuildReuse=True,
+                     nativeAttachedProfiles={"attached-lifecycle-package": "lifecycle-package"})
+        original = copy.deepcopy(valid)
+        self.validator.validate(valid)
+        self.assertIs(valid, CONFIG.validate_config(valid, repository=BUILDS))
+        self.assertEqual(original, valid)
+        # Syntactic / structural invalid shapes must fail both schema and stdlib loader.
+        invalid = [
+            dict(base, moduleManifest="module/manifest.json", nativeBuildReuse=False,
+                 nativeAttachedProfiles={"attached-a": "owner-a"}),
+            dict(base, moduleManifest="module/manifest.json",
+                 nativeAttachedProfiles={"attached-a": "owner-a"}),
+            dict(base, moduleManifest="module/manifest.json", nativeBuildReuse=True,
+                 nativeAttachedProfiles={}),
+            dict(base, moduleManifest="module/manifest.json", nativeBuildReuse=True,
+                 nativeAttachedProfiles=[]),
+            dict(base, moduleManifest="module/manifest.json", nativeBuildReuse=True,
+                 nativeAttachedProfiles={f"att-{index}": "owner-a" for index in range(33)}),
+            dict(base, moduleManifest="module/manifest.json", nativeBuildReuse=True,
+                 nativeAttachedProfiles={"UpperCase": "owner-a"}),
+            dict(base, moduleManifest="module/manifest.json", nativeBuildReuse=True,
+                 nativeAttachedProfiles={"attached-a": "1leading-digit"}),
+            dict(base, moduleManifest="module/manifest.json", nativeBuildReuse=True,
+                 nativeAttachedProfiles={"a" * 64: "owner-a"}),
+            dict(base, moduleManifest="module/manifest.json", nativeBuildReuse=True,
+                 nativeAttachedProfiles={"attached-a": "owner\n-a"}),
+            dict(base, moduleManifest="module/manifest.json", nativeBuildReuse=True,
+                 nativeAttachedProfiles={"attached-a": "${{ vars.OWNER }}"}),
+        ]
+        for candidate in invalid:
+            with self.subTest(candidate=candidate.get("nativeAttachedProfiles"),
+                              reuse=candidate.get("nativeBuildReuse")):
+                self.assertFalse(self.validator.is_valid(candidate))
+                with self.assertRaises(CONFIG.ConfigError):
+                    CONFIG.validate_config(candidate, repository=BUILDS)
+        # Semantic graph checks (self-attachment, chain, cycle) fail closed in the loader.
+        for name, mapping in (
+            ("self", {"alpha": "alpha"}),
+            ("chain", {"gamma": "beta", "beta": "alpha"}),
+            ("cycle", {"alpha": "beta", "beta": "alpha"}),
+        ):
+            with self.subTest(semantic=name):
+                candidate = dict(base, moduleManifest="module/manifest.json", nativeBuildReuse=True,
+                                 nativeAttachedProfiles=mapping)
+                with self.assertRaises(CONFIG.ConfigError):
+                    CONFIG.validate_config(candidate, repository=BUILDS)
+
     def test_unsafe_preparation_shapes_and_paths_fail_both_contracts(self):
         base = next(copy.deepcopy(case["document"]) for case in CORPUS
                     if case["valid"] and case["document"]["solution"] != "none")

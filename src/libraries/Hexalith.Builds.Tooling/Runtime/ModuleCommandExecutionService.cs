@@ -127,6 +127,16 @@ public static class ModuleCommandExecutionService
                     throw new InvalidDataException("A prepared native build requires a fresh declared package-mode test.");
                 }
 
+                IReadOnlyList<string> attachedProfiles = compositionOptions?.AttachedProfiles ?? [];
+                if (attachedProfiles.Count > 0
+                    && (command != ModuleInvocationCommand.Test || runId is not null || !PlatformManifestCommand.IsV2(manifestPath)
+                        || candidateRequestPath is not null || !string.IsNullOrWhiteSpace(evidencePath)
+                        || attachedProfiles.Any(string.IsNullOrWhiteSpace)
+                        || attachedProfiles.Distinct(StringComparer.Ordinal).Count() != attachedProfiles.Count))
+                {
+                    throw new InvalidDataException("Planned attached profiles require a fresh declared v2 test without --attach-to, --evidence, --candidate-request, blank or duplicate profile names.");
+                }
+
                 IReadOnlyList<string> owners = CompositionQualificationOwners.Normalize(compositionOptions?.QualificationOwners);
                 if (owners.Count > 0)
                 {
@@ -135,13 +145,19 @@ public static class ModuleCommandExecutionService
                         throw new InvalidDataException("Additional qualification owners require a fresh declared v2 test without candidate reuse.");
                     }
 
+                    if (attachedProfiles.Count > 0)
+                    {
+                        throw new InvalidDataException("Planned attached profiles cannot be combined with --with-owner.");
+                    }
+
                     compositionOptions = compositionOptions with { QualificationOwners = owners };
                 }
             }
             catch (InvalidDataException invalid)
             {
                 ToolCommandResult refusal = PlatformRefusal("HXC002", invalid.Message, ToolExitCode.UsageOrManifest);
-                return await WriteResultAsync(refusal.Status, refusal.Outcome, refusal.Diagnostics, format, writer, command, manifestPath, null, profile, filter, evidencePath, startedUtc, CancellationToken.None).ConfigureAwait(false);
+                string? refusalEvidencePath = compositionOptions?.AttachedProfiles is { Count: > 0 } ? null : evidencePath;
+                return await WriteResultAsync(refusal.Status, refusal.Outcome, refusal.Diagnostics, format, writer, command, manifestPath, null, profile, filter, refusalEvidencePath, startedUtc, CancellationToken.None).ConfigureAwait(false);
             }
 
             if (candidateRequestPath is not null && (command != ModuleInvocationCommand.Test || !PlatformManifestCommand.IsV2(manifestPath)))
@@ -958,7 +974,7 @@ public static class ModuleCommandExecutionService
             : new ToolCommandResult("failed", causalOutcome, [.. stepResult.Diagnostics, .. cleanupResult.Diagnostics]);
     }
 
-    private static async Task<int> WriteResultAsync(
+    private static Task<int> WriteResultAsync(
         string status,
         ToolOutcome outcome,
         IReadOnlyList<ToolDiagnostic> diagnostics,
@@ -980,9 +996,56 @@ public static class ModuleCommandExecutionService
         ModuleTestRunRecord? selectedTestRun = null,
         CompositionRunResources? remainingResources = null,
         string? testResultPath = null)
+        => WriteResultCoreAsync(
+            status,
+            outcome,
+            diagnostics,
+            format,
+            writer,
+            command,
+            manifestPath,
+            manifest,
+            profile,
+            filter,
+            evidencePath,
+            startedUtc,
+            runId,
+            requestedRunId,
+            completedPersistedProfile,
+            nativeTests,
+            nativePlatform,
+            selectedTestRun,
+            remainingResources,
+            testResultPath,
+            null,
+            cancellationToken);
+
+    private static async Task<int> WriteResultCoreAsync(
+        string status,
+        ToolOutcome outcome,
+        IReadOnlyList<ToolDiagnostic> diagnostics,
+        ToolOutputFormat format,
+        TextWriter writer,
+        ModuleInvocationCommand command,
+        string manifestPath,
+        ModuleManifest? manifest,
+        string? profile,
+        string? filter,
+        string? evidencePath,
+        DateTimeOffset startedUtc,
+        string? runId,
+        string? requestedRunId,
+        PersistedProfileDefinition? completedPersistedProfile,
+        NativeTestExecutionResult? nativeTests,
+        string? nativePlatform,
+        ModuleTestRunRecord? selectedTestRun,
+        CompositionRunResources? remainingResources,
+        string? testResultPath,
+        IReadOnlyList<AttachedProfileResult>? attachedResults,
+        CancellationToken cancellationToken)
     {
         IReadOnlyList<ToolDiagnostic> warnings = _identityWarnings.Value ?? [];
-        ToolCommandResult result = new(status, outcome, [.. warnings, .. diagnostics]) { RunId = runId, RemainingResources = remainingResources, TestResultPath = testResultPath };
+        ToolCommandResult result = new(status, outcome, [.. warnings, .. diagnostics]) { RunId = runId, RemainingResources = remainingResources, TestResultPath = testResultPath, AttachedResults = attachedResults };
         if (!string.IsNullOrWhiteSpace(evidencePath))
         {
             ModuleRunTestCounts? testCounts = null;
@@ -1066,7 +1129,7 @@ public static class ModuleCommandExecutionService
             }
         }
 
-        if (selectedTestRun is not null)
+        if (selectedTestRun is not null && (attachedResults is null || outcome.ExitCode == ToolExitCode.Success))
         {
             result = result with { Status = selectedTestRun.TerminalStatus, Outcome = selectedTestRun.TerminalOutcome };
         }
@@ -1181,6 +1244,56 @@ public static class ModuleCommandExecutionService
         NativeTestExecutionResult? native = null;
         ModuleTestRunRecord? record = null;
         string? durableResultPath = null;
+        List<AttachedProfileResult>? attachedResults = null;
+        IReadOnlyList<string> requestedAttachedProfiles = compositionOptions?.AttachedProfiles ?? [];
+        List<ModuleTestSelection> attachedSelections = [];
+        string? attachedRefusal = null;
+        if (validation.IsValid && filterRefusal is null && selections.Count > 0 && requestedAttachedProfiles.Count > 0)
+        {
+            string expectedMode = mode == WorkspaceMode.Source ? "source" : "package";
+            foreach (string attachedName in requestedAttachedProfiles)
+            {
+                if (selections.Any(entry => string.Equals(entry.Name, attachedName, StringComparison.Ordinal)))
+                {
+                    attachedRefusal = "A planned attached profile cannot target an owner profile in the same invocation.";
+                    break;
+                }
+
+                IReadOnlyList<ModuleTestSelection> single = ModuleTestSelection.SelectBatch(validation.Declarations!, [attachedName], manifestPath, startedUtc, out string? singleRefusal);
+                ModuleTestSelection? attachedSelection = single.Count == 1 ? single[0] : null;
+                if (attachedSelection is null)
+                {
+                    attachedRefusal = singleRefusal ?? "A requested attached profile is not uniquely declared by the manifest.";
+                    break;
+                }
+
+                if (attachedSelection.Mode != expectedMode)
+                {
+                    attachedRefusal = "The attached suite mode does not match the requested execution mode.";
+                    break;
+                }
+
+                if (attachedSelection.RequiresOwnerGate())
+                {
+                    attachedRefusal = "Attached suites cannot use an owner's retention gate or access observation; run this suite in its own environment.";
+                    break;
+                }
+
+                if (!ModuleTestSelection.Compatible(selections[0], attachedSelection))
+                {
+                    attachedRefusal = "The attached suite does not share the owner's module, mode, composition, runtime or resource requirements.";
+                    break;
+                }
+
+                attachedSelections.Add(attachedSelection);
+            }
+
+            if (attachedRefusal is not null)
+            {
+                attachedSelections.Clear();
+            }
+        }
+
         if (!validation.IsValid)
         {
             result = new ToolCommandResult("failed", ToolOutcome.Passed().Fail(ToolPhase.Manifest, ToolFailureCategory.Manifest, validation.Diagnostics[0].RuleId, ToolExitCode.UsageOrManifest), validation.Diagnostics);
@@ -1204,6 +1317,10 @@ public static class ModuleCommandExecutionService
             }
 
             result = PlatformRefusal("HXC002", reason, ToolExitCode.UsageOrManifest);
+        }
+        else if (attachedRefusal is not null)
+        {
+            result = PlatformRefusal("HXC002", attachedRefusal, ToolExitCode.UsageOrManifest);
         }
         else if (descriptorChildEntryAssemblyPath is null)
         {
@@ -1231,6 +1348,10 @@ public static class ModuleCommandExecutionService
             CompositionRunSession? session = null;
             string? ownedRunId = null;
             long? startupStoppingTimestamp = null;
+            long? attachedStoppingTimestamp = null;
+            ToolCommandResult? ownerResult = null;
+            ToolCommandResult? plannedAttachedFailure = null;
+            List<ToolDiagnostic> attachedDiagnostics = [];
             string? fallbackTerminalCause = null;
             AttachedSuiteSupervisor? supervisor = null;
             try
@@ -1243,10 +1364,13 @@ public static class ModuleCommandExecutionService
                 {
                     try
                     {
+                        IReadOnlyList<ModuleTestSelection> verifiedSelections = attachedSelections.Count == 0
+                            ? selections
+                            : [.. selections, .. attachedSelections];
                         options = options with
                         {
                             PreparedNativeBuild = await NativeBuildPreparationService.VerifyAsync(
-                                handoff, mapping, manifestPath, selections, startupToken ?? cancellationToken).ConfigureAwait(false),
+                                handoff, mapping, manifestPath, verifiedSelections, startupToken ?? cancellationToken).ConfigureAwait(false),
                         };
                     }
                     catch (Exception exception) when (NativeBuildPreparationService.IsRefusal(exception))
@@ -1373,7 +1497,8 @@ public static class ModuleCommandExecutionService
                                 Path.Combine(options.StateDirectory, "diagnostics", session.RunId),
                                 async (observed, token) =>
                             {
-                                if (entry == selections[^1] || observed.Result.Outcome.ExitCode != ToolExitCode.Success)
+                                bool deferOwnerOutcome = attachedSelections.Count > 0 && observed.Result.Outcome.ExitCode == ToolExitCode.Success;
+                                if (!deferOwnerOutcome && (entry == selections[^1] || observed.Result.Outcome.ExitCode != ToolExitCode.Success))
                                 {
                                     string disposition = retain && observed.Result.Outcome.ExitCode is not (ToolExitCode.Success or ToolExitCode.Cancelled) ? "retained" : "unknown";
                                     string? cause = observed.TerminalCause;
@@ -1394,7 +1519,65 @@ public static class ModuleCommandExecutionService
                         {
                             string notAttempted = string.Join(", ", selections.Skip(attemptedEntries.Count).Select(entry => entry.Name));
                             ToolDiagnostic entries = new("HXI002", ToolPhase.Test, ToolFailureCategory.None, $"Batch entries attempted: {string.Join(", ", attemptedEntries)}; failed: {failedEntry ?? "none"}; not attempted: {(notAttempted.Length == 0 ? "none" : notAttempted)}.", "profiles");
-                            result = result with { Diagnostics = [.. result.Diagnostics, entries] };
+                            batchDiagnostics.Add(entries);
+                            result = result with { Diagnostics = [.. batchDiagnostics] };
+                        }
+
+                        if (attachedSelections.Count > 0 && result.Outcome.ExitCode == ToolExitCode.Success && ownedRunId is not null)
+                        {
+                            ownerResult = result;
+                            List<AttachedProfileResult> collectedAttachedResults = [];
+                            try
+                            {
+                                foreach (ModuleTestSelection attachedSelection in attachedSelections)
+                                {
+                                    if (cancellationToken.IsCancellationRequested)
+                                    {
+                                        plannedAttachedFailure = PlatformRefusal("HXC130", "The owner cancelled before the planned attached suite started.", ToolExitCode.Cancelled) with { Status = "cancelled", RunId = ownedRunId };
+                                        attachedDiagnostics.AddRange(plannedAttachedFailure.Diagnostics);
+                                        break;
+                                    }
+
+                                    int holdSeconds = Math.Clamp(attachedSelection.ExecutionTimeoutSeconds, 1, CompositionAttachment.MaximumHoldSeconds);
+                                    AttachedSuiteRequest plannedRequest = new()
+                                    {
+                                        HoldSeconds = holdSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                    };
+                                    ToolCommandResult attachedOutcome = await AttachedSuiteCommand.ExecuteAsync(
+                                        options,
+                                        [attachedSelection],
+                                        null,
+                                        mode,
+                                        ownedRunId,
+                                        plannedRequest,
+                                        cancellationToken).ConfigureAwait(false);
+                                    collectedAttachedResults.Add(new AttachedProfileResult(
+                                        attachedSelection.Name,
+                                        attachedOutcome.Status,
+                                        attachedOutcome.Outcome,
+                                        attachedOutcome.Diagnostics)
+                                    {
+                                        RunId = attachedOutcome.RunId,
+                                        Attachment = attachedOutcome.Attachment,
+                                        TestResultPath = attachedOutcome.TestResultPath,
+                                    });
+                                    attachedDiagnostics.AddRange(attachedOutcome.Diagnostics);
+                                    if (attachedOutcome.Outcome.ExitCode != ToolExitCode.Success)
+                                    {
+                                        plannedAttachedFailure = attachedOutcome;
+                                        break;
+                                    }
+                                }
+                            }
+                            finally
+                            {
+                                if (collectedAttachedResults.Count > 0)
+                                {
+                                    attachedResults = collectedAttachedResults;
+                                }
+
+                                attachedStoppingTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+                            }
                         }
                     }
                 }
@@ -1449,7 +1632,7 @@ public static class ModuleCommandExecutionService
 
             using CancellationTokenSource stopping = new();
             TimeSpan stopRemaining = TimeSpan.FromSeconds(selected!.StopTimeoutSeconds);
-            if ((native?.StoppingTimestamp ?? session?.StoppingTimestamp ?? startupStoppingTimestamp) is long stoppingAt)
+            if ((attachedStoppingTimestamp ?? native?.StoppingTimestamp ?? session?.StoppingTimestamp ?? startupStoppingTimestamp) is long stoppingAt)
             {
                 stopRemaining -= System.Diagnostics.Stopwatch.GetElapsedTime(stoppingAt);
             }
@@ -1471,9 +1654,12 @@ public static class ModuleCommandExecutionService
                 {
                     string initialDisposition = retain && !passed && !withdrawn ? "retained" : "unknown";
                     using CancellationTokenSource recording = new(TimeSpan.FromSeconds(5));
+                    string? recordedTerminalCause = cancellationToken.IsCancellationRequested
+                        ? "run-cancelled"
+                        : native?.TerminalCause ?? fallbackTerminalCause;
                     record = session is null
                         ? await engine!.ReadCommittedOutcomeAsync(ownedRunId, recording.Token, waitForLock: true).ConfigureAwait(false)
-                        : await engine!.RecordTestOutcomeAsync(ownedRunId, session.Readiness.Resources, result, initialDisposition, new CompositionRunResources([], [], Unverified: true), recording.Token, native, waitForLock: false, executionTiming: session.Plan.ExecutionTiming, environmentBindings: session.EnvironmentBindings, terminalCause: native?.TerminalCause ?? fallbackTerminalCause, testObservation: session.Readiness.TestObservation, archiveMetadata: false).ConfigureAwait(false);
+                        : await engine!.RecordTestOutcomeAsync(ownedRunId, session.Readiness.Resources, ownerResult ?? result, initialDisposition, new CompositionRunResources([], [], Unverified: true), recording.Token, native, waitForLock: false, executionTiming: session.Plan.ExecutionTiming, environmentBindings: session.EnvironmentBindings, terminalCause: recordedTerminalCause, testObservation: session.Readiness.TestObservation, archiveMetadata: record is null).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException)
                 {
@@ -1801,6 +1987,26 @@ public static class ModuleCommandExecutionService
                 session!.AttachedSuites = null;
                 await supervisor.DisposeAsync().ConfigureAwait(false);
             }
+
+            if (attachedDiagnostics.Count > 0)
+            {
+                result = result with { Diagnostics = [.. result.Diagnostics.Concat(attachedDiagnostics).Distinct()] };
+            }
+
+            if (plannedAttachedFailure is not null)
+            {
+                result = result.Outcome.ExitCode == ToolExitCode.Success
+                    ? result with
+                    {
+                        Status = plannedAttachedFailure.Status,
+                        Outcome = plannedAttachedFailure.Outcome,
+                        Diagnostics = [.. result.Diagnostics.Distinct()],
+                    }
+                    : result with
+                    {
+                        Diagnostics = [.. result.Diagnostics.Distinct()],
+                    };
+            }
         }
 
         if (record is not null)
@@ -1809,7 +2015,7 @@ public static class ModuleCommandExecutionService
             durableResultPath = File.Exists(candidatePath) ? candidatePath : null;
         }
 
-        return await WriteResultAsync(result.Status, result.Outcome, result.Diagnostics, format, writer, command, manifestPath, null, profile, filter, evidencePath, startedUtc, CancellationToken.None, result.RunId, runId, nativeTests: native, nativePlatform: selected?.Executor, selectedTestRun: record, remainingResources: record?.RemainingResources, testResultPath: durableResultPath).ConfigureAwait(false);
+        return await WriteResultCoreAsync(result.Status, result.Outcome, result.Diagnostics, format, writer, command, manifestPath, null, profile, filter, evidencePath, startedUtc, result.RunId, runId, null, native, selected?.Executor, record, record?.RemainingResources, durableResultPath, attachedResults, CancellationToken.None).ConfigureAwait(false);
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Ownership transfers to the owner command, which drains and disposes the supervisor before its own teardown; failed starts dispose it in finally.")]

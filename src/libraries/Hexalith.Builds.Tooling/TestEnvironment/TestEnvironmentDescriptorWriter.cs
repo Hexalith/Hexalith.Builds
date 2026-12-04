@@ -122,7 +122,16 @@ public static class TestEnvironmentDescriptorWriter
 
         try
         {
-            closure = await CompositionDeclarationClosure.LoadForConsumerAsync(new CompositionDeclarationOptions(mapping, plan.PlatformDeclarationPaths) { ActiveModule = plan.PlatformActiveModule, QualificationOwners = plan.QualificationOwners ?? [], Workspace = plan.Workspace, ConsumerProjectName = CompositionDeclarationOptions.PlatformCompositionProjectName }, cancellationToken).ConfigureAwait(false);
+            CompositionDeclarationOptions declarationOptions = new(mapping, plan.PlatformDeclarationPaths)
+            {
+                ActiveModule = plan.PlatformActiveModule,
+                QualificationOwners = plan.QualificationOwners ?? [],
+                Workspace = plan.Workspace,
+                ConsumerProjectName = CompositionDeclarationOptions.PlatformCompositionProjectName,
+            };
+            closure = await CompositionDeclarationClosure.LoadForConsumerAsync(
+                session.DeclarationOptionsOverride?.Invoke(declarationOptions) ?? declarationOptions,
+                cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException or JsonException)
         {
