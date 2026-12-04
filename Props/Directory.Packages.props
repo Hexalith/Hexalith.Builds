@@ -299,7 +299,7 @@
     <PackageVersion Include="Aspire.Dashboard.Sdk.linux-x64" Version="17.0.1" />
     <PackageVersion Include="Aspire.Dashboard.Sdk.osx-arm64" Version="17.0.1" />
     <PackageVersion Include="Aspire.Dashboard.Sdk.osx-x64" Version="17.0.1" />
-    <PackageVersion Include="Aspire.Dashboard.Sdk.win-arm64" Version="17.0.0" />
+    <PackageVersion Include="Aspire.Dashboard.Sdk.win-arm64" Version="17.0.1" />
     <PackageVersion Include="Aspire.Dashboard.Sdk.win-x64" Version="17.0.0" />
     <PackageVersion Include="Aspire.Hosting" Version="17.0.0" />
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.0" />
