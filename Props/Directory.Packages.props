@@ -37,7 +37,7 @@
     <HexalithPartiesAspireVersion Condition="'$(HexalithPartiesAspireVersion)' == ''">4.0.3</HexalithPartiesAspireVersion>
     <HexalithProjectsVersion Condition="'$(HexalithProjectsVersion)' == ''">2.2.0</HexalithProjectsVersion>
     <HexalithAspireHostingDaprVersion>17.0.0-preview.1.261120-0454</HexalithAspireHostingDaprVersion>
-    <HexalithAspireAppHostSdkVersion>17.0.0</HexalithAspireAppHostSdkVersion>
+    <HexalithAspireAppHostSdkVersion>17.0.1</HexalithAspireAppHostSdkVersion>
     <HexalithDaprRuntimeVersion>1.19.2</HexalithDaprRuntimeVersion>
     <HexalithDaprCliVersion>1.19.1</HexalithDaprCliVersion>
     <HexalithRedisImage>docker.io/library/redis</HexalithRedisImage>
@@ -291,33 +291,33 @@
     <PackageVersion Include="AspNet.Security.OAuth.Paypal" Version="11.0.0" />
     <PackageVersion Include="AspNet.Security.OAuth.Yahoo" Version="11.0.0" />
     <PackageVersion Include="AspNet.Security.OAuth.Slack" Version="11.0.0" />
-    <PackageVersion Include="Aspire.Azure.Messaging.ServiceBus" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Azure.Security.KeyVault" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Azure.Storage.Blobs" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Azure.Storage.Queues" Version="17.0.0" />
+    <PackageVersion Include="Aspire.Azure.Messaging.ServiceBus" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Azure.Security.KeyVault" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Azure.Storage.Blobs" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Azure.Storage.Queues" Version="17.0.1" />
     <PackageVersion Include="Aspire.Dashboard.Sdk.linux-arm64" Version="17.0.1" />
     <PackageVersion Include="Aspire.Dashboard.Sdk.linux-x64" Version="17.0.1" />
     <PackageVersion Include="Aspire.Dashboard.Sdk.osx-arm64" Version="17.0.1" />
     <PackageVersion Include="Aspire.Dashboard.Sdk.osx-x64" Version="17.0.1" />
     <PackageVersion Include="Aspire.Dashboard.Sdk.win-arm64" Version="17.0.1" />
     <PackageVersion Include="Aspire.Dashboard.Sdk.win-x64" Version="17.0.1" />
-    <PackageVersion Include="Aspire.Hosting" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Azure.AppContainers" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Azure.CosmosDB" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Docker" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Keycloak" Version="17.0.0-preview.1.26567.5" />
-    <PackageVersion Include="Aspire.Hosting.Kubernetes" Version="17.0.0" />
+    <PackageVersion Include="Aspire.Hosting" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Azure.AppContainers" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Azure.CosmosDB" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Docker" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Keycloak" Version="17.0.1-preview.1.26602.2" />
+    <PackageVersion Include="Aspire.Hosting.Kubernetes" Version="17.0.1" />
     <PackageVersion Include="Aspire.Hosting.Orchestration.linux-arm64" Version="17.0.1" />
     <PackageVersion Include="Aspire.Hosting.Orchestration.linux-x64" Version="17.0.1" />
     <PackageVersion Include="Aspire.Hosting.Orchestration.osx-arm64" Version="17.0.1" />
-    <PackageVersion Include="Aspire.Hosting.Orchestration.osx-x64" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Orchestration.win-arm64" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Orchestration.win-x64" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Redis" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Testing" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Microsoft.Azure.Cosmos" Version="17.0.0" />
+    <PackageVersion Include="Aspire.Hosting.Orchestration.osx-x64" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Orchestration.win-arm64" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Orchestration.win-x64" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Redis" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Testing" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Microsoft.Azure.Cosmos" Version="17.0.1" />
     <PackageVersion Include="Azure.Bicep.Core" Version="0.49.2" />
     <PackageVersion Include="Azure.Core" Version="1.65.0" />
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
