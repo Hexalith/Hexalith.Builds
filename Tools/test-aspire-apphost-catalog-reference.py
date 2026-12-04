@@ -13,7 +13,8 @@ from xml.sax.saxutils import escape
 
 CATALOG = Path(__file__).resolve().parents[1] / "Props/Directory.Packages.props"
 PACKAGE = "Aspire.Hosting.AppHost"
-# Mirrors AddImplicitAspireAppHostPackage from Aspire.AppHost.Sdk 17.0.0 Sdk/Sdk.targets.
+CATALOG_VERSION = "17.0.1"
+# Inject the older 17.0.0 SDK version to prove that it does not override the catalog.
 SDK_TARGET = """
   <Target Name="AddImplicitAspireAppHostPackage" BeforeTargets="Restore;CollectPackageReferences" Condition="'$(SkipAddAspireDefaultReferences)' != 'true'">
     <PropertyGroup>
@@ -50,7 +51,7 @@ class AspireAppHostCatalogReferenceTests(unittest.TestCase):
 
     def test_catalog_keeps_the_central_pin(self) -> None:
         result = self.evaluate("", None)
-        self.assertEqual(["17.0.0"], [row["Version"] for row in self.rows(result, "PackageVersion")])
+        self.assertEqual([CATALOG_VERSION], [row["Version"] for row in self.rows(result, "PackageVersion")])
         self.assertEqual([], self.rows(result, "PackageReference"))
 
     def test_implicit_sdk_reference_becomes_a_central_reference(self) -> None:
@@ -59,7 +60,7 @@ class AspireAppHostCatalogReferenceTests(unittest.TestCase):
         self.assertEqual(1, len(references), references)
         self.assertNotEqual("true", references[0].get("IsImplicitlyDefined", "").casefold())
         self.assertEqual("", references[0].get("Version", ""))
-        self.assertEqual(["17.0.0"], [row["Version"] for row in self.rows(result, "PackageVersion")])
+        self.assertEqual([CATALOG_VERSION], [row["Version"] for row in self.rows(result, "PackageVersion")])
 
     def test_explicit_references_are_unchanged(self) -> None:
         for name, body in (("explicit", SDK_TARGET + EXPLICIT), ("skip and explicit", SDK_TARGET + SKIP + EXPLICIT)):

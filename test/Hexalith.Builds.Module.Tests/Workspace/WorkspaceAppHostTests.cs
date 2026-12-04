@@ -475,14 +475,16 @@ public sealed class WorkspaceAppHostTests
 
     private static async Task<string[]> GenerateAspireLaunchArgumentsAsync(ProjectResource project, DistributedApplicationOptions launchOptions, string[] resourceArguments)
     {
-        // Aspire 13.6.1 keeps its launch-plan recipe and context internal. Exercise
-        // that actual recipe so appended AppHost options cannot escape this test.
+        // Exercise Aspire's internal launch-plan recipe so appended AppHost options
+        // cannot escape this test.
         Assembly aspire = typeof(ExecutableAnnotation).Assembly;
         Type recipeType = aspire.GetType("Aspire.Hosting.ApplicationModel.ProjectExecutableLaunchRecipe", throwOnError: true)!;
         Type decisionType = aspire.GetType("Aspire.Hosting.ApplicationModel.ExecutableLaunchDecision", throwOnError: true)!;
         Type contextType = aspire.GetType("Aspire.Hosting.ApplicationModel.ExecutableLaunchContext", throwOnError: true)!;
         Type mechanismType = aspire.GetType("Aspire.Hosting.ApplicationModel.ExecutableLaunchMechanism", throwOnError: true)!;
-        object[] decisionArguments = [Enum.Parse(mechanismType, "Process"), "Run", null!, false, null!];
+
+        // Ordinary Process launches do not request compatibility profile-argument materialization.
+        object[] decisionArguments = [Enum.Parse(mechanismType, "Process"), "Run", null!, false, false, null!];
         object decision = Activator.CreateInstance(
             decisionType,
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
