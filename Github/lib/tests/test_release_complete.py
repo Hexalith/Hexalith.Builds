@@ -799,7 +799,8 @@ print('already exists')
         for attempt in range(2):
             with self.subTest(attempt=attempt):
                 handoff, processes = self.execute(control)
-                self.assertEqual(handoff, {**control.values, "noop-reason": ""})
+                self.assertEqual(handoff, {**control.values, "noop-reason": "", "artifact-attempt": "",
+                                           "companion-id": "", "companion-digest": ""})
                 with recovery_http(control, tls=self.tls) as signed, recovery_http(control) as base:
                     control.location = signed + "/archive"
                     result, publisher_processes = run_composite(published_action, {

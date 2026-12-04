@@ -23,25 +23,26 @@ import urllib.parse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from oci_archive import inspect_archive
 from oci_publish import Registry, publish as publish_oci
-from release_draft import (DIGEST, MARKERS, MAX_ARCHIVE, MAX_JSON, RESERVED, DraftApi, artifact_inventory,
-                           artifact_metadata, bounded, limited_read, release_body, release_trailers,
+from release_draft import (DIGEST, MAX_ARCHIVE, MAX_JSON, DraftApi, artifact_inventory,
+                           artifact_metadata, bounded, limited_read, match_release_trailers, release_body,
                            package_identity, strict_json, workflows_match)
 from release_outcome import outcome_document, validate_outcome, write_document
 from release_state import Git, ReleaseError, SHA, STABLE, outputs
 import package_publication as publication
+import memories_release as memories
 
 
 class PublishApi(DraftApi):
-    def upload_publication(self, identity, data):
+    def upload_publication(self, identity, data, *, name=publication.ASSET_NAME, content_type="application/json"):
         """Upload once; an existing/conflicting asset is never deleted or replaced."""
         deadline = self.clock() + 120
         def request():
-            path = f"/repos/{self.repository}/releases/{identity}/assets?name={publication.ASSET_NAME}"
+            path = f"/repos/{self.repository}/releases/{identity}/assets?name={name}"
             url = self._url(path, deadline)
             if self.base_url == "https://api.github.com":
                 url = "https://uploads.github.com" + path
             headers = {"Authorization": "Bearer " + self.token, "Accept": "application/vnd.github+json",
-                       "Content-Type": "application/json", "X-GitHub-Api-Version": "2022-11-28"}
+                       "Content-Type": content_type, "X-GitHub-Api-Version": "2022-11-28"}
             try:
                 with self.opener.open(urllib.request.Request(url, method="POST", data=data, headers=headers), timeout=60) as response:
                     if response.status != 201:
@@ -54,7 +55,7 @@ class PublishApi(DraftApi):
                 raise ReleaseError("GitHub publication asset upload transport failed") from error
         return bounded(request, deadline=deadline, clock=self.clock)
 
-    def publication_bytes(self, identity):
+    def publication_bytes(self, identity, *, limit=publication.MAX_DOCUMENT):
         """Read actual asset bytes, keeping credentials off download redirects."""
         deadline = self.clock() + 120
         def request():
@@ -65,7 +66,7 @@ class PublishApi(DraftApi):
                 with self.opener.open(urllib.request.Request(url, headers=headers), timeout=60) as response:
                     if response.status != 200:
                         raise ReleaseError("GitHub publication asset read did not return HTTP 200")
-                    return limited_read(response, publication.MAX_DOCUMENT)
+                    return limited_read(response, limit)
             except urllib.error.HTTPError as error:
                 with error:
                     if error.code != 302:
@@ -82,7 +83,7 @@ class PublishApi(DraftApi):
                 with urllib.request.build_opener(NoRedirect()).open(location, timeout=60) as response:
                     if response.status != 200:
                         raise ReleaseError("publication asset download did not return HTTP 200")
-                    return limited_read(response, publication.MAX_DOCUMENT)
+                    return limited_read(response, limit)
             except urllib.error.HTTPError as error:
                 with error:
                     raise ReleaseError(f"publication asset download returned HTTP {error.code}") from error
@@ -151,15 +152,10 @@ def validate_release(document, values, *, draft, body=None):
             or document.get("target_commitish") != values["sha"] or not isinstance(document.get("body"), str)):
         raise ReleaseError("live release identity/state mismatch")
     actual = document["body"]
-    release_trailers(actual)
-    if len(RESERVED.findall(actual)) != len(MARKERS):
-        raise ReleaseError("draft release trailer identity mismatch")
     expected = release_body("", sha=values["sha"], run_id=positive(values["artifact-run"]),
-        artifact_id=positive(values["artifact-id"]), digest=values["artifact-digest"], inventory=values["inventory"])
-    for marker in MARKERS:
-        pattern = "^" + re.escape(marker) + r":[ \t]*(.*?)\r?$"
-        if re.findall(pattern, actual, re.MULTILINE) != re.findall(pattern, expected, re.MULTILINE):
-            raise ReleaseError("draft release trailer identity mismatch")
+        artifact_id=positive(values["artifact-id"]), digest=values["artifact-digest"], inventory=values["inventory"],
+        pair=values if values.get("companion-id") else None)
+    match_release_trailers(actual, expected)
     if body is not None and body != actual:
         raise ReleaseError("draft changed during publication")
 
@@ -224,17 +220,35 @@ def producer(api, values, workflow_ref):
         raise ReleaseError("original producer run/caller workflow/source identity mismatch")
 
 
-def authenticate(git, api, values, directory, workflow_ref, *, registry=Registry, authenticated=lambda _values: None):
+def authenticate(git, api, values, directory, workflow_ref, *, registry=Registry, authenticated=lambda _values: None,
+                 environment=os.environ):
     validate_source(git, values)
-    producer(api, values, workflow_ref)
-    metadata = api.get(f"/repos/{api.repository}/actions/artifacts/{values['artifact-id']}", deadline=api.clock() + 120)
-    artifact_metadata(metadata, artifact_id=positive(values["artifact-id"]), run_id=positive(values["artifact-run"]),
-                      digest=values["artifact-digest"], sha=values["sha"])
-    payload = api.artifact_bytes(positive(values["artifact-id"]))
-    files, policies = {}, {}
-    package_paths = {}
-    values["inventory"] = artifact_inventory(payload, sha=values["sha"], version=values["version"],
-        digest=values["artifact-digest"], repository=api.repository, files=files, package_policies=policies, package_paths=package_paths)
+    files, policies, package_paths = {}, {}, {}
+    is_memories = api.repository == memories.REPOSITORY
+    recovery = is_memories and bool(values.get("receipt-id"))
+    if is_memories:
+        if not recovery and values["sha"] != environment.get("GITHUB_SHA"):
+            raise ReleaseError("Memories publication source differs from the current dispatch")
+        expected = memories.RECOVERY_WORKFLOW if recovery else memories.PRODUCTION_WORKFLOW
+        if caller_workflow_path(api.repository, workflow_ref) != expected or environment.get("RELEASE_SWITCH") != "true":
+            raise ReleaseError("Memories publication requires the enabled, scoped production caller")
+        values["inventory"] = memories.verify_pair(git, api, values, workflow=memories.PRODUCTION_WORKFLOW,
+            run_id=environment.get("GITHUB_RUN_ID", ""), run_attempt=environment.get("GITHUB_RUN_ATTEMPT", ""),
+            receipt=receipt_input(values), files=files,
+            package_paths=package_paths, package_policies=policies)
+        memories.prove_current_source(api, environment.get("GITHUB_SHA", ""),
+                                     original_sha=values["sha"] if recovery else "")
+        memories.production_protection(api)
+    else:
+        if any(values.get(key) for key in ("artifact-attempt", "companion-id", "companion-digest", "receipt-id", "receipt-digest")):
+            raise ReleaseError("Memories companion contract is repository-scoped")
+        producer(api, values, workflow_ref)
+        metadata = api.get(f"/repos/{api.repository}/actions/artifacts/{values['artifact-id']}", deadline=api.clock() + 120)
+        artifact_metadata(metadata, artifact_id=positive(values["artifact-id"]), run_id=positive(values["artifact-run"]),
+                          digest=values["artifact-digest"], sha=values["sha"])
+        payload = api.artifact_bytes(positive(values["artifact-id"]))
+        values["inventory"] = artifact_inventory(payload, sha=values["sha"], version=values["version"],
+            digest=values["artifact-digest"], repository=api.repository, files=files, package_policies=policies, package_paths=package_paths)
     if policies:
         values["package-policies"] = policies
     else:
@@ -246,8 +260,12 @@ def authenticate(git, api, values, directory, workflow_ref, *, registry=Registry
     live = api.get(f"/repos/{api.repository}/releases/{values['draft-id']}", deadline=api.clock() + 120)
     validate_release(live, values, draft=True)
     values["body"] = live["body"]
-    authenticated(values)
     version_tag(api, values)
+    if is_memories:
+        deployment_asset(api, values, files[memories.DEPLOYMENT])
+    if is_memories and not recovery:
+        memories.destination_preflight(api, values, username=environment.get("REGISTRY_USERNAME", ""),
+                                       password=environment.get("REGISTRY_PASSWORD", ""))
     values["packages"], values["containers"] = [], []
     for name, data in files.items():
         destination = directory / name
@@ -255,7 +273,7 @@ def authenticate(git, api, values, directory, workflow_ref, *, registry=Registry
         destination.write_bytes(data)
         if name.startswith("packages/"):
             values["packages"].append(name)
-        else:
+        elif name.startswith("containers/"):
             # Production handoff is uncompressed; gzip is only a build intermediate.
             try:
                 with tarfile.open(fileobj=io.BytesIO(data), mode="r:"):
@@ -272,6 +290,9 @@ def authenticate(git, api, values, directory, workflow_ref, *, registry=Registry
     for item in values["containers"]:
         registry(item["name"], os.environ.get("REGISTRY_USERNAME", ""), os.environ.get("REGISTRY_PASSWORD", "")).preflight(
             values["version"], item["graph"])
+    if recovery:
+        memories.recovery_package_preflight(api, values, publication)
+    authenticated(values)
     return values
 
 
@@ -396,6 +417,95 @@ def ensure_package_publication(api, values):
     publication.read(observed)
 
 
+def deployment_asset(api, values, data, *, upload=False):
+    """Check every existing asset read-only; publish only from the terminal path."""
+    memories.verify_deployment(data, values["version"])
+    assets = list(api.pages(f"/repos/{api.repository}/releases/{values['draft-id']}/assets?per_page=100",
+                            deadline=api.clock() + 120))
+    matches = [item for item in assets if item.get("name") == memories.DEPLOYMENT]
+    if len(matches) > 1:
+        raise ReleaseError("duplicate Memories deployment asset")
+    if not matches and not upload:
+        return
+    asset = matches[0] if matches else api.upload_publication(positive(values["draft-id"]), data,
+                          name=memories.DEPLOYMENT, content_type="application/yaml")
+    if (not isinstance(asset, dict) or type(asset.get("id")) is not int or asset["id"] < 1
+            or asset.get("name") != memories.DEPLOYMENT or asset.get("state") != "uploaded"
+            or type(asset.get("size")) is not int or asset["size"] != len(data)
+            or asset.get("digest") != memories.digest_of(data)
+            or api.publication_bytes(asset["id"], limit=len(data)) != data):
+        raise ReleaseError("Memories release deployment asset mismatch")
+
+
+def rehearse(git, api, values, environment):
+    """Use only hosted reads. The caller may separately retain a simulated failure receipt."""
+    if (environment.get("RELEASE_PUBLISH") != "false"
+            or any(environment.get(key) for key in ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL",
+                                                   "NUGET_API_KEY", "REGISTRY_PASSWORD"))
+            or environment.get("GITHUB_WORKFLOW_REF") != f"{api.repository}/{memories.REHEARSAL_WORKFLOW}@refs/heads/main"):
+        raise ReleaseError("Memories rehearsal requires its non-publishing caller without publish credentials")
+    receipt = receipt_input(values)
+    run = {"workflow": memories.REHEARSAL_WORKFLOW, "run_id": environment.get("GITHUB_RUN_ID", ""),
+           "run_attempt": environment.get("GITHUB_RUN_ATTEMPT", ""), "receipt": receipt}
+    if receipt and memories.positive(run["run_id"]) == memories.positive(values["artifact-run"]):
+        raise ReleaseError("Memories rehearsal replay requires a separate dispatch")
+    inventory = memories.verify_pair(git, api, values, **run)
+    if not git.ancestor(values["sha"], "refs/heads/main"):
+        raise ReleaseError("Memories rehearsal source is outside current main history")
+    if not receipt and values["sha"] != environment.get("GITHUB_SHA"):
+        raise ReleaseError("Memories rehearsal source differs from the current dispatch")
+    memories.prove_current_source(api, environment.get("GITHUB_SHA", ""),
+                                 original_sha=values["sha"] if receipt else "")
+    memories.production_protection(api)
+    if not receipt:
+        memories.destination_preflight(api, {**values, "inventory": inventory},
+                                       username=environment.get("REGISTRY_READ_USERNAME", ""),
+                                       password=environment.get("REGISTRY_READ_PASSWORD", ""))
+    negative = environment.get("RELEASE_REHEARSAL_NEGATIVE", "")
+    if negative and (receipt or negative not in {"wrong-run", "wrong-digest", "both"}):
+        raise ReleaseError("invalid Memories rehearsal negative control")
+    controls = ("wrong-run", "wrong-digest") if negative == "both" else (negative,) if negative else ()
+    for control in controls:
+        invalid = dict(values)
+        if control == "wrong-run":
+            invalid["artifact-run"] = str(positive(values["artifact-run"]) + 1)
+            expected = "Memories handoff must use this producer run and attempt"
+        else:
+            invalid["companion-digest"] = "sha256:" + ("0" if values["companion-digest"][7] != "0" else "1") + values["companion-digest"][8:]
+            expected = "artifact ID/name/run/digest/source identity mismatch"
+        try:
+            memories.verify_pair(git, api, invalid, **run)
+        except ReleaseError as error:
+            if str(error) != expected:
+                raise
+        else:
+            raise ReleaseError("Memories rehearsal negative control did not refuse")
+    return {"verified-pair": "true", "refusal": negative, "replayed": str(receipt is not None).lower(),
+            "package-count": str(len(inventory["packages"])), "container-count": str(len(inventory["containers"]))}
+
+
+def pair_input(environment):
+    return {key: environment.get("RELEASE_" + key.upper().replace("-", "_"), "") for key in
+            ("sha", "version", *memories.PAIR_KEYS, "receipt-id", "receipt-digest")}
+
+
+def receipt_input(values):
+    receipt = (values.get("receipt-id", ""), values.get("receipt-digest", ""))
+    if any(receipt):
+        positive(receipt[0])
+        if not DIGEST.fullmatch(receipt[1]):
+            raise ReleaseError("invalid Memories failure receipt input")
+        return receipt
+    return None
+
+
+def write_failure_receipt(values, workflow):
+    directory = private_directory()
+    path = directory / memories.RECEIPT
+    path.write_bytes(memories.receipt_bytes(values, workflow))
+    outputs({"receipt-path": str(path), "receipt-name": memories.artifact_names(values["artifact-attempt"])[2]})
+
+
 def finalize_release(git, api, values, *, refresh=workflows_match):
     equal = refresh(git, api.repository, values["sha"])
     validate_source(git, values)
@@ -438,13 +548,28 @@ def write_state(directory, state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("prepare", "publish", "outcome"))
+    parser.add_argument("phase", choices=("prepare", "publish", "outcome", "rehearse"))
     args = parser.parse_args()
     directory = None
     try:
         if sys.version_info < (3, 12):
             raise ReleaseError("Python 3.12 or later is required")
-        if args.phase == "prepare":
+        if args.phase == "rehearse":
+            if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch" or os.environ.get("GITHUB_REF") != "refs/heads/main":
+                raise ReleaseError("Memories rehearsal requires workflow_dispatch on main")
+            api = DraftApi(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", ""),
+                           os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+            memories.require_memories(api.repository)
+            values = pair_input(os.environ)
+            with tempfile.TemporaryDirectory(prefix="hexalith-memories-rehearsal-") as temporary:
+                git = Git.fetch(temporary, api.repository)
+                result = rehearse(git, api, values, os.environ)
+            if os.environ.get("RELEASE_RETAIN_FAILURE_RECEIPT") == "true":
+                if result["replayed"] == "true":
+                    raise ReleaseError("only an original positive rehearsal can retain its failure receipt")
+                write_failure_receipt(values, memories.REHEARSAL_WORKFLOW)
+            outputs(result)
+        elif args.phase == "prepare":
             directory = private_directory()
             outputs({"state": str(directory)})
             state = {"document": outcome_document(os.environ.get("GITHUB_SHA", ""), "failed")}
@@ -454,10 +579,19 @@ def main():
             values = handoff(os.environ)
             api = PublishApi(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", ""),
                              os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+            if api.repository == memories.REPOSITORY:
+                values.update(pair_input(os.environ))
+                memories.identity(values)
+                receipt_input(values)
+            elif any(os.environ.get("RELEASE_" + key) for key in
+                     ("ARTIFACT_ATTEMPT", "COMPANION_ID", "COMPANION_DIGEST", "RECEIPT_ID", "RECEIPT_DIGEST")):
+                raise ReleaseError("Memories companion contract is repository-scoped")
             (directory / "git").mkdir()
             git = Git.fetch(directory / "git", api.repository)
             def authenticated(identity):
                 state["document"] = outcome_document(identity["sha"], "failed", identity["version"])
+                if api.repository == memories.REPOSITORY and not identity.get("receipt-id"):
+                    state["failure-receipt"] = memories.identity(identity)
                 write_state(directory, state)
             authenticate(git, api, values, directory, os.environ.get("GITHUB_WORKFLOW_REF", ""), authenticated=authenticated)
             state.update(values=values, document=outcome_document(values["sha"], "failed", values["version"]))
@@ -467,24 +601,31 @@ def main():
             directory = Path(os.environ["RELEASE_STATE"])
             state = strict_json((directory / "state.json").read_bytes())
             values = state["values"]
+            api = PublishApi(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", ""),
+                             os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+            if values.get("companion-id"):
+                memories.prove_current_source(api, os.environ.get("GITHUB_SHA", ""))
+                memories.production_protection(api)
             push_packages(directory, values, os.environ.get("NUGET_API_KEY", ""))
             verify_packages(values)
             for item in values["containers"]:
                 publish_oci(directory / item["path"], item["name"], values["version"], item["graph"],
                             os.environ.get("REGISTRY_USERNAME", ""), os.environ.get("REGISTRY_PASSWORD", ""))
-            api = PublishApi(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", ""),
-                             os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+            if values.get("companion-id"):
+                deployment_asset(api, values, (directory / memories.DEPLOYMENT).read_bytes(), upload=True)
             state["document"] = finalize_release(Git(directory / "git"), api, values)
             write_state(directory, state)
         else:
             try:
                 state_path = os.environ.get("RELEASE_STATE", "")
                 document = outcome_document(os.environ.get("GITHUB_SHA", ""), "failed")
+                failure_receipt = None
                 if state_path:
                     directory = Path(state_path)
                     try:
                         state = strict_json((directory / "state.json").read_bytes())
                         document = validate_outcome(state["document"])
+                        failure_receipt = state.get("failure-receipt")
                     except (ReleaseError, OSError, ValueError, KeyError, TypeError) as error:
                         print(f"release publication state unavailable ({type(error).__name__}); reporting failed dispatch",
                               file=sys.stderr)
@@ -492,6 +633,9 @@ def main():
                         or os.environ.get("RELEASE_LOGIN_RESULT") not in {"success", "skipped"}
                         or os.environ.get("RELEASE_PUBLISH_RESULT") != "success"):
                     document = outcome_document(document["sha"], "failed", document.get("version", ""))
+                    if (failure_receipt and os.environ.get("RELEASE_PREPARE_RESULT") == "success"
+                            and os.environ.get("RELEASE_PUBLISH_RESULT") == "failure"):
+                        write_failure_receipt(failure_receipt, memories.PRODUCTION_WORKFLOW)
                 output = private_directory()
                 path = write_document(output, document)
                 outputs({"path": str(path), "outcome": document["outcome"]})

@@ -233,7 +233,8 @@ def run_composite(action, inputs, environment, *, cwd, runner_temp, external=Non
     values = {name: str(entry.get("default", "")) for name, entry in declared.items()}
     values.update(inputs)
     context = {"inputs": values, "runner": {"temp": str(runner_temp)}, "steps": {},
-               "github": {"token": environment.get("GITHUB_TOKEN", "")}}
+               "github": {"token": environment.get("GITHUB_TOKEN", "")},
+               "vars": {"HEXALITH_RELEASE_PUBLISH_ENABLED": environment.get("RELEASE_SWITCH", "")}}
     status = {"success": True, "failure": False}
     evaluator = Evaluator(context, status=status)
     processes = []

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -135,25 +136,27 @@ def runtime_ids(values: dict[str, str]) -> tuple[str, ...]:
     return rids
 
 
-def discover_projects(prepared: PreparedConfig, flags: list[str]) -> tuple[Project, ...]:
+def discover_projects(prepared: PreparedConfig, flags: list[str], *, memories=False) -> tuple[Project, ...]:
     """Evaluate imports and each inner TFM; reject ambiguous publish identities."""
     result, packages, containers = [], set(), set()
+    container_property = "EnableContainer" if memories else "HexalithPublishContainer"
+    properties = (*PROPERTIES, "EnableContainer") if memories else PROPERTIES
     compatibility = {case["project"] for case in prepared.document.get("buildProjects", [])}
     for path in solution_projects(prepared.root, prepared.document["solution"]):
         if path in compatibility:
             continue
-        outer = evaluated_properties(prepared.root, path, properties=PROPERTIES, flags=flags)
+        outer = evaluated_properties(prepared.root, path, properties=properties, flags=flags)
         frameworks = target_frameworks(outer)
         if outer["IsCrossTargetingBuild"].lower() == "true" and not frameworks:
             raise PipelineError(f"{path}: missing inner target frameworks")
         values = [evaluated_properties(prepared.root, path, framework=framework,
-                  properties=PROPERTIES, flags=flags) for framework in frameworks] or [outer]
+                  properties=properties, flags=flags) for framework in frameworks] or [outer]
         for value in [outer, *values]:
-            for name in ("IsPackable", "IsTestProject", "HexalithPublishContainer", "IsCrossTargetingBuild", "HexalithVerifyPublishedPackage"):
+            for name in ("IsPackable", "IsTestProject", container_property, "IsCrossTargetingBuild", "HexalithVerifyPublishedPackage"):
                 if value[name].lower() not in ("", "true", "false"):
                     raise PipelineError(f"{path}: invalid {name}")
         identities = [(value["IsPackable"].lower() == "true", value["PackageId"],
-                       value["IsTestProject"].lower() == "true", value["HexalithPublishContainer"].lower() == "true",
+                       value["IsTestProject"].lower() == "true", value[container_property].lower() == "true",
                        value["ContainerRepository"] or value["AssemblyName"]) for value in values]
         if len(set(identities)) != 1:
             raise PipelineError(f"{path}: release identities differ across target frameworks")
@@ -175,11 +178,11 @@ def discover_projects(prepared: PreparedConfig, flags: list[str]) -> tuple[Proje
             # Repository normalization and runtime defaults belong to the SDK,
             # including its lower-case AssemblyName fallback and RID precedence.
             effective = evaluated_properties(prepared.root, path, framework=values[0]["TargetFramework"],
-                properties=PROPERTIES, flags=flags, targets=("ComputeContainerConfig",))
+                properties=properties, flags=flags, targets=("ComputeContainerConfig",))
             name = effective["ContainerRepository"]
             if not CONTAINER_NAME.fullmatch(name) or name in containers:
                 raise PipelineError(f"{path}: invalid or duplicate container identity")
-            rids = runtime_ids(effective)
+            rids = ("linux-x64", "linux-arm64") if memories else runtime_ids(effective)
         else:
             rids = ()
         restore_rids = tuple(dict.fromkeys([*rids, *(rid.strip() for value in values
@@ -237,13 +240,76 @@ def validate_package(path: Path, *, identity: str, version: str, sha: str) -> No
         raise PipelineError("invalid release package") from error
 
 
+def prepare_memories(workspace, repository, sha):
+    """Use the frozen pre-adoption inventories without relaxing normal admission."""
+    from memories_release import pinned_inputs, require_memories
+    from release_state import Git
+    require_memories(repository)
+    pinned_inputs(Git(workspace), sha)
+    solution = "Hexalith.Memories.slnx"
+    contained_path(workspace, solution, kind="solution")
+    contained_path(workspace, "global.json", kind="global-json")
+    return PreparedConfig(workspace, workspace, {"solution": solution}, solution, "global.json",
+                          ("references/Hexalith.Builds",))
+
+
+def require_memories_projects(prepared, projects, sha):
+    from memories_release import PLATFORMS, pinned_inputs
+    from oci_archive import platform_identity
+    from release_state import Git
+    packages, containers = pinned_inputs(Git(prepared.root), sha)
+    if ({item.package: item.path for item in projects if item.package} != packages
+            or {item.container: item.path for item in projects if item.container} != containers
+            or any(sorted(platform_identity(platform_for_rid(rid)) for rid in item.runtimes) != PLATFORMS for item in projects if item.container)):
+        raise PipelineError("Memories evaluated projects or platforms differ from the pinned inventory")
+
+
+@contextmanager
+def release_environment(prepared, repository, *, memories):
+    initialize_submodules(prepared)
+    if memories:
+        yield
+        return
+    from module_preparation import accepted_authority, applied, prepare_environment
+    with tempfile.TemporaryDirectory(prefix="hexalith-release-preparation-") as temporary:
+        authority = accepted_authority(prepared, repository=repository, fetch_tags=True,
+                                       delivered_sha=os.environ.get("RELEASE_ACCEPTED_DELIVERED_SHA", ""))
+        environment = prepare_environment(prepared, authority, Path(temporary))
+        with applied(prepared, authority, environment):
+            yield
+
+
+def render_memories_companion(root, output, version, *, run=subprocess.run):
+    """Render on the build runner. The protected verifier never invokes this script."""
+    from memories_release import DEPLOYMENT, image_arguments, verify_deployment
+    output = output.resolve()
+    if output.exists():
+        raise PipelineError("Memories companion directory already exists")
+    with tempfile.TemporaryDirectory(prefix="hexalith-memories-render-") as temporary:
+        deployment = Path(temporary) / DEPLOYMENT
+        path = contained_path(root, "tools/render-production-deployment.ps1", kind="renderer")
+        arguments = ["pwsh", "-NoLogo", "-NoProfile", "-File", str(path), "-Version", version,
+                     "-OutputPath", str(deployment)]
+        for parameter, image in image_arguments(version).items():
+            arguments.extend(("-" + parameter, image))
+        run(arguments, cwd=root, check=True, timeout=120)
+        data = deployment.read_bytes()
+        verify_deployment(data, version)
+        output.mkdir(parents=True)
+        (output / DEPLOYMENT).write_bytes(data)
+
+
 def build_release(prepared: PreparedConfig, output: Path, *, version: str, sha: str,
-                  repository: str, clock=utc_second) -> dict:
+                  repository: str, clock=utc_second, memories=False) -> dict:
     # One publisher-owned instant for every project, image and RID: discovery,
     # restore, build, pack and each publish receive the same global property.
     created = publisher_created(clock)
     flags = [*release_flags(version, sha, repository), f"-p:ContainerProvenanceCreated={created}",
              "-p:ContainerGenerateLabelsImageCreated=false"]
+    if memories:
+        flags.extend(("-p:ContainerRegistry=", f"-p:ContainerProvenanceSourceSha={sha}",
+                      f"-p:ContainerProvenanceReleaseVersion={version}",
+                      f"-p:MemoriesApprovedProvenanceTargets={TARGETS.parents[2] / 'Props/ContainerProvenance.targets'}"))
     mcpcli = repository.casefold() == MCPCLI_REPOSITORY.casefold()
     if mcpcli and prepared.solution == "none":
         raise PipelineError("McpCli release requires a solution containing the approved package pair")
@@ -253,65 +319,62 @@ def build_release(prepared: PreparedConfig, output: Path, *, version: str, sha: 
     output.mkdir(parents=True)
     manifest = {"sha": sha, "version": version, "packages": [], "containers": []}
     if prepared.solution != "none":
-        initialize_submodules(prepared)
-        from module_preparation import accepted_authority, applied, prepare_environment
-        with tempfile.TemporaryDirectory(prefix="hexalith-release-preparation-") as preparation_root:
-            authority = accepted_authority(prepared, repository=repository, fetch_tags=True,
-                                           delivered_sha=os.environ.get("RELEASE_ACCEPTED_DELIVERED_SHA", ""))
-            environment = prepare_environment(prepared, authority, Path(preparation_root))
-            with applied(prepared, authority, environment):
-                from build_projects import preflight
-                preflight(prepared)
-                projects = discover_projects(prepared, flags)
-                if mcpcli:
-                    require_mcpcli_packages(prepared.root, projects)
-                solution = str(contained_path(prepared.root, prepared.document["solution"], kind="solution"))
-                runtimes = sorted({runtime for project in projects for runtime in project.restore_runtimes})
-                # Prepare every selected container's assets in the one audited restore;
-                # SDK default/container-specific RIDs need not appear in RuntimeIdentifiers.
-                # Literal quotes preserve a list through MSBuild's command-line parser.
-                restore_flags = ['-p:RuntimeIdentifiers="' + ";".join(runtimes) + '"'] if runtimes else []
-                audited_command(["dotnet", "restore", solution, *flags, *restore_flags], prepared.root, version)
-                audited_command(["dotnet", "build", solution, "--no-restore", *flags], prepared.root, version)
-                from build_projects import build_declared
-                build_declared(prepared, flags, lambda arguments, root: audited_command(arguments, root, version))
-                with tempfile.TemporaryDirectory(prefix="hexalith-release-publish-") as temporary:
-                    work = Path(temporary)
-                    for index, project in enumerate(projects):
-                        path = str(contained_path(prepared.root, project.path, kind="project"))
-                        if project.package:
-                            package_dir = work / f"package-{index}"
-                            audited_command(["dotnet", "pack", path, "--no-build", "--no-restore", "--output", str(package_dir),
-                                             *flags], prepared.root, version)
-                            payloads = list(package_dir.iterdir()) if package_dir.is_dir() else []
-                            if len(payloads) != 1 or payloads[0].suffix != ".nupkg" or not payloads[0].is_file():
-                                raise PipelineError("expected exactly one versioned package per selected project")
-                            validate_package(payloads[0], identity=project.package, version=version, sha=sha)
-                            destination = output / "packages" / f"{project.package}.{version}.nupkg"
-                            destination.parent.mkdir(exist_ok=True)
-                            destination.write_bytes(payloads[0].read_bytes())
-                            item = {"id": project.package, "path": destination.relative_to(output).as_posix()}
-                            if project.verify_published:
-                                item["verifyPublishedPackage"] = True
-                            manifest["packages"].append(item)
-                        if project.container:
-                            archives = []
-                            for runtime in project.runtimes:
-                                destination = work / f"container-{index}-{runtime}.tar.gz"
-                                audited_command(["dotnet", "publish", path, "--no-restore", "-t:PublishContainer", "--runtime", runtime,
-                                                 f"-p:TargetFramework={project.framework}", "-p:ContainerRuntimeIdentifiers=",
-                                                 f"-p:ContainerRuntimeIdentifier={runtime}",
-                                                 f"-p:ContainerArchiveOutputPath={destination}", *flags], prepared.root, version)
-                                archives.append((destination, platform_for_rid(runtime)))
-                            destination = output / "containers" / f"container-{index}.tar"
-                            destination.parent.mkdir(exist_ok=True)
-                            if destination.exists():
-                                raise PipelineError("conflicting container archive filename")
-                            combine_archives(archives, destination, revision=sha, version=version,
-                                             repository=repository, name=project.container, created=created)
-                            inspect_archive(destination, revision=sha, version=version, repository=repository,
-                                            name=project.container, created=created)
-                            manifest["containers"].append({"name": project.container, "path": destination.relative_to(output).as_posix()})
+        with release_environment(prepared, repository, memories=memories):
+            from build_projects import preflight
+            preflight(prepared)
+            projects = (discover_projects(prepared, flags, memories=True) if memories
+                        else discover_projects(prepared, flags))
+            if memories:
+                require_memories_projects(prepared, projects, sha)
+            if mcpcli:
+                require_mcpcli_packages(prepared.root, projects)
+            solution = str(contained_path(prepared.root, prepared.document["solution"], kind="solution"))
+            runtimes = sorted({runtime for project in projects for runtime in project.restore_runtimes})
+            # Prepare every selected container's assets in the one audited restore;
+            # SDK default/container-specific RIDs need not appear in RuntimeIdentifiers.
+            # Literal quotes preserve a list through MSBuild's command-line parser.
+            restore_flags = ['-p:RuntimeIdentifiers="' + ";".join(runtimes) + '"'] if runtimes else []
+            audited_command(["dotnet", "restore", solution, *flags, *restore_flags], prepared.root, version)
+            audited_command(["dotnet", "build", solution, "--no-restore", *flags], prepared.root, version)
+            from build_projects import build_declared
+            build_declared(prepared, flags, lambda arguments, root: audited_command(arguments, root, version))
+            with tempfile.TemporaryDirectory(prefix="hexalith-release-publish-") as temporary:
+                work = Path(temporary)
+                for index, project in enumerate(projects):
+                    path = str(contained_path(prepared.root, project.path, kind="project"))
+                    if project.package:
+                        package_dir = work / f"package-{index}"
+                        audited_command(["dotnet", "pack", path, "--no-build", "--no-restore", "--output", str(package_dir),
+                                         *flags], prepared.root, version)
+                        payloads = list(package_dir.iterdir()) if package_dir.is_dir() else []
+                        if len(payloads) != 1 or payloads[0].suffix != ".nupkg" or not payloads[0].is_file():
+                            raise PipelineError("expected exactly one versioned package per selected project")
+                        validate_package(payloads[0], identity=project.package, version=version, sha=sha)
+                        destination = output / "packages" / f"{project.package}.{version}.nupkg"
+                        destination.parent.mkdir(exist_ok=True)
+                        destination.write_bytes(payloads[0].read_bytes())
+                        item = {"id": project.package, "path": destination.relative_to(output).as_posix()}
+                        if project.verify_published:
+                            item["verifyPublishedPackage"] = True
+                        manifest["packages"].append(item)
+                    if project.container:
+                        archives = []
+                        for runtime in project.runtimes:
+                            destination = work / f"container-{index}-{runtime}.tar.gz"
+                            audited_command(["dotnet", "publish", path, "--no-restore", "-t:PublishContainer", "--runtime", runtime,
+                                             f"-p:TargetFramework={project.framework}", "-p:ContainerRuntimeIdentifiers=",
+                                             f"-p:ContainerRuntimeIdentifier={runtime}",
+                                             f"-p:ContainerArchiveOutputPath={destination}", *flags], prepared.root, version)
+                            archives.append((destination, platform_for_rid(runtime)))
+                        destination = output / "containers" / f"container-{index}.tar"
+                        destination.parent.mkdir(exist_ok=True)
+                        if destination.exists():
+                            raise PipelineError("conflicting container archive filename")
+                        combine_archives(archives, destination, revision=sha, version=version,
+                                         repository=repository, name=project.container, created=created)
+                        inspect_archive(destination, revision=sha, version=version, repository=repository,
+                                        name=project.container, created=created)
+                        manifest["containers"].append({"name": project.container, "path": destination.relative_to(output).as_posix()})
     manifest["packages"].sort(key=lambda value: value["id"])
     manifest["containers"].sort(key=lambda value: value["name"])
     expected = {value["path"] for kind in ("packages", "containers") for value in manifest[kind]}
@@ -320,6 +383,25 @@ def build_release(prepared: PreparedConfig, output: Path, *, version: str, sha: 
         raise PipelineError("release inventory does not match produced payload")
     (output / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
+
+
+def require_memories_preparation(environment, repository, sha):
+    from memories_release import PRODUCTION_WORKFLOW, REHEARSAL_WORKFLOW, require_memories
+    require_memories(repository)
+    caller = environment.get("GITHUB_WORKFLOW_REF")
+    production = f"{repository}/{PRODUCTION_WORKFLOW}@refs/heads/main"
+    rehearsal = f"{repository}/{REHEARSAL_WORKFLOW}@refs/heads/main"
+    if (environment.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+            or environment.get("GITHUB_REF") != "refs/heads/main"
+            or environment.get("GITHUB_SHA") != sha
+            or caller not in (production, rehearsal)
+            or any(environment.get(key) for key in ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL",
+                   "NUGET_API_KEY", "REGISTRY_PASSWORD", "HEXALITH_ZOT_API_KEY"))):
+        raise PipelineError("Memories preparation requires its main dispatch without publication credentials")
+    # The flag denies real publication. Its value grants no authority to the
+    # separately scoped, read-only qualification workflow.
+    if caller == production and environment.get("RELEASE_SWITCH") != "true":
+        raise PipelineError("Memories publication preparation is disabled")
 
 
 def main() -> int:
@@ -335,13 +417,35 @@ def main() -> int:
         actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=workspace, text=True).strip()
         if actual != sha:
             raise PipelineError("release checkout does not match frozen source SHA")
-        prepared = prepare_config(workspace, repository=repository,
-                                  module_root=os.environ.get("RELEASE_MODULE_ROOT", ""))
+        memories = os.environ.get("RELEASE_MEMORIES", "false")
+        if memories not in {"true", "false"}:
+            raise PipelineError("invalid Memories release preparation selector")
+        memories = memories == "true"
+        if memories:
+            from memories_release import artifact_names, production_protection, prove_current_source
+            from release_draft import DraftApi
+            require_memories_preparation(os.environ, repository, sha)
+            prepared = prepare_memories(workspace, repository, sha)
+        else:
+            prepared = prepare_config(workspace, repository=repository,
+                                      module_root=os.environ.get("RELEASE_MODULE_ROOT", ""))
         if args.phase == "prepare":
-            publish_outputs({"solution": prepared.solution, "global-json": prepared.global_json})
+            result = {"solution": prepared.solution, "global-json": prepared.global_json}
+            if memories:
+                api = DraftApi(repository, os.environ.get("GITHUB_TOKEN", ""),
+                               os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+                prove_current_source(api, sha)
+                production_protection(api)
+                attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+                primary, companion, _ = artifact_names(attempt)
+                result.update({"artifact-name": primary, "companion-name": companion, "artifact-attempt": attempt})
+            publish_outputs(result)
         else:
             build_release(prepared, Path(os.environ["RELEASE_OUTPUT"]), version=os.environ["RELEASE_VERSION"],
-                          sha=sha, repository=repository)
+                          sha=sha, repository=repository, memories=memories)
+            if memories:
+                render_memories_companion(prepared.root, Path(os.environ["RELEASE_COMPANION_OUTPUT"]),
+                                          os.environ["RELEASE_VERSION"])
         return 0
     except (ConfigError, OciError, OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)

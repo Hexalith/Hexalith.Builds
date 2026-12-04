@@ -1,6 +1,9 @@
 name: Build frozen release
 description: Audit, build, pack and upload the original versioned release payload without credentials or caches.
 inputs:
+  memories-release:
+    description: Use the closed Memories split preparation profile.
+    default: 'false'
   accepted-delivered-sha:
     description: Frozen accepted delivery output from release resolve.
     default: ''
@@ -20,6 +23,15 @@ outputs:
   artifact-digest:
     description: SHA-256 of the original uploaded archive.
     value: ${{ format('sha256:{0}', steps.upload.outputs.artifact-digest) }}
+  artifact-attempt:
+    description: Original Memories producer attempt.
+    value: ${{ steps.prepare.outputs.artifact-attempt }}
+  companion-id:
+    description: Memories deployment-only artifact ID.
+    value: ${{ steps.companion.outputs.artifact-id }}
+  companion-digest:
+    description: Raw SHA-256 of the uploaded Memories companion ZIP.
+    value: ${{ steps.companion.outputs.artifact-digest != '' && format('sha256:{0}', steps.companion.outputs.artifact-digest) || '' }}
 runs:
   using: composite
   steps:
@@ -35,18 +47,29 @@ runs:
       env:
         RELEASE_SHA: ${{ inputs.sha }}
         RELEASE_MODULE_ROOT: ${{ inputs.module-root }}
+        RELEASE_MEMORIES: ${{ inputs.memories-release }}
+        RELEASE_SWITCH: ${{ vars.HEXALITH_RELEASE_PUBLISH_ENABLED }}
+        GITHUB_TOKEN: ${{ inputs.memories-release == 'true' && github.token || '' }}
       run: python3 -I "$GITHUB_ACTION_PATH/../lib/release_build.py" --phase prepare
     - name: Set up frozen source SDK
       if: steps.prepare.outputs.solution != 'none'
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         global-json-file: ${{ steps.prepare.outputs.global-json }}
+    - name: Set up the admitted Memories production renderer
+      if: inputs.memories-release == 'true'
+      uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
+      with:
+        version: v1.36.1
     - name: Audit and build original payload
       shell: bash
       env:
         RELEASE_SHA: ${{ inputs.sha }}
         RELEASE_VERSION: ${{ inputs.version }}
         RELEASE_MODULE_ROOT: ${{ inputs.module-root }}
+        RELEASE_MEMORIES: ${{ inputs.memories-release }}
+        RELEASE_SWITCH: ${{ vars.HEXALITH_RELEASE_PUBLISH_ENABLED }}
+        RELEASE_COMPANION_OUTPUT: ${{ runner.temp }}/hexalith-memories-companion
         RELEASE_OUTPUT: ${{ runner.temp }}/hexalith-release-payload
         RELEASE_ACCEPTED_DELIVERED_SHA: ${{ inputs.accepted-delivered-sha }}
       run: python3 -I "$GITHUB_ACTION_PATH/../lib/release_build.py" --phase build
@@ -54,8 +77,18 @@ runs:
       id: upload
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: release
+        name: ${{ steps.prepare.outputs.artifact-name || 'release' }}
         path: ${{ runner.temp }}/hexalith-release-payload/
+        retention-days: 90
+        if-no-files-found: error
+        compression-level: 0
+    - name: Upload the sole Memories deployment companion
+      if: inputs.memories-release == 'true'
+      id: companion
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.prepare.outputs.companion-name }}
+        path: ${{ runner.temp }}/hexalith-memories-companion/hexalith-memories-production.yaml
         retention-days: 90
         if-no-files-found: error
         compression-level: 0

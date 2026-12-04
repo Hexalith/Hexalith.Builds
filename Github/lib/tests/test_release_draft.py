@@ -705,7 +705,9 @@ raise SystemExit(subprocess.call([{actual_git!r}, *arguments]))
         self.assertEqual(values["sha"], self.sha)
         self.assertEqual(values["artifact-run"], str(RUN))
         self.assertEqual(values["artifact-digest"], digest(self.payload))
-        self.assertEqual(len(values), 9)
+        self.assertEqual(len(values), 12)
+        self.assertEqual({key: values[key] for key in ("artifact-attempt", "companion-id", "companion-digest")},
+                         {"artifact-attempt": "", "companion-id": "", "companion-digest": ""})
         self.assertEqual(values["noop-reason"], "")
         self.assertNotIn("adapter-secret-marker", result.stdout + result.stderr + commands.read_text())
         self.assertNotIn("forbidden-tool", result.stdout + result.stderr)
@@ -716,6 +718,221 @@ raise SystemExit(subprocess.call([{actual_git!r}, *arguments]))
         self.assertTrue(control.writes[0]["body"].startswith(notes + "\n\nhexalith-release: " + self.sha + "\n"))
         self.assertIsNone(next(entry[2] for entry in control.requests if entry[1] == "/archive"))
         self.assertEqual(git_command(self.root, "tag", "--list", "v2.3.5"), "")
+
+
+class MemoriesPairTests(unittest.TestCase):
+    sha = "a" * 40
+    now = datetime(2026, 12, 4, 18, tzinfo=timezone.utc)
+
+    def setUp(self):
+        import memories_release as memories
+        import test_release_oci as oci
+        from oci_archive import combine_archives
+        self.memories = memories
+        packages = {f"Hexalith.Memories.Fixture{i}": f"src/Package{i}/Package{i}.csproj" for i in range(10)}
+        images = {name: f"src/Image{i}/Image{i}.csproj" for i, name in enumerate(sorted(memories.IMAGES))}
+        self.git = type("PinnedGit", (), {"run": lambda _, *args: type("Output", (), {
+            "stdout": memories.RENDER_INPUTS[args[-1].split(":", 1)[1]].encode() + b"\n"})(),
+            "blob": lambda _, _sha, path: json.dumps({"packages": [{"id": key, "project": project}
+                for key, project in packages.items()]} if path.endswith("packages.json") else {
+                "schemaVersion": "hexalith.memories.container-publication.v1", "platforms": memories.PLATFORMS,
+                "images": [{"repository": key, "project": project} for key, project in images.items()]}).encode()})()
+        entries = []
+        manifest = {"sha": self.sha, "version": VERSION, "packages": [], "containers": []}
+        for name in packages:
+            path = f"packages/{name}.{VERSION}.nupkg"
+            entries.append((path, package(self.sha, package_id=name)))
+            manifest["packages"].append({"id": name, "path": path})
+        with tempfile.TemporaryDirectory() as temporary, patch.object(oci, "SHA", self.sha), patch.object(oci, "REPOSITORY", memories.REPOSITORY):
+            sources = []
+            for arch in ("amd64", "arm64"):
+                path = Path(temporary) / f"{arch}.tar"
+                oci.sdk_archive(path, arch, version=VERSION)
+                sources.append((path, {"os": "linux", "architecture": arch}))
+            for name in images:
+                path = Path(temporary) / f"{name}.tar"
+                combine_archives(sources, path, revision=self.sha, version=VERSION, repository=memories.REPOSITORY, name=name)
+                member = f"containers/{path.name}"
+                entries.append((member, path.read_bytes()))
+                manifest["containers"].append({"name": name, "path": member})
+        self.entries, self.manifest = entries, manifest
+        primary = zip_bytes([("release-manifest.json", json.dumps(manifest)), *entries])
+        normalized = b"".join(f"kind: Deployment\n        image: {image}\n---\n".encode()
+                              for image in memories.image_arguments("0.0.0").values())
+        self.deployment = normalized.replace(b":0.0.0\n", b":" + VERSION.encode() + b"\n")
+        render_pin = patch.object(memories, "RENDER_SHA256", hashlib.sha256(normalized).hexdigest())
+        render_pin.start()
+        self.addCleanup(render_pin.stop)
+        self.workflow = memories.REHEARSAL_WORKFLOW
+        self.values = {"sha": self.sha, "version": VERSION, "artifact-run": "123", "artifact-attempt": "2",
+                       "artifact-id": "456", "artifact-digest": digest(primary), "companion-id": "457",
+                       "companion-digest": digest(zip_bytes([(memories.DEPLOYMENT, self.deployment)]))}
+        repo = {"id": 71, "full_name": memories.REPOSITORY}
+        self.run = {"id": 123, "run_attempt": 2, "workflow_id": 34, "path": self.workflow,
+                    "status": "in_progress", "conclusion": None, "event": "workflow_dispatch",
+                    "repository": repo, "head_repository": repo, "head_branch": "main", "head_sha": self.sha,
+                    "run_started_at": "2026-12-04T16:00:00Z", "updated_at": "2026-12-04T17:00:00Z"}
+        self.data = {"": repo, "/actions/workflows/release-handoff-rehearsal.yml": {"id": 34},
+                     "/actions/runs/123/attempts/2": self.run}
+        self.payloads, self.read = {}, []
+        self.artifact(456, 0, primary)
+        self.artifact(457, 1, zip_bytes([(memories.DEPLOYMENT, self.deployment)]))
+        test = self
+        class Api:
+            repository = memories.REPOSITORY
+            clock = staticmethod(time.monotonic)
+            def get(self, path, **_):
+                return test.data.get(path.removeprefix("/repos/" + self.repository))
+            def artifact_bytes(self, identity, **_):
+                test.read.append(identity)
+                return test.payloads[identity]
+        self.api = Api()
+
+    def artifact(self, identity, kind, payload):
+        self.payloads[identity] = payload
+        self.data[f"/actions/artifacts/{identity}"] = {
+            "id": identity, "name": self.memories.artifact_names("2")[kind], "digest": digest(payload), "expired": False,
+            "created_at": "2026-12-04T16:10:00Z", "expires_at": "2026-12-05T16:10:00Z",
+            "workflow_run": {"id": 123, "head_sha": self.sha, "head_branch": "main", "repository_id": 71,
+                             "head_repository_id": 71}}
+        return self.data[f"/actions/artifacts/{identity}"]
+
+    def verify(self, files, **kwargs):
+        return self.memories.verify_pair(self.git, self.api, kwargs.pop("values", self.values),
+            workflow=self.workflow, run_id="123", run_attempt="2", files=files, now=self.now, **kwargs)
+
+    def test_exact_pair_exposes_original_bytes_only(self):
+        files = {}
+        inventory = self.verify(files)
+        self.assertEqual((len(inventory["packages"]), len(inventory["containers"])), (10, 5))
+        self.assertEqual(files, {**dict(self.entries), self.memories.DEPLOYMENT: self.deployment})
+
+    def test_wrong_run_attempt_digest_expiry_and_missing_companion_refuse_before_download(self):
+        for key, value in (("artifact-run", "999"), ("artifact-attempt", "1"),
+                           ("companion-digest", "sha256:" + "0" * 64), ("companion-id", "999")):
+            with self.subTest(key=key), self.assertRaises(ReleaseError):
+                self.verify({}, values={**self.values, key: value})
+        metadata = self.data["/actions/artifacts/457"]
+        for target, key, value in ((metadata, "expired", True), (metadata, "created_at", "2026-12-04T14:00:00Z"),
+                                   (metadata["workflow_run"], "head_repository_id", 72),
+                                   (metadata["workflow_run"], "id", 999), (self.run, "workflow_id", 35)):
+            with self.subTest(key=key), patch.dict(target, {key: value}), self.assertRaises(ReleaseError):
+                self.verify({})
+        self.assertEqual(self.read, [])
+
+    def test_raw_digest_invalid_member_and_swapped_images_never_expose_original_files(self):
+        original = self.payloads[457]
+        for members in ([(self.memories.DEPLOYMENT, self.deployment), ("extra", b"extra")],
+                        [("../" + self.memories.DEPLOYMENT, self.deployment)],
+                        [(self.memories.DEPLOYMENT, self.deployment.replace(b"memories-mcp:", b"memories:", 1))],
+                        [(self.memories.DEPLOYMENT, self.deployment + b"---\nkind: Secret\n")]):
+            with self.subTest(members=[name for name, _ in members]):
+                files = {}
+                data = zip_bytes(members)
+                self.artifact(457, 1, data)
+                with self.assertRaises(ReleaseError):
+                    self.verify(files, values={**self.values, "companion-digest": digest(data)})
+                self.assertEqual(files, {})
+        self.artifact(457, 1, original)
+        for identity in (456, 457):
+            with self.subTest(identity=identity), patch.dict(self.payloads, {identity: self.payloads[identity] + b"x"}):
+                files = {}
+                with self.assertRaisesRegex(ReleaseError, "digest mismatch"):
+                    self.verify(files)
+                self.assertEqual(files, {})
+
+    def test_failed_attempt_receipt_binds_both_original_artifacts_before_replay(self):
+        receipt = self.memories.receipt_bytes(self.values, self.workflow)
+        def upload(data):
+            archive = zip_bytes([(self.memories.RECEIPT, data)])
+            self.artifact(458, 2, archive)
+            return "458", digest(archive)
+        receipt_identity = upload(receipt)
+        with self.assertRaisesRegex(ReleaseError, "completed failed"):
+            self.verify({}, receipt=receipt_identity)
+        self.run.update(status="completed", conclusion="failure")
+        files = {}
+        self.verify(files, receipt=receipt_identity)
+        self.assertEqual(files, {**dict(self.entries), self.memories.DEPLOYMENT: self.deployment})
+        self.assertEqual(self.read, [458, 457, 456])
+        for key in ("artifact-digest", "companion-digest"):
+            with self.subTest(key=key), self.assertRaisesRegex(ReleaseError, "does not bind"):
+                self.verify({}, receipt=upload(self.memories.receipt_bytes({**self.values, key: "sha256:" + "0" * 64}, self.workflow)))
+        self.assertEqual(self.read, [458, 457, 456, 458, 458])
+
+    def test_rehearsal_executes_both_specific_refusals_with_read_only_guards(self):
+        from release_publish import rehearse
+        m = self.memories
+        self.git.ancestor = lambda sha, ref: sha == self.sha and ref == "refs/heads/main"
+        environment = {"RELEASE_PUBLISH": "false", "GITHUB_SHA": self.sha,
+            "GITHUB_WORKFLOW_REF": m.REPOSITORY + "/" + m.REHEARSAL_WORKFLOW + "@refs/heads/main",
+            "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2", "RELEASE_REHEARSAL_NEGATIVE": "both",
+            "REGISTRY_READ_USERNAME": "reader", "REGISTRY_READ_PASSWORD": "read-only"}
+        verify = m.verify_pair
+        with (patch.object(m, "verify_pair", side_effect=lambda *a, **k: verify(*a, **k, now=self.now)),
+              patch.object(m, "prove_current_source") as source, patch.object(m, "production_protection") as approval,
+              patch.object(m, "destination_preflight") as destinations):
+            result = rehearse(self.git, self.api, self.values, environment)
+            self.assertEqual(result, {"verified-pair": "true", "refusal": "both", "replayed": "false",
+                                      "package-count": "10", "container-count": "5"})
+            for guard in (source, approval, destinations):
+                guard.assert_called_once()
+            self.assertEqual(self.read, [457, 456])
+            for key, value in (("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "present"), ("REGISTRY_PASSWORD", "present"),
+                               ("RELEASE_PUBLISH", "true")):
+                with self.subTest(key=key), self.assertRaisesRegex(ReleaseError, "without publish credentials"):
+                    rehearse(self.git, self.api, self.values, {**environment, key: value})
+            self.assertEqual(self.read, [457, 456])
+
+    def test_rehearsal_replays_the_failed_pair_only_in_a_separate_dispatch(self):
+        from release_publish import rehearse
+        m = self.memories
+        self.git.ancestor = lambda sha, ref: sha == self.sha and ref == "refs/heads/main"
+        self.run.update(status="completed", conclusion="failure")
+        original_receipt = zip_bytes([(m.RECEIPT, m.receipt_bytes(self.values, self.workflow))])
+        self.artifact(458, 2, original_receipt)
+        values = {**self.values, "receipt-id": "458", "receipt-digest": digest(original_receipt)}
+        environment = {"RELEASE_PUBLISH": "false", "GITHUB_SHA": "b" * 40,
+            "GITHUB_WORKFLOW_REF": m.REPOSITORY + "/" + m.REHEARSAL_WORKFLOW + "@refs/heads/main",
+            "GITHUB_RUN_ID": "124", "GITHUB_RUN_ATTEMPT": "1"}
+        verify = m.verify_pair
+        with (patch.object(m, "verify_pair", side_effect=lambda *a, **k: verify(*a, **k, now=self.now)),
+              patch.object(m, "prove_current_source") as source, patch.object(m, "production_protection") as approval,
+              patch.object(m, "destination_preflight") as destinations):
+            with self.assertRaisesRegex(ReleaseError, "separate dispatch"):
+                rehearse(self.git, self.api, values, {**environment, "GITHUB_RUN_ID": "123"})
+            self.assertEqual(self.read, [])
+            self.assertEqual(rehearse(self.git, self.api, values, environment), {
+                "verified-pair": "true", "refusal": "", "replayed": "true", "package-count": "10", "container-count": "5"})
+            self.assertEqual(self.read, [458, 457, 456])
+            source.assert_called_once_with(self.api, "b" * 40, original_sha=self.sha)
+            approval.assert_called_once_with(self.api)
+            destinations.assert_not_called()
+
+    def test_existing_deployment_asset_read_only_preflight_rejects_conflict_and_reuses_original(self):
+        from release_publish import deployment_asset
+        values = {**self.values, "draft-id": "55"}
+        asset = {"id": 88, "name": self.memories.DEPLOYMENT, "state": "uploaded",
+                 "size": len(self.deployment), "digest": digest(self.deployment)}
+        self.api.upload_publication = lambda *_a, **_k: self.fail("unexpected GitHub deployment asset write")
+        self.api.publication_bytes = lambda *_a, **_k: self.deployment
+        self.api.pages = lambda *_a, **_k: [asset]
+        deployment_asset(self.api, values, self.deployment)
+        deployment_asset(self.api, values, self.deployment, upload=True)
+        with patch.dict(asset, {"digest": "sha256:" + "0" * 64}), self.assertRaisesRegex(ReleaseError, "asset mismatch"):
+            deployment_asset(self.api, values, self.deployment)
+        self.api.pages = lambda *_a, **_k: [asset, asset]
+        with self.assertRaisesRegex(ReleaseError, "duplicate Memories deployment asset"):
+            deployment_asset(self.api, values, self.deployment)
+
+    def test_memories_pair_must_validate_before_draft_creation(self):
+        self.api.pages = lambda *_args, **_options: self.fail("draft read occurred before invalid pair refusal")
+        with patch.object(draft, "strict_successor", return_value="v2.3.4"):
+            self.git.ancestor = lambda *_: True
+            with self.assertRaises(ReleaseError):
+                draft.create_draft(self.git, self.api, sha=self.sha, version=VERSION, artifact_id=456,
+                    digest=self.values["artifact-digest"], run_id=123, notes="No write", pair=self.values, run_attempt="1")
+        self.assertEqual(self.read, [])
 
 
 if __name__ == "__main__":

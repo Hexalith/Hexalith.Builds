@@ -582,13 +582,68 @@ class BuildTests(unittest.TestCase):
             ("actions/checkout", {"ref": sha, "submodules": "false", "persist-credentials": "false"}),
             ("actions/upload-artifact", {"name": "release", "path": payload, "retention-days": "90",
                                          "if-no-files-found": "error", "compression-level": "0"})], external)
-        self.assertEqual({"artifact-id": "31", "artifact-digest": "sha256:" + "b" * 64}, values)
+        self.assertEqual({"artifact-id": "31", "artifact-digest": "sha256:" + "b" * 64, "artifact-attempt": "",
+                          "companion-id": "", "companion-digest": ""}, values)
         environment.update(GITHUB_ACTION_PATH=str(action_path), RELEASE_MODULE_ROOT="")
         environment["RELEASE_SHA"] = "f" * 40
         result = subprocess.run([sys.executable, "-I", str(ROOT / "Github/lib/release_build.py"), "--phase", "prepare"],
             cwd=self.root, env=environment, text=True, capture_output=True)
         self.assertEqual(1, result.returncode)
         self.assertIn("does not match frozen", result.stderr)
+
+
+class MemoriesCompanionBuildTests(unittest.TestCase):
+    def test_rehearsal_preparation_leaves_real_publication_frozen(self):
+        import memories_release as memories
+        environment = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": SHA}
+        def caller(workflow):
+            return f"{memories.REPOSITORY}/{workflow}@refs/heads/main"
+        rehearsal = {**environment, "GITHUB_WORKFLOW_REF": caller(memories.REHEARSAL_WORKFLOW)}
+        production = {**environment, "GITHUB_WORKFLOW_REF": caller(memories.PRODUCTION_WORKFLOW)}
+        for flag in ("", "false", "True"):
+            with self.subTest(flag=flag):
+                build.require_memories_preparation({**rehearsal, "RELEASE_SWITCH": flag}, memories.REPOSITORY, SHA)
+                with self.assertRaisesRegex(PipelineError, "publication preparation is disabled"):
+                    build.require_memories_preparation({**production, "RELEASE_SWITCH": flag}, memories.REPOSITORY, SHA)
+        build.require_memories_preparation({**production, "RELEASE_SWITCH": "true"}, memories.REPOSITORY, SHA)
+        for key, value in (("GITHUB_WORKFLOW_REF", caller(memories.RECOVERY_WORKFLOW)), ("GITHUB_REF", "refs/heads/dev"),
+                           ("GITHUB_SHA", "b" * 40), ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "present"),
+                           ("NUGET_API_KEY", "present"), ("REGISTRY_PASSWORD", "present")):
+            with self.subTest(key=key), self.assertRaisesRegex(PipelineError, "without publication credentials"):
+                build.require_memories_preparation({**rehearsal, "RELEASE_SWITCH": "true", key: value}, memories.REPOSITORY, SHA)
+
+    def test_companion_render_uses_only_bound_four_images_and_stays_out_of_release_payload(self):
+        import memories_release as memories
+        canonical = b"".join(f"kind: Deployment\n        image: {image}\n---\n".encode()
+                             for image in memories.image_arguments("0.0.0").values())
+        versioned = canonical.replace(b":0.0.0\n", b":" + VERSION.encode() + b"\n")
+        calls = []
+        def render(args, **options):
+            calls.append((args, options))
+            Path(args[args.index("-OutputPath") + 1]).write_bytes(versioned)
+        with tempfile.TemporaryDirectory() as temporary, patch.object(memories, "RENDER_SHA256", hashlib.sha256(canonical).hexdigest()):
+            root = Path(temporary)
+            archive, companion = root / "release", root / "companion"
+            archive.mkdir()
+            (archive / "release-manifest.json").write_bytes(b"producer bytes")
+            build.render_memories_companion(root, companion, VERSION, run=render)
+            args, options = calls[0]
+            self.assertEqual(dict(zip(args[9::2], args[10::2], strict=True)),
+                             {"-" + key: value for key, value in memories.image_arguments(VERSION).items()})
+            self.assertEqual(options, {"cwd": root, "check": True, "timeout": 120})
+            self.assertEqual({p.name for p in archive.iterdir()}, {"release-manifest.json"})
+            self.assertEqual({p.name for p in companion.iterdir()}, {memories.DEPLOYMENT})
+            self.assertEqual((companion / memories.DEPLOYMENT).read_bytes(), versioned)
+
+    def test_companion_render_refusal_does_not_expose_a_file(self):
+        import memories_release as memories
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "companion"
+            def render(args, **_):
+                Path(args[args.index("-OutputPath") + 1]).write_bytes(b"unexpected manifest")
+            with self.assertRaisesRegex(release_draft.ReleaseError, "image references"):
+                build.render_memories_companion(Path(temporary), output, VERSION, run=render)
+            self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

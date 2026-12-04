@@ -1,6 +1,36 @@
 name: Publish authenticated original release
 description: Publish original packages and complete OCI graphs, then finalize the marked GitHub draft with tag creation last.
 inputs:
+  memories-rehearsal:
+    description: Invoke only the non-publishing Memories verifier.
+    default: ''
+  artifact-attempt:
+    description: Original Memories preparation attempt.
+    default: ''
+  companion-id:
+    description: Original Memories production deployment artifact ID.
+    default: ''
+  companion-digest:
+    description: Raw SHA-256 of the companion ZIP, including the sha256 prefix.
+    default: ''
+  receipt-id:
+    description: Separate failure receipt artifact ID for recovery only.
+    default: ''
+  receipt-digest:
+    description: Raw SHA-256 of the receipt ZIP, including the sha256 prefix.
+    default: ''
+  rehearsal-negative:
+    description: Optional internal wrong-run, wrong-digest or both refusal controls.
+    default: ''
+  retain-rehearsal-receipt:
+    description: Retain the original pair identity for a simulated failed run.
+    default: ''
+  registry-read-username:
+    description: Independent read-only registry user for rehearsal.
+    default: ''
+  registry-read-password:
+    description: Independent read-only registry secret for rehearsal.
+    default: ''
   publish:
     description: Validated authorization from the reusable release; must be true.
     required: true
@@ -35,13 +65,58 @@ inputs:
     description: Scoped registry push password for this repository's images.
     required: true
 outputs:
+  verified-pair:
+    description: Memories rehearsal or failure receipt observation (verified-pair).
+    value: ${{ steps.rehearse.outputs.verified-pair }}
+  refusal:
+    description: Memories rehearsal or failure receipt observation (refusal).
+    value: ${{ steps.rehearse.outputs.refusal }}
+  package-count:
+    description: Memories rehearsal or failure receipt observation (package-count).
+    value: ${{ steps.rehearse.outputs.package-count }}
+  container-count:
+    description: Memories rehearsal or failure receipt observation (container-count).
+    value: ${{ steps.rehearse.outputs.container-count }}
+  replayed:
+    description: Memories rehearsal or failure receipt observation (replayed).
+    value: ${{ steps.rehearse.outputs.replayed }}
+  receipt-id:
+    description: Memories rehearsal or failure receipt observation (receipt-id).
+    value: ${{ steps.receipt.outputs.artifact-id }}
+  receipt-digest:
+    description: Memories rehearsal or failure receipt observation (receipt-digest).
+    value: ${{ steps.receipt.outputs.artifact-digest != '' && format('sha256:{0}', steps.receipt.outputs.artifact-digest) || '' }}
   outcome:
     description: Published, ready or failed; failures retain the job failure.
     value: ${{ steps.outcome.outputs.outcome }}
 runs:
   using: composite
   steps:
+    - name: Rehearse verification without publication authority
+      if: inputs.memories-rehearsal == 'true'
+      id: rehearse
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        RELEASE_PUBLISH: ${{ inputs.publish }}
+        RELEASE_REHEARSAL_NEGATIVE: ${{ inputs.rehearsal-negative }}
+        RELEASE_RETAIN_FAILURE_RECEIPT: ${{ inputs.retain-rehearsal-receipt }}
+        REGISTRY_READ_USERNAME: ${{ inputs.registry-read-username }}
+        REGISTRY_READ_PASSWORD: ${{ inputs.registry-read-password }}
+        REGISTRY_PASSWORD: ${{ inputs.registry-password }}
+        RELEASE_SHA: ${{ inputs.sha }}
+        RELEASE_VERSION: ${{ inputs.version }}
+        RELEASE_ARTIFACT_ID: ${{ inputs.artifact-id }}
+        RELEASE_ARTIFACT_DIGEST: ${{ inputs.artifact-digest }}
+        RELEASE_ARTIFACT_RUN: ${{ inputs.artifact-run }}
+        RELEASE_ARTIFACT_ATTEMPT: ${{ inputs.artifact-attempt }}
+        RELEASE_COMPANION_ID: ${{ inputs.companion-id }}
+        RELEASE_COMPANION_DIGEST: ${{ inputs.companion-digest }}
+        RELEASE_RECEIPT_ID: ${{ inputs.receipt-id }}
+        RELEASE_RECEIPT_DIGEST: ${{ inputs.receipt-digest }}
+      run: python3 -I "$GITHUB_ACTION_PATH/../lib/release_publish.py" rehearse
     - name: Authenticate original artifact and preflight every destination
+      if: inputs.memories-rehearsal != 'true'
       id: prepare
       shell: bash
       env:
@@ -54,16 +129,23 @@ runs:
         RELEASE_ARTIFACT_ID: ${{ inputs.artifact-id }}
         RELEASE_ARTIFACT_DIGEST: ${{ inputs.artifact-digest }}
         RELEASE_ARTIFACT_RUN: ${{ inputs.artifact-run }}
+        RELEASE_ARTIFACT_ATTEMPT: ${{ inputs.artifact-attempt }}
+        RELEASE_COMPANION_ID: ${{ inputs.companion-id }}
+        RELEASE_COMPANION_DIGEST: ${{ inputs.companion-digest }}
+        RELEASE_RECEIPT_ID: ${{ inputs.receipt-id }}
+        RELEASE_RECEIPT_DIGEST: ${{ inputs.receipt-digest }}
+        RELEASE_SWITCH: ${{ vars.HEXALITH_RELEASE_PUBLISH_ENABLED }}
         REGISTRY_USERNAME: ${{ inputs.registry-username }}
         REGISTRY_PASSWORD: ${{ inputs.registry-password }}
       run: python3 -I "$GITHUB_ACTION_PATH/../lib/release_publish.py" prepare
     - name: Exchange caller OIDC identity for a temporary NuGet key
       id: login
-      if: steps.prepare.outputs.packages == 'true'
+      if: inputs.memories-rehearsal != 'true' && steps.prepare.outputs.packages == 'true'
       uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
       with:
         user: ${{ inputs.nuget-user }}
     - name: Publish original packages and images, then finalize GitHub
+      if: inputs.memories-rehearsal != 'true'
       id: publish
       shell: bash
       env:
@@ -75,7 +157,7 @@ runs:
       run: python3 -I "$GITHUB_ACTION_PATH/../lib/release_publish.py" publish
     - name: Write the sole publisher outcome and remove private payload
       id: outcome
-      if: always()
+      if: always() && inputs.memories-rehearsal != 'true'
       shell: bash
       env:
         RELEASE_STATE: ${{ steps.prepare.outputs.state }}
@@ -84,10 +166,20 @@ runs:
         RELEASE_PUBLISH_RESULT: ${{ steps.publish.outcome }}
       run: python3 -I "$GITHUB_ACTION_PATH/../lib/release_publish.py" outcome
     - name: Upload the sole release outcome
-      if: always()
+      if: always() && inputs.memories-rehearsal != 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: hexalith-release-outcome
         path: ${{ steps.outcome.outputs.path }}
         if-no-files-found: error
         overwrite: true
+    - name: Upload the separate Memories failure receipt
+      id: receipt
+      if: always() && (steps.rehearse.outputs.receipt-path != '' || steps.outcome.outputs.receipt-path != '')
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.rehearse.outputs.receipt-name || steps.outcome.outputs.receipt-name }}
+        path: ${{ steps.rehearse.outputs.receipt-path || steps.outcome.outputs.receipt-path }}
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90

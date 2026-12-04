@@ -1,6 +1,15 @@
 name: Validate release draft
 description: Authenticate original release data and create or complete its marked draft using trusted stdlib only.
 inputs:
+  artifact-attempt:
+    description: Original Memories companion handoff field (artifact-attempt).
+    default: ''
+  companion-id:
+    description: Original Memories companion handoff field (companion-id).
+    default: ''
+  companion-digest:
+    description: Original Memories companion handoff field (companion-digest).
+    default: ''
   mode:
     description: Validated create or complete mode from resolve.
     default: create
@@ -26,6 +35,15 @@ inputs:
     description: Original uploaded artifact SHA-256 digest with sha256 prefix in create mode.
     default: ''
 outputs:
+  artifact-attempt:
+    description: Verified original Memories companion handoff field (artifact-attempt).
+    value: ${{ steps.draft.outputs.artifact-attempt }}
+  companion-id:
+    description: Verified original Memories companion handoff field (companion-id).
+    value: ${{ steps.draft.outputs.companion-id }}
+  companion-digest:
+    description: Verified original Memories companion handoff field (companion-digest).
+    value: ${{ steps.draft.outputs.companion-digest }}
   noop-reason:
     description: stale-draft-deleted only after confirmed complete-mode deletion, otherwise empty.
     value: ${{ steps.draft.outputs.noop-reason }}
@@ -68,6 +86,10 @@ runs:
         RELEASE_NOTES: ${{ inputs.notes }}
         RELEASE_ARTIFACT_ID: ${{ inputs.artifact-id }}
         RELEASE_ARTIFACT_DIGEST: ${{ inputs.artifact-digest }}
+        RELEASE_ARTIFACT_ATTEMPT: ${{ inputs.artifact-attempt }}
+        RELEASE_COMPANION_ID: ${{ inputs.companion-id }}
+        RELEASE_COMPANION_DIGEST: ${{ inputs.companion-digest }}
+        RELEASE_SWITCH: ${{ vars.HEXALITH_RELEASE_PUBLISH_ENABLED }}
       run: |
         case "$RELEASE_MODE" in
           create) python3 -I "$GITHUB_ACTION_PATH/../lib/release_draft.py" ;;

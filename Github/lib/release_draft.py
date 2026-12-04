@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -34,7 +35,8 @@ PACKAGE_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\Z")
 CONTAINER_NAME = re.compile(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*\Z")
 MARKERS = ("hexalith-release", "hexalith-release-run", "hexalith-release-artifact",
            "hexalith-release-packages", "hexalith-release-containers")
-RESERVED = re.compile(r"^[ \t]*(?:" + "|".join(MARKERS) + r")[ \t]*:", re.MULTILINE | re.IGNORECASE)
+COMPANION_MARKER = "hexalith-release-memories-companion"
+RESERVED = re.compile(r"^[ \t]*(?:" + "|".join((*MARKERS, COMPANION_MARKER)) + r")[ \t]*:", re.MULTILINE | re.IGNORECASE)
 MAX_ARCHIVE = 2 * 1024 ** 3
 MAX_MANIFEST = 1024 * 1024
 MAX_JSON = 4 * 1024 * 1024
@@ -50,7 +52,10 @@ class GitHubHttpError(ReleaseError):
 
 def release_trailers(body):
     """Parse exactly the five authenticated trailers, including explicit empty lists."""
-    if not isinstance(body, str) or len(body) > 120000 or len(RESERVED.findall(body)) != len(MARKERS):
+    if not isinstance(body, str) or len(body) > 120000:
+        raise ReleaseError("draft release trailer identity mismatch")
+    companion = re.findall(r"^" + COMPANION_MARKER + r":[ \t]*(.*?)\r?$", body, re.MULTILINE)
+    if len(companion) > 1 or len(RESERVED.findall(body)) != len(MARKERS) + len(companion):
         raise ReleaseError("draft release trailer identity mismatch")
     values = []
     for marker in MARKERS:
@@ -69,8 +74,14 @@ def release_trailers(body):
                 or len({name.casefold() for name in names}) != len(names)):
             raise ReleaseError("invalid or duplicate draft release inventory identity")
         inventory[kind] = sorted(names)
-    return {"sha": sha, "artifact-run": run, "artifact-id": match[1],
-            "artifact-digest": match[2], "inventory": inventory}
+    result = {"sha": sha, "artifact-run": run, "artifact-id": match[1],
+              "artifact-digest": match[2], "inventory": inventory}
+    if companion:
+        binding = re.fullmatch(r"([1-9][0-9]*) ([1-9][0-9]*) (sha256:[0-9a-f]{64})", companion[0])
+        if binding is None or binding[2] == result["artifact-id"]:
+            raise ReleaseError("draft Memories companion trailer identity mismatch")
+        result.update({"artifact-attempt": binding[1], "companion-id": binding[2], "companion-digest": binding[3]})
+    return result
 
 
 def strict_json(data):
@@ -202,7 +213,7 @@ class DraftApi(Api):
                 raise ReleaseError("GitHub draft deletion transport failed") from error
         return bounded(request, deadline=deadline, clock=self.clock)
 
-    def artifact_bytes(self, artifact_id):
+    def artifact_bytes(self, artifact_id, *, limit=MAX_ARCHIVE):
         deadline = self.clock() + 600
         def request():
             url = self._url(f"/repos/{self.repository}/actions/artifacts/{artifact_id}/zip", deadline)
@@ -226,7 +237,7 @@ class DraftApi(Api):
                 with urllib.request.build_opener(NoRedirect()).open(location, timeout=60) as response:
                     if response.status != 200:
                         raise ReleaseError("signed artifact download did not return HTTP 200")
-                    return limited_read(response, MAX_ARCHIVE)
+                    return limited_read(response, limit)
             except urllib.error.HTTPError as error:
                 with error:
                     raise ReleaseError(f"signed artifact download returned HTTP {error.code}") from error
@@ -235,13 +246,13 @@ class DraftApi(Api):
         return bounded(request, deadline=deadline, clock=self.clock)
 
 
-def artifact_metadata(metadata, *, artifact_id, run_id, digest, sha, now=None, allow_expired=False):
+def artifact_metadata(metadata, *, artifact_id, run_id, digest, sha, now=None, allow_expired=False, name="release"):
     """Authenticate artifact name, producer, expiry and digest before download."""
     if not isinstance(metadata, dict):
         raise ReleaseError("invalid artifact metadata")
     run = metadata.get("workflow_run")
     if (type(metadata.get("id")) is not int or metadata["id"] != artifact_id
-            or metadata.get("name") != "release" or type(metadata.get("expired")) is not bool
+            or metadata.get("name") != name or type(metadata.get("expired")) is not bool
             or metadata.get("digest") != digest or not isinstance(run, dict)
             or type(run.get("id")) is not int or run["id"] != run_id or run.get("head_sha") != sha):
         raise ReleaseError("artifact ID/name/run/digest/source identity mismatch")
@@ -296,7 +307,8 @@ def package_identity(data, *, package_id, version, sha):
         raise ReleaseError("invalid package metadata") from error
 
 
-def artifact_inventory(payload, *, sha, version, digest, repository, files=None, package_policies=None, package_paths=None):
+def artifact_inventory(payload, *, sha, version, digest, repository, files=None, package_policies=None, package_paths=None,
+                       container_platforms=None):
     """Read bounded ZIP members in memory; inventory never supplies executable code."""
     if len(payload) > MAX_ARCHIVE or "sha256:" + hashlib.sha256(payload).hexdigest() != digest:
         raise ReleaseError("downloaded artifact digest mismatch")
@@ -363,9 +375,12 @@ def artifact_inventory(payload, *, sha, version, digest, repository, files=None,
                     else:
                         from oci_archive import inspect_archive
                         try:
+                            if container_platforms is not None:
+                                with tarfile.open(fileobj=io.BytesIO(data), mode="r:"):
+                                    pass
                             inspect_archive(io.BytesIO(data), revision=sha, version=version,
-                                            repository=repository, name=item[key])
-                        except ValueError as error:
+                                            repository=repository, name=item[key], platforms=container_platforms)
+                        except (ValueError, tarfile.TarError) as error:
                             raise ReleaseError("invalid release container identity/graph") from error
                 result[kind] = sorted(identities)
             if set(members) != expected:
@@ -385,7 +400,7 @@ def artifact_inventory(payload, *, sha, version, digest, repository, files=None,
 
 
 def release_body(notes, *, sha, run_id, artifact_id, digest, inventory, disclose_live_status=False,
-                 migration_status=""):
+                 migration_status="", pair=None):
     if not isinstance(notes, str):
         raise ReleaseError("release notes must be text")
     notes = notes.replace("\r\n", "\n").replace("\r", "\n")
@@ -405,11 +420,27 @@ def release_body(notes, *, sha, run_id, artifact_id, digest, inventory, disclose
               ",".join(inventory["containers"]))
     body = notes.rstrip() + ("\n\n" if notes.strip() else "") + "\n".join(
         name + ": " + value for name, value in zip(MARKERS, values)) + "\n"
+    if pair is not None:
+        body += (f"{COMPANION_MARKER}: {pair['artifact-attempt']} "
+                 f"{pair['companion-id']} {pair['companion-digest']}\n")
     if migration_status:
         body += "\n" + migration_status
     if len(body) > 120000:
         raise ReleaseError("release notes and trailers exceed the draft body limit")
     return body
+
+
+def match_release_trailers(actual, expected):
+    """Keep the prior exact trailer comparison, with one optional closed binding."""
+    release_trailers(actual)
+    expected_values = release_trailers(expected)
+    markers = (*MARKERS, COMPANION_MARKER) if "companion-id" in expected_values else MARKERS
+    if len(RESERVED.findall(actual)) != len(markers):
+        raise ReleaseError("draft release trailer identity mismatch")
+    for marker in markers:
+        pattern = r"^" + marker + r":[ \t]*(.*?)\r?$"
+        if re.findall(pattern, actual, re.MULTILINE) != re.findall(pattern, expected, re.MULTILINE):
+            raise ReleaseError("draft release trailer identity mismatch")
 
 
 def validate_draft(git, draft, *, sha, version, body):
@@ -419,18 +450,7 @@ def validate_draft(git, draft, *, sha, version, body):
     if (selected.get("mode") != "complete" or selected.get("sha") != sha
             or selected.get("version") != version):
         raise ReleaseError("created or reused draft release identity mismatch")
-    actual = draft.get("body", "")
-    release_trailers(actual)
-    if not isinstance(actual, str):
-        raise ReleaseError("draft body must be text")
-    if len(RESERVED.findall(actual)) != len(MARKERS):
-        raise ReleaseError("draft release trailer identity mismatch")
-    for name in MARKERS:
-        pattern = r"^" + re.escape(name) + r":[ \t]*(.*?)\r?$"
-        expected = re.findall(pattern, body, re.MULTILINE)
-        matches = re.findall(pattern, actual, re.MULTILINE)
-        if matches != expected or len(matches) != 1:
-            raise ReleaseError("draft release trailer identity mismatch")
+    match_release_trailers(draft.get("body", ""), body)
     return selected
 
 
@@ -451,17 +471,32 @@ def refresh_workflows(git, repository, sha):
 
 
 def create_draft(git, api, *, sha, version, artifact_id, digest, run_id, notes,
-                 refresh=refresh_workflows, emit=outputs):
+                 refresh=refresh_workflows, emit=outputs, pair=None, run_attempt="", registry_username="", registry_password=""):
     if (not SHA.fullmatch(sha) or not DIGEST.fullmatch(digest)
             or type(artifact_id) is not int or artifact_id < 1 or type(run_id) is not int or run_id < 1):
         raise ReleaseError("invalid release source/run/artifact identity")
     last_tag = strict_successor(git, sha, version)
     if not git.ancestor(sha, "refs/heads/main"):
         raise ReleaseError("release source is not an ancestor of main")
-    metadata = api.get(f"/repos/{api.repository}/actions/artifacts/{artifact_id}", deadline=api.clock() + 120)
-    artifact_metadata(metadata, artifact_id=artifact_id, run_id=run_id, digest=digest, sha=sha)
-    inventory = artifact_inventory(api.artifact_bytes(artifact_id), sha=sha, version=version,
-                                   digest=digest, repository=api.repository)
+    from memories_release import (REPOSITORY, PRODUCTION_WORKFLOW, destination_preflight, production_protection,
+                                  prove_current_source, verify_pair)
+    if api.repository == REPOSITORY:
+        if pair is None:
+            raise ReleaseError("Memories draft requires both authenticated artifacts")
+        pair = {**pair, "artifact-id": str(artifact_id), "artifact-digest": digest, "artifact-run": str(run_id),
+                "sha": sha, "version": version}
+        inventory = verify_pair(git, api, pair, workflow=PRODUCTION_WORKFLOW,
+                                run_id=str(run_id), run_attempt=run_attempt)
+        prove_current_source(api, sha)
+        production_protection(api)
+        destination_preflight(api, {**pair, "inventory": inventory}, username=registry_username, password=registry_password)
+    else:
+        if pair is not None:
+            raise ReleaseError("Memories companion contract is repository-scoped")
+        metadata = api.get(f"/repos/{api.repository}/actions/artifacts/{artifact_id}", deadline=api.clock() + 120)
+        artifact_metadata(metadata, artifact_id=artifact_id, run_id=run_id, digest=digest, sha=sha)
+        inventory = artifact_inventory(api.artifact_bytes(artifact_id), sha=sha, version=version,
+                                       digest=digest, repository=api.repository)
     drafts = list(api.pages(f"/repos/{api.repository}/releases?per_page=100", deadline=api.clock() + 120))
     selected = select_release(git, drafts, sha)
     creating = selected["mode"] == "create"
@@ -476,12 +511,14 @@ def create_draft(git, api, *, sha, version, artifact_id, digest, run_id, notes,
             raise ReleaseError(f"{path} is empty at the frozen McpCli source")
     body = release_body(notes, sha=sha, run_id=run_id, artifact_id=artifact_id, digest=digest, inventory=inventory,
                         disclose_live_status=api.repository == BUILDS_REPOSITORY and creating,
-                        migration_status=migration_status)
+                        migration_status=migration_status, pair=pair)
     if selected["mode"] == "complete":
         draft = next(item for item in drafts if str(item.get("id")) == selected["draft-id"])
         validate_draft(git, draft, sha=sha, version=version, body=body)
     else:
         refresh(git, api.repository, sha)
+        if pair is not None:
+            prove_current_source(api, sha)
         draft = api.post_draft({"tag_name": "v" + version, "target_commitish": sha,
                                 "name": "v" + version, "body": body, "draft": True, "prerelease": False})
         validate_draft(git, draft, sha=sha, version=version, body=body)
@@ -490,6 +527,8 @@ def create_draft(git, api, *, sha, version, artifact_id, digest, run_id, notes,
     handoff = {"publish": "true", "version": version, "sha": sha, "last-tag": last_tag,
                "draft-id": str(draft["id"]), "artifact-id": str(artifact_id),
                "artifact-digest": digest, "artifact-run": str(run_id)}
+    if pair is not None:
+        handoff.update({key: pair[key] for key in ("artifact-attempt", "companion-id", "companion-digest")})
     emit(handoff)
     return handoff
 
@@ -504,10 +543,21 @@ def main():
                        os.environ.get("GITHUB_API_URL", "https://api.github.com"))
         with tempfile.TemporaryDirectory(prefix="hexalith-release-draft-git-") as directory:
             git = Git.fetch(directory, repository)
+            pair = {key: os.environ.get("RELEASE_" + key.upper().replace("-", "_"), "")
+                    for key in ("artifact-attempt", "companion-id", "companion-digest")}
+            if any(pair.values()):
+                from memories_release import PRODUCTION_WORKFLOW, REPOSITORY
+                if (repository != REPOSITORY or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+                        or os.environ.get("GITHUB_WORKFLOW_REF") != repository + "/" + PRODUCTION_WORKFLOW + "@refs/heads/main"
+                        or os.environ.get("RELEASE_SWITCH") != "true"):
+                    raise ReleaseError("Memories draft requires enabled production workflow on main")
             create_draft(git, api, sha=os.environ.get("RELEASE_SHA", ""), version=os.environ.get("RELEASE_VERSION", ""),
                          artifact_id=int(os.environ.get("RELEASE_ARTIFACT_ID", "0")),
                          digest=os.environ.get("RELEASE_ARTIFACT_DIGEST", ""),
-                         run_id=int(os.environ.get("GITHUB_RUN_ID", "0")), notes=os.environ.get("RELEASE_NOTES", ""))
+                         run_id=int(os.environ.get("GITHUB_RUN_ID", "0")), notes=os.environ.get("RELEASE_NOTES", ""),
+                         pair=pair if any(pair.values()) else None, run_attempt=os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+                         registry_username=os.environ.get("REGISTRY_READ_USERNAME", ""),
+                         registry_password=os.environ.get("REGISTRY_READ_PASSWORD", ""))
         return 0
     except (ReleaseError, OSError, UnicodeError, ValueError) as error:
         print(error, file=sys.stderr)
