@@ -261,8 +261,12 @@ def controlled_field(package: str) -> str | None:
 
 def hosting_preview_exclusions(aspire_sdk: str) -> set[tuple[str, str]]:
     """Retain exact dependency exceptions without qualifying their runtime behavior."""
-    if aspire_sdk == "17.0.0":
-        return {("Aspire.Hosting.Keycloak", "17.0.0-preview.1.26567.5")}
+    keycloak_only = {
+        "17.0.0": "17.0.0-preview.1.26567.5",
+        "17.0.1": "17.0.1-preview.1.26602.2",
+    }
+    if aspire_sdk in keycloak_only:
+        return {("Aspire.Hosting.Keycloak", keycloak_only[aspire_sdk])}
     versions = {
         "13.6.0": "13.6.0-preview.1.26479.8",
         "13.6.1": "13.6.1-preview.1.26506.6",
@@ -270,7 +274,7 @@ def hosting_preview_exclusions(aspire_sdk: str) -> set[tuple[str, str]]:
         "13.6.5": "13.6.5-preview.1.26559.7",
     }
     version = versions.get(aspire_sdk)
-    packages = ("Aspire.Hosting.Keycloak",) if aspire_sdk == "17.0.0" else ("Aspire.Hosting.Keycloak", "Aspire.Hosting.Kubernetes")
+    packages = ("Aspire.Hosting.Keycloak", "Aspire.Hosting.Kubernetes")
     return {(package, version) for package in packages} if version else set()
 
 
