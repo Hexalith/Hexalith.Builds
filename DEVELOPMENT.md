@@ -88,18 +88,13 @@ probes and executable fixtures target `net11.0`. Compile MSBuild tasks against
 catalog packages 18.12.2 with runtime assets excluded; the executing SDK supplies
 its own MSBuild assemblies. Unit tests include those packages' runtime assets.
 Roslyn catalog packages use 5.12.0, matching the compiler shipped in SDK
-11.0.100. Conversations 2.0.0 and McpCli 3.0.0 are the current net11 defaults
-and require EventStore 5.3.0 with Commons 3.0.1. bunit 2.15.2 uses AngleSharp 1.11.0.
+11.0.100. Current Hexalith package family versions (EventStore, Commons,
+Conversations, McpCli, etc.) are maintained solely in
+`Props/Directory.Packages.props`. bunit 2.15.2 uses AngleSharp 1.11.0.
 
-ASP.NET Core, OAuth, Identity Stores and Immutable now use version 11.0.0.
-The exact 25 current FrontComposer source/test and Counter/IdeParity compiler
-consumer identities retain Immutable 10.0.15 through the named
-`HexalithFrontComposerImmutable10CatalogView`. This preserves .NET 10 compiler
-and generator loading; every other consumer retains the 11.0.0 default. The
-catalog owns both selections through one unconditional package declaration.
-`Tools/test-frontcomposer-immutable-view.py` evaluates the admitted and nearby
-non-admitted identities under Debug and Release in the blocking catalog lane.
-No consumer-local PackageVersion or VersionOverride is authorized.
+ASP.NET Core, OAuth, Identity Stores, and `System.Collections.Immutable` use
+version 11.0.0 unconditionally across all consumers. No consumer-local
+`PackageVersion` or `VersionOverride` is authorized.
 
 Authorization and SignalR advance with the host's ASP.NET Core runtime, removing
 the mixed-major ABI constraints. OpenApi 3.11.1 and Swashbuckle 11.0.1 align with
@@ -214,8 +209,6 @@ NuGet package with a clear responsibility.
 
 ```text
 {ModuleName}/
-├── AspireHost/                         # Aspire orchestration host
-├── HexalithApp/                        # Application templates
 ├── references/Hexalith.Builds/         # Build configuration
 ├── src/
 │   ├── examples/                       # Example implementations
@@ -312,12 +305,10 @@ Consuming modules use the centralized configuration from `Hexalith.Builds`:
 - `Hexalith.Package.props` for NuGet package properties.
 - `Props/Directory.Packages.props` for centralized package versions.
 
-To run a consuming module's application, use its Aspire host:
-
-```bash
-cd AspireHost
-dotnet run
-```
+Domain modules do not ship their own `*.AppHost` project. Run a consuming
+module locally with `hexalith-module debug --manifest <declaration>` (see
+[Running and debugging modules](#running-and-debugging-modules) above), or run
+the full local topology with `aspire run` from the platform/host repository.
 
 ## Module-owned v2 tests
 
