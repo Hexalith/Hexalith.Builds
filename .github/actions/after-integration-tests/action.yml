@@ -1,0 +1,9 @@
+name: Sample prepared OCI assertion
+description: Consume the revalidated sample image input through Docker.
+runs:
+  using: composite
+  steps:
+    - name: Load the prepared image view and inspect its identity
+      shell: bash
+      working-directory: Samples/Hexalith.Sample
+      run: python3 -I verify-prepared-image.py

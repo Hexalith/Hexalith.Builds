@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Optional Linux environment setup, shared by CI stage 4 and Linux prepare.
 
-Inputs are successful validated stage outputs. This script never reads the CI
-configuration again and never restores or builds the module.
+Ordinary setup consumes validated stage outputs without loading the CI document
+or rebuilding. The separate hosted opt-in reads the exact committed declaration
+to prepare and verify private rollout and OCI inputs.
 """
 
 from __future__ import annotations
@@ -374,13 +375,19 @@ def download_dapr_cli(directory: Path) -> tuple[Path, str]:
     return install_dapr_cli(archive, digest, directory), runtime
 
 
-def setup_dapr(root: Path) -> None:
+def setup_dapr(root: Path, *, bind_cli: bool = False) -> None:
     """Install the verified pinned CLI and initialize its pinned runtime once."""
     directory = Path(tempfile.mkdtemp(prefix="hexalith-ci-dapr-", dir=os.environ.get("RUNNER_TEMP")))
     binary, runtime = download_dapr_cli(directory)
     # Subsequent hook actions and integration tests use this exact executable.
     export_path(directory)
     initialize_dapr(binary, runtime, root)
+    if bind_cli:
+        from ci_rollout import DAPR_CLI_SHA, file_digest
+        if not os.environ.get("GITHUB_ENV"):
+            raise PipelineError("rollout Dapr reuse requires an Actions job environment")
+        with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as stream:
+            stream.write(f"{DAPR_CLI_SHA}={file_digest(binary)}\n")
 
 
 def additional_project_paths(root: Path, value: object) -> tuple[str, ...]:
@@ -676,7 +683,7 @@ def setup_tools(workspace: Path, *, solution: str, module_root: str = "",
                 dapr: bool = False, browsers: bool = False, registry: bool = False,
                 npm_workspaces: list[str] | None = None, dotnet_tools: bool = False,
                 aspire: bool = False, prerequisites: dict | None = None,
-                additional_projects: list[str] | None = None) -> Path | None:
+                additional_projects: list[str] | None = None, bind_dapr_cli: bool = False) -> Path | None:
     """Perform each enabled setup before hooks, with no disabled tool calls."""
     npm_workspaces = [] if npm_workspaces is None else npm_workspaces
     additional_projects = [] if additional_projects is None else additional_projects
@@ -715,7 +722,10 @@ def setup_tools(workspace: Path, *, solution: str, module_root: str = "",
         run_command(["dotnet", "tool", "restore", "--tool-manifest", str(manifest),
                      "--configfile", str(NUGET_CONFIG)], root)
     if dapr:
-        setup_dapr(root)
+        if bind_dapr_cli:
+            setup_dapr(root, bind_cli=True)
+        else:
+            setup_dapr(root)
     if aspire:
         setup_aspire(root)
     if browsers:
@@ -742,18 +752,41 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, default=os.environ.get("GITHUB_WORKSPACE", "."))
     parser.add_argument("--module-root", default=os.environ.get("CI_MODULE_ROOT", ""))
-    parser.add_argument("--phase", choices=("inputs", "setup", "tools", "login"), default="setup")
+    parser.add_argument("--phase", choices=("inputs", "setup", "tools", "login", "prepare-inputs", "verify-prepared"), default="setup")
     parser.add_argument("--solution", default=os.environ.get("CI_ENVIRONMENT_SOLUTION"), required=not os.environ.get("CI_ENVIRONMENT_SOLUTION"))
     for name in ("dapr", "browsers", "registry", "aspire"):
         parser.add_argument(f"--{name}", type=boolean, default=os.environ.get(f"CI_ENVIRONMENT_{name.upper()}", "false"))
     parser.add_argument("--dotnet-tools", type=boolean, default=os.environ.get("CI_ENVIRONMENT_DOTNET_TOOLS", "false"))
     parser.add_argument("--npm-workspaces", default=os.environ.get("CI_ENVIRONMENT_NPM_WORKSPACES", "[]"))
     parser.add_argument("--prerequisites", default=os.environ.get("CI_ENVIRONMENT_PREREQUISITES", "{}"))
+    parser.add_argument("--bind-dapr-cli", type=boolean, default=os.environ.get("CI_ENVIRONMENT_BIND_DAPR_CLI") or "false")
     parser.add_argument("--additional-projects", default=os.environ.get("CI_ENVIRONMENT_ADDITIONAL_PROJECTS", "[]"))
     args = parser.parse_args()
     try:
         if sys.version_info < (3, 12):
             raise PipelineError("Python 3.12 or later is required")
+        if args.phase in ("prepare-inputs", "verify-prepared"):
+            from ci_rollout import export, prepare
+            workspace = args.workspace.resolve()
+            root = contained_path(workspace, args.module_root, kind="module-root") if args.module_root else workspace
+            if args.phase == "prepare-inputs":
+                from ci_debug_source import git
+                from ci_pipeline import prepare_config
+                config = root / ".github/hexalith-ci.json"
+                relative = config.relative_to(workspace).as_posix()
+                expected = git(workspace, "rev-parse", f"HEAD:{relative}")
+                if config.resolve() != config or git(workspace, "hash-object", "--no-filters", "--", relative) != expected:
+                    raise PipelineError("prepared inputs require the exact committed CI declaration")
+                prepared = prepare_config(workspace, repository=os.environ.get("GITHUB_REPOSITORY", ""),
+                                          module_root=args.module_root)
+                if prepared.solution != args.solution or prepared.solution == "none":
+                    raise PipelineError("prepared inputs require the same validated solution")
+                prepare(prepared, prepared.document.get("prerequisites", {}).get("rollout"),
+                        prepared.document.get("preparedOci"))
+            else:
+                export(workspace, root, Path(os.environ.get("CI_ENVIRONMENT_RECEIPT", "")),
+                       os.environ.get("CI_ENVIRONMENT_RECEIPT_SHA256", ""))
+            return 0
         prerequisites = validate_prerequisites(json.loads(args.prerequisites))
         workspaces = json.loads(args.npm_workspaces)
         if not isinstance(workspaces, list):
@@ -791,9 +824,9 @@ def main() -> int:
         setup(args.workspace, solution=args.solution, module_root=args.module_root,
               dapr=args.dapr, browsers=args.browsers, registry=args.registry, aspire=args.aspire,
               npm_workspaces=workspaces, dotnet_tools=args.dotnet_tools, prerequisites=prerequisites,
-              additional_projects=additional)
+              additional_projects=additional, **({"bind_dapr_cli": True} if args.bind_dapr_cli else {}))
         return 0
-    except (ConfigError, ValueError) as error:
+    except (ConfigError, ValueError, OSError) as error:
         print(error, file=sys.stderr)
         return getattr(error, "returncode", 1)
 

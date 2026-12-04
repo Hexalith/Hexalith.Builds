@@ -17,10 +17,15 @@
       "test/Hexalith.Sample.MacOSTests/Hexalith.Sample.MacOSTests.csproj": "sample-macos"
     },
     "minimumExpectedTests": {},
-    "failSkips": false
+    "failSkips": false,
+    "debugSource": {
+      "testProject": "test/Hexalith.Sample.SourceTests/Hexalith.Sample.SourceTests.csproj",
+      "submodules": []
+    }
   },
   "hooks": [
-    "after-unit-tests"
+    "after-unit-tests",
+    "after-integration-tests"
   ],
   "jobs": {
     "sample-windows": {
@@ -33,5 +38,12 @@
   "submodules": [],
   "aspire": true,
   "npmWorkspaces": [],
-  "dotnetTools": false
+  "dotnetTools": false,
+  "preparedOci": [
+    {
+      "id": "sample",
+      "project": "src/Hexalith.Sample.Image/Hexalith.Sample.Image.csproj",
+      "dockerAmd64": true
+    }
+  ]
 }

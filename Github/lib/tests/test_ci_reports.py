@@ -59,6 +59,34 @@ class ReportTests(unittest.TestCase):
         self.assertIn("XPlat Code Coverage", vstest)
         self.assertNotIn("--coverage", vstest)
 
+    def test_coverlet_filters_are_literal_and_one_fresh_report_is_normalized(self):
+        policy = {"coverage": {"projects": [self.project], "collector": "coverlet-mtp", "filters": {
+            "include": ["[Product.*]*"], "exclude": ["[*.Tests]*"],
+            "excludeByFile": ["**/obj/**"], "excludeByAttribute": ["GeneratedCodeAttribute"], "skipAutoProps": True}}}
+        session = reports.ReportSession(self.root, "Unit", (self.project,), policy)
+        directory = session.directory_for(self.project, "net11.0")
+        self.assertEqual(["--results-directory", str(directory), "--coverlet", "--coverlet-output-format", "cobertura",
+                          "--coverlet-include", "[Product.*]*", "--coverlet-exclude", "[*.Tests]*",
+                          "--coverlet-exclude-by-file", "**/obj/**", "--coverlet-exclude-by-attribute",
+                          "GeneratedCodeAttribute", "--coverlet-skip-auto-props"],
+                         session.options(self.project, directory, runner="Microsoft.Testing.Platform", xunit=True))
+        with self.assertRaisesRegex(reports.ReportError, "requires Microsoft.Testing.Platform"):
+            session.options(self.project, directory, runner="VSTest", xunit=True)
+        with self.assertRaisesRegex(reports.ReportError, "missing required"):
+            session.record(self.project, "net11.0", directory, success=True)
+        report = directory / "coverage.cobertura.041226201800000.xml"
+        report.write_text(cobertura([(1, 1, "")]))
+        canonical = directory / "coverage.cobertura.xml"
+        canonical.write_text(report.read_text())
+        with self.assertRaisesRegex(reports.ReportError, "ambiguous"):
+            session.record(self.project, "net11.0", directory, success=True)
+        canonical.unlink()
+        session.record(self.project, "net11.0", directory, success=True)
+        self.assertTrue(canonical.is_file())
+        self.assertFalse(report.exists())
+        session.finish()
+        self.assertIsNotNone(reports.stage_manifest(self.root, "Unit", policy))
+
     def test_scoped_union_never_double_counts_lines_or_branch_denominators(self):
         first = self.file(cobertura([(1, 1, 'branch="True" condition-coverage="50% (1/2)"'), (2, 0, "")]), "first.xml")
         second = self.file(cobertura([(1, 0, 'branch="true" condition-coverage="100% (2/2)"'), (2, 1, "")],

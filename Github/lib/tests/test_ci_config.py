@@ -33,6 +33,14 @@ class SharedContractTests(unittest.TestCase):
         Draft202012Validator.check_schema(SCHEMA)
         cls.validator = Draft202012Validator(SCHEMA)
 
+    def test_self_contained_debug_source_sample_has_the_same_schema_and_reader_contract(self):
+        sample = ROOT / "Samples/Hexalith.Sample/.github/hexalith-ci.json"
+        document = json.loads(sample.read_text(encoding="utf-8"))
+        self.assertEqual([], document["tests"]["debugSource"]["submodules"])
+        self.validator.validate(document)
+        self.assertIs(document, CONFIG.validate_config(document, repository=BUILDS,
+                                                       module_root="Samples/Hexalith.Sample"))
+
     def test_docs_mode_is_optional_and_strict(self):
         document = copy.deepcopy(CORPUS[0]["document"])
         self.validator.validate(document)

@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="../src/Hexalith.Sample.Image/Hexalith.Sample.Image.csproj" />
   <Project Path="../src/Hexalith.Sample/Hexalith.Sample.csproj" />
   <Project Path="../test/Hexalith.Sample.UnitTests/Hexalith.Sample.UnitTests.csproj" />
   <Project Path="../test/Hexalith.Sample.IntegrationTests/Hexalith.Sample.IntegrationTests.csproj" />

@@ -1,6 +1,12 @@
 name: Prepare shared CI environment
 description: Set up enabled Linux tools once; successful Dapr init exports HEXALITH_DAPR_INITIALIZATION_RECEIPT for fresh-backend checks.
 inputs:
+  prepared-inputs:
+    description: Enable private rollout and OCI preparation in the current hosted CI job.
+    default: 'false'
+  rollout-inputs:
+    description: Retain the verified standalone Dapr CLI for an enabled rollout.
+    default: 'false'
   registry-pull-username:
     description: Dedicated pull-only registry username for enabled Linux setup.
     default: ''
@@ -34,6 +40,13 @@ inputs:
   additional-projects:
     description: Validated JSON array of additional built test projects outside the solution.
     default: '[]'
+outputs:
+  receipt:
+    description: Private source- and job-bound prepared input receipt.
+    value: ${{ steps.prepared.outputs.receipt }}
+  receipt-sha256:
+    description: Independent digest for the private receipt.
+    value: ${{ steps.prepared.outputs.receipt-sha256 }}
 runs:
   using: composite
   steps:
@@ -91,6 +104,7 @@ runs:
         CI_ENVIRONMENT_ASPIRE: ${{ inputs.aspire }}
         CI_ENVIRONMENT_PREREQUISITES: ${{ inputs.prerequisites }}
         CI_ENVIRONMENT_ADDITIONAL_PROJECTS: ${{ inputs.additional-projects }}
+        CI_ENVIRONMENT_BIND_DAPR_CLI: ${{ inputs.rollout-inputs }}
       run: python3 -I "$GITHUB_ACTION_PATH/../lib/ci_environment.py" --phase tools
 
     - name: Log in to the pull-only registry
@@ -102,3 +116,24 @@ runs:
         CI_ENVIRONMENT_SOLUTION: ${{ inputs.solution }}
         CI_ENVIRONMENT_REGISTRY: ${{ inputs.registry }}
       run: python3 -I "$GITHUB_ACTION_PATH/../lib/ci_environment.py" --phase login
+
+    - name: Prepare exact private rollout and OCI inputs
+      id: prepared
+      if: inputs.prepared-inputs == 'true'
+      shell: bash
+      env:
+        REGISTRY_PULL_USERNAME: ''
+        REGISTRY_PULL_PASSWORD: ''
+        CI_ENVIRONMENT_SOLUTION: ${{ inputs.solution }}
+      run: python3 -I "$GITHUB_ACTION_PATH/../lib/ci_environment.py" --phase prepare-inputs
+
+    - name: Verify and export private prepared inputs
+      if: inputs.prepared-inputs == 'true'
+      shell: bash
+      env:
+        REGISTRY_PULL_USERNAME: ''
+        REGISTRY_PULL_PASSWORD: ''
+        CI_ENVIRONMENT_SOLUTION: ${{ inputs.solution }}
+        CI_ENVIRONMENT_RECEIPT: ${{ steps.prepared.outputs.receipt }}
+        CI_ENVIRONMENT_RECEIPT_SHA256: ${{ steps.prepared.outputs.receipt-sha256 }}
+      run: python3 -I "$GITHUB_ACTION_PATH/../lib/ci_environment.py" --phase verify-prepared

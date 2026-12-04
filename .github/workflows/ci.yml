@@ -141,6 +141,7 @@ jobs:
           package-manager-cache: false
 
       - name: Stage 4 environment setup
+        id: environment
         if: steps.prepare.outputs.solution != 'none'
         uses: $/Github/ci-environment
         with:
@@ -153,6 +154,8 @@ jobs:
           aspire: ${{ steps.unit.outputs.aspire }}
           prerequisites: ${{ steps.unit.outputs.prerequisites }}
           additional-projects: ${{ steps.unit.outputs.additional-projects }}
+          prepared-inputs: ${{ steps.unit.outputs.prepared-inputs || 'false' }}
+          rollout-inputs: ${{ steps.unit.outputs.rollout-inputs || 'false' }}
           registry-pull-username: ${{ secrets.registry-pull-username }}
           registry-pull-password: ${{ secrets.registry-pull-password }}
 
@@ -178,6 +181,14 @@ jobs:
           operation: finalize
         env:
           CI_JOB_STATUS: ${{ job.status }}
+
+      - name: Verify rollout and OCI handoff before the integration hook
+        if: steps.unit.outputs.after-integration-tests == 'true' && steps.unit.outputs.prepared-inputs == 'true'
+        uses: $/Github/ci-environment-verify
+        with:
+          solution: ${{ steps.prepare.outputs.solution }}
+          receipt: ${{ steps.environment.outputs.receipt }}
+          receipt-sha256: ${{ steps.environment.outputs.receipt-sha256 }}
 
       - name: After integration tests hook
         if: steps.unit.outputs.after-integration-tests == 'true'

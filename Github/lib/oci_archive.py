@@ -267,3 +267,40 @@ def combine_archives(archives: list[tuple[Path, dict]], destination: Path, *,
             entry.size = len(data)
             archive.addfile(entry, io.BytesIO(data))
     return graph
+
+
+def dual_linux_platforms(platforms: list[str]) -> bool:
+    return sorted(platforms) in (["linux/amd64", "linux/arm64"], ["linux/amd64", "linux/arm64/v8"])
+
+
+def docker_amd64_view(source: Path, destination: Path, *, revision: str, version: str,
+                      repository: str, name: str, tag: str) -> str:
+    """Make a Docker load archive from the verified amd64 OCI child, never a new publish."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9./_:-]*:[a-zA-Z0-9_.-]+", tag):
+        raise OciError("unsafe Docker compatibility image tag")
+    files = archive_files(source)
+    graph = inspect_files(files, revision=revision, version=version, repository=repository, name=name)
+    if not dual_linux_platforms(graph["platforms"]):
+        raise OciError("Docker compatibility requires the dual Linux amd64/arm64 index")
+
+    def read(descriptor):
+        return files["blobs/sha256/" + descriptor["digest"][7:]]
+
+    index, = document(files["index.json"])["manifests"]
+    child, = [item for item in document(read(index))["manifests"]
+              if platform_identity(item["platform"]) == "linux/amd64"]
+    manifest = document(read(child))
+    config = manifest["config"]
+    config_name = config["digest"][7:] + ".json"
+    layers = manifest["layers"]
+    paths = [layer["digest"][7:] + "/layer.tar" for layer in layers]
+    outputs = {"manifest.json": json.dumps([{"Config": config_name, "Layers": paths, "RepoTags": [tag]}],
+                                           separators=(",", ":")).encode(),
+               config_name: read(config)}
+    outputs.update({name: read(layer) for name, layer in zip(paths, layers, strict=True)})
+    with tarfile.open(destination, "x", format=tarfile.USTAR_FORMAT) as archive:
+        for member, data in sorted(outputs.items()):
+            entry = tarfile.TarInfo(member)
+            entry.size = len(data)
+            archive.addfile(entry, io.BytesIO(data))
+    return child["digest"]

@@ -299,6 +299,25 @@ def render_memories_companion(root, output, version, *, run=subprocess.run):
         (output / DEPLOYMENT).write_bytes(data)
 
 
+def publish_archives(root: Path, project: Project, work: Path, destination: Path, *,
+                     flags: list[str], revision: str, version: str, repository: str,
+                     created: str, execute, scratch_prefix: str = "") -> dict:
+    """Publish each RID once and verify the assembled graph without altering blobs."""
+    path = str(contained_path(root, project.path, kind="project"))
+    archives = []
+    for runtime in project.runtimes:
+        intermediate = work / f"{scratch_prefix}{runtime}.tar.gz"
+        execute(["dotnet", "publish", path, "--no-restore", "-t:PublishContainer", "--runtime", runtime,
+                 f"-p:TargetFramework={project.framework}", "-p:ContainerRuntimeIdentifiers=",
+                 f"-p:ContainerRuntimeIdentifier={runtime}", f"-p:ContainerArchiveOutputPath={intermediate}",
+                 *flags], root)
+        archives.append((intermediate, platform_for_rid(runtime)))
+    combine_archives(archives, destination, revision=revision, version=version,
+                     repository=repository, name=project.container, created=created)
+    return inspect_archive(destination, revision=revision, version=version, repository=repository,
+                           name=project.container, created=created)
+
+
 def build_release(prepared: PreparedConfig, output: Path, *, version: str, sha: str,
                   repository: str, clock=utc_second, memories=False) -> dict:
     # One publisher-owned instant for every project, image and RID: discovery,
@@ -358,22 +377,14 @@ def build_release(prepared: PreparedConfig, output: Path, *, version: str, sha: 
                             item["verifyPublishedPackage"] = True
                         manifest["packages"].append(item)
                     if project.container:
-                        archives = []
-                        for runtime in project.runtimes:
-                            destination = work / f"container-{index}-{runtime}.tar.gz"
-                            audited_command(["dotnet", "publish", path, "--no-restore", "-t:PublishContainer", "--runtime", runtime,
-                                             f"-p:TargetFramework={project.framework}", "-p:ContainerRuntimeIdentifiers=",
-                                             f"-p:ContainerRuntimeIdentifier={runtime}",
-                                             f"-p:ContainerArchiveOutputPath={destination}", *flags], prepared.root, version)
-                            archives.append((destination, platform_for_rid(runtime)))
                         destination = output / "containers" / f"container-{index}.tar"
                         destination.parent.mkdir(exist_ok=True)
                         if destination.exists():
                             raise PipelineError("conflicting container archive filename")
-                        combine_archives(archives, destination, revision=sha, version=version,
-                                         repository=repository, name=project.container, created=created)
-                        inspect_archive(destination, revision=sha, version=version, repository=repository,
-                                        name=project.container, created=created)
+                        publish_archives(prepared.root, project, work, destination,
+                                         flags=flags, revision=sha, version=version, repository=repository,
+                                         created=created, scratch_prefix=f"container-{index}-",
+                                         execute=lambda arguments, root: audited_command(arguments, root, version))
                         manifest["containers"].append({"name": project.container, "path": destination.relative_to(output).as_posix()})
     manifest["packages"].sort(key=lambda value: value["id"])
     manifest["containers"].sort(key=lambda value: value["name"])

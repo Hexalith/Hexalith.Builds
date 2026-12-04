@@ -709,6 +709,44 @@ sys.exit(int(os.environ.get("FAIL_DELEGATED_TEST", "0")))
                 self.assertTrue(all(Path(args[2]).stem == assembly.stem for args in observed))
                 (module / "delegated-tests.jsonl").unlink()
 
+    def test_sample_oci_hook_requires_and_checks_the_prepared_amd64_view(self):
+        relative = Path("Samples/Hexalith.Sample")
+        module = self.root / relative
+        module.mkdir(parents=True)
+        shutil.copyfile(ROOT / relative / "verify-prepared-image.py", module / "verify-prepared-image.py")
+        action = Path(".github/actions/after-integration-tests")
+        shutil.copytree(ROOT / action, self.root / action)
+        docker = self.fixture.bin / "docker"
+        docker.write_text(f"#!{sys.executable}\n" + r'''
+import json, os, pathlib, sys
+with pathlib.Path("docker-commands.jsonl").open("a") as stream:
+    stream.write(json.dumps(sys.argv[1:]) + "\n")
+if sys.argv[1:3] == ["image", "inspect"]:
+    print(json.dumps([{"Os": "linux", "Architecture": "amd64", "Config": {"Labels": {
+        "org.opencontainers.image.revision": os.environ["FIXTURE_IMAGE_SHA"]}}}]))
+''')
+        docker.chmod(0o755)
+        expected = "1" * 40
+        entry = {"image": "sample:0.0.0", "platforms": ["linux/amd64", "linux/arm64"],
+                 "dockerAmd64": str(module / "sample.docker-amd64.tar")}
+        log = module / "docker-commands.jsonl"
+        for enabled, image_sha, status in ((False, expected, 1), (True, expected, 0), (True, "2" * 40, 1)):
+            with self.subTest(enabled=enabled, source=image_sha):
+                environment = dict(self.environment, GITHUB_SHA=expected, FIXTURE_IMAGE_SHA=image_sha)
+                environment.pop("HEXALITH_PREPARED_OCI", None)
+                if enabled:
+                    environment["HEXALITH_PREPARED_OCI"] = json.dumps({"sample": entry})
+                harness = CompositeHarness(self.root, environment)
+                result = harness.run_action(self.root / action, {})
+                self.assertEqual(status, result.returncode, result.stdout + result.stderr)
+                if enabled:
+                    self.assertEqual([["load", "--input", entry["dockerAmd64"]],
+                                      ["image", "inspect", entry["image"]], ["image", "rm", entry["image"]]],
+                                     [json.loads(line) for line in log.read_text().splitlines()])
+                    log.unlink()
+                else:
+                    self.assertFalse(log.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

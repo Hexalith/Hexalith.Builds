@@ -132,6 +132,25 @@ class OciTests(unittest.TestCase):
         self.assertEqual(graph, oci.inspect_archive(io.BytesIO(self.output.read_bytes()), revision=SHA,
             version=VERSION, repository=REPOSITORY, name="product/image", platforms=graph["platforms"]))
 
+    def test_docker_compatibility_view_matches_only_the_original_amd64_child(self):
+        graph = self.combine()
+        destination = self.root / "docker.tar"
+        self.assertEqual(graph["children"][0], oci.docker_amd64_view(
+            self.output, destination, revision=SHA, version=VERSION, repository=REPOSITORY,
+            name="product/image", tag="registry.example/product/image:2.4.0"))
+        original = oci.archive_files(self.output)
+        files = oci.archive_files(destination)
+        manifest, = json.loads(files["manifest.json"])
+        self.assertEqual(["registry.example/product/image:2.4.0"], manifest["RepoTags"])
+        self.assertEqual("amd64", json.loads(files[manifest["Config"]])["architecture"])
+        self.assertEqual(original["blobs/sha256/" + manifest["Config"].removesuffix(".json")], files[manifest["Config"]])
+        for path in manifest["Layers"]:
+            self.assertEqual(original["blobs/sha256/" + path.split("/")[0]], files[path])
+        with self.assertRaisesRegex(oci.OciError, "source/revision/version"):
+            oci.docker_amd64_view(self.output, self.root / "other.tar", revision="b" * 40, version=VERSION,
+                                 repository=REPOSITORY, name="product/image", tag="product/image:2.4.0")
+        self.assertFalse((self.root / "other.tar").exists())
+
     def test_assembly_preserves_descriptor_platform_metadata_and_all_child_bytes(self):
         platform = {"os": "linux", "architecture": "arm64", "variant": "v8",
                     "os.version": "6.12.0", "os.features": ["feature:a", "feature-b"]}
