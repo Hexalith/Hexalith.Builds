@@ -1,14 +1,14 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "222c9fbdc12a2380583b3bd62c12e55e05c4b2bd",
+  "generatedFromRevision": "2ede4ba128a111f34b80fbffe144486f4abd5132",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "5107a127a3732eed24af500778f36e743f774ab2c6226bac1c7c9dc0990c6dc7",
-  "catalogRawSha256": "d6d4ba56bc5e75dc5834f2084b4a6c2da317e1f4f5faadea4a53be7bb1ca5359",
+  "catalogSha256": "49f9a127fc56b7f6d7177052af2c1e645ec28c200695af5bf0a9f0a9a8851f3e",
+  "catalogRawSha256": "b8ce0aaca86cd71ae8ea8a2cdec10613e4b175f5acf17224fbadb2af3689e581",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-05T09:28:53.1033846+00:00",
+    "auditedAtUtc": "2026-12-05T10:35:56.1411273+00:00",
     "refreshedFamilies": [
-      "xunit"
+      "hexalith-eventstore"
     ],
     "preservedFamilies": [
       "aspire",
@@ -22,7 +22,6 @@
       "hexalith-conversations",
       "hexalith-documents",
       "hexalith-domains",
-      "hexalith-eventstore",
       "hexalith-folders",
       "hexalith-frontcomposer",
       "hexalith-identitystores",
@@ -167,7 +166,8 @@
       "package:threenine.data",
       "package:yamldotnet",
       "roslyn",
-      "verify"
+      "verify",
+      "xunit"
     ]
   },
   "sources": [
@@ -183,7 +183,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "222c9fbdc12a2380583b3bd62c12e55e05c4b2bd",
+    "repositoryRevision": "2ede4ba128a111f34b80fbffe144486f4abd5132",
     "sha256": "2d17fa03de9f375337ffb1b669fd2c9870ac3ade6ee4d0fdac1997c297588015",
     "entries": [
       {
@@ -10307,11 +10307,11 @@
         "test/fixtures/module/executable/P0Fixture.Orders/P0Fixture.Orders.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
-        "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
-        "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+        "auditedAtUtc": "2026-12-05T10:35:56.1411273+00:00",
+        "generatedFromRevision": "2ede4ba128a111f34b80fbffe144486f4abd5132",
+        "familySelectionSha256": "a262a0352da2917b467aa28eda2712b9c80b6642029a8a00a6b8ffa1c4229ef5",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
-        "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+        "packageMetadataSha256": "46f78d1035ad685ac8eb29c6b8cd7ab01389bffdd3d402e8d3d8bf3a292e897c",
         "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
       },
       "historicalContext": [
@@ -13648,6 +13648,48 @@
             "familySelectionSha256": "ee724565d9c10d2fa61c840d45986aa4d634bf3f5e113f1239ec0caf7b5868ce",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "f4ac5216775e4d0bc42cd58ba8620b7ba62aa72d428634b19f942267f0e3258d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "packageIds": [
+            "Hexalith.EventStore.Admin.Abstractions",
+            "Hexalith.EventStore.Admin.Server",
+            "Hexalith.EventStore.Aspire",
+            "Hexalith.EventStore.Client",
+            "Hexalith.EventStore.Contracts",
+            "Hexalith.EventStore.DomainService",
+            "Hexalith.EventStore.Gateway",
+            "Hexalith.EventStore.RestApi.Generators",
+            "Hexalith.EventStore.Server",
+            "Hexalith.EventStore.ServiceDefaults",
+            "Hexalith.EventStore.SignalR",
+            "Hexalith.EventStore.Testing",
+            "Hexalith.EventStore.Testing.Integration"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [
+            "src/hosts/Hexalith.Builds.Module.AppHost/Hexalith.Builds.Module.AppHost.csproj",
+            "src/hosts/Hexalith.Builds.Module.EventStoreHost/Hexalith.Builds.Module.EventStoreHost.csproj",
+            "test/fixtures/module/executable/P0Fixture.Inventory/P0Fixture.Inventory.csproj",
+            "test/fixtures/module/executable/P0Fixture.Orders/P0Fixture.Orders.csproj"
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -146347,22 +146389,22 @@
     },
     {
       "id": "Hexalith.EventStore.Admin.Abstractions",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -149191,27 +149233,63 @@
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.Admin.Abstractions",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Hexalith.EventStore.Admin.Server",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -152040,27 +152118,63 @@
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.Admin.Server",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Hexalith.EventStore.Aspire",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -154889,27 +155003,63 @@
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.Aspire",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Hexalith.EventStore.Client",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -157738,27 +157888,63 @@
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.Client",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Hexalith.EventStore.Contracts",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -160587,27 +160773,63 @@
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.Contracts",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Hexalith.EventStore.DomainService",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -163436,27 +163658,63 @@
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.DomainService",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Hexalith.EventStore.Gateway",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -166285,27 +166543,63 @@
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.Gateway",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Hexalith.EventStore.RestApi.Generators",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -169131,6 +169425,42 @@
             "familySelectionSha256": "ee724565d9c10d2fa61c840d45986aa4d634bf3f5e113f1239ec0caf7b5868ce",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "f4ac5216775e4d0bc42cd58ba8620b7ba62aa72d428634b19f942267f0e3258d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.RestApi.Generators",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -169139,22 +169469,22 @@
     },
     {
       "id": "Hexalith.EventStore.Server",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -171983,27 +172313,63 @@
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.Server",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Hexalith.EventStore.ServiceDefaults",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -174832,27 +175198,63 @@
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.ServiceDefaults",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Hexalith.EventStore.SignalR",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -177681,27 +178083,63 @@
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.SignalR",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Hexalith.EventStore.Testing",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -180530,27 +180968,63 @@
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.Testing",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Hexalith.EventStore.Testing.Integration",
-      "auditedVersion": "5.8.0",
-      "selectedVersion": "5.8.0",
-      "latestStable": "5.8.0",
+      "auditedVersion": "6.0.0",
+      "selectedVersion": "6.0.0",
+      "latestStable": "6.0.0",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=6.0.0, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "5.8.0",
+          "latestStable": "6.0.0",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -183376,6 +183850,42 @@
             "familySelectionSha256": "ee724565d9c10d2fa61c840d45986aa4d634bf3f5e113f1239ec0caf7b5868ce",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "f4ac5216775e4d0bc42cd58ba8620b7ba62aa72d428634b19f942267f0e3258d",
+            "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+          "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+          "id": "Hexalith.EventStore.Testing.Integration",
+          "auditedVersion": "5.8.0",
+          "selectedVersion": "5.8.0",
+          "latestStable": "5.8.0",
+          "latestPrerelease": null,
+          "listingState": "listed",
+          "family": "hexalith-eventstore",
+          "disposition": "retained",
+          "rollbackGroup": "hexalith-eventstore",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=5.8.0, prerelease=",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "5.8.0",
+              "latestPrerelease": null,
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-11-30T07:51:46.7783774+00:00",
+            "generatedFromRevision": "b2a19619eb265b2f77ff815006c771522909458c",
+            "familySelectionSha256": "d2c2883a6e9b0daf640a354bc0b9e56ce6275b9f52347ee6963744b568a249aa",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "cb8b3fa8cbf7f68ff0a4c21b20a21b02b99f82192327c5c2b0d338de1cdb194d",
             "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
