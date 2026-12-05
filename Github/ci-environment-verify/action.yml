@@ -1,0 +1,24 @@
+name: Verify prepared CI inputs
+description: Revalidate and re-export the source- and job-bound rollout and OCI inputs.
+inputs:
+  solution:
+    description: Validated workspace-relative solution path.
+    required: true
+  receipt:
+    description: Path to the private prepared-inputs receipt from the original setup.
+    required: true
+  receipt-sha256:
+    description: Independent digest of that receipt from the original setup.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Verify private inputs before the product action
+      shell: bash
+      env:
+        REGISTRY_PULL_USERNAME: ''
+        REGISTRY_PULL_PASSWORD: ''
+        CI_ENVIRONMENT_SOLUTION: ${{ inputs.solution }}
+        CI_ENVIRONMENT_RECEIPT: ${{ inputs.receipt }}
+        CI_ENVIRONMENT_RECEIPT_SHA256: ${{ inputs.receipt-sha256 }}
+      run: python3 -I "$GITHUB_ACTION_PATH/../lib/ci_environment.py" --phase verify-prepared

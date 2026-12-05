@@ -1,0 +1,19 @@
+{
+  "schema": "hexalith.qualification-tools.v1",
+  "artifacts": [
+    {
+      "name": "kind",
+      "url": "https://github.com/kubernetes-sigs/kind/releases/download/v0.31.0/kind-linux-amd64",
+      "sha256": "eb244cbafcc157dff60cf68693c14c9a75c4e6e6fedaf9cd71c58117cb93e3fa",
+      "size": 11097044,
+      "format": "binary"
+    },
+    {
+      "name": "kubectl",
+      "url": "https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl",
+      "sha256": "a2e984a18a0c063279d692533031c1eff93a262afcc0afdc517375432d060989",
+      "size": 58597560,
+      "format": "binary"
+    }
+  ]
+}

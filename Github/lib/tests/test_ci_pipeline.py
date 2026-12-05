@@ -719,6 +719,23 @@ class SubprocessPipelineTests(unittest.TestCase):
         self.assertEqual(4, len((self.root / "tests-completed").read_text().splitlines()))
         self.assertTrue(all("--no-build" in command and "--no-restore" in command for command in tests))
 
+    def test_prepared_input_outputs_are_only_enabled_in_ordinary_ci(self):
+        document = configuration() | {
+            "prerequisites": {"rollout": {"fixture": True}, "tlsTrust": True},
+            "preparedOci": [{"fixture": True}],
+        }
+        prepared = PIPE.PreparedConfig(self.root, self.root, document, "Fixture.slnx", "global.json", ())
+        projects = PIPE.TestProjects((), (), ())
+        with mock.patch.object(PIPE, "publish_outputs") as capture:
+            PIPE.write_stage_outputs(prepared, projects)
+            default, = capture.call_args.args
+            self.assertNotIn("prepared-inputs", default)
+            self.assertNotIn("rollout-inputs", default)
+            self.assertEqual({"tlsTrust": True}, json.loads(default["prerequisites"]))
+            PIPE.write_stage_outputs(prepared, projects, prepare_shared_inputs=True)
+            enabled, = capture.call_args.args
+            self.assertEqual(default | {"prepared-inputs": "true", "rollout-inputs": "true"}, enabled)
+
     def test_no_solution_integration_and_stage_outputs_require_no_sdk(self):
         self.document.update(solution="none", registry=True)
         (self.root / "global.json").unlink()

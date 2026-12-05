@@ -511,6 +511,9 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
     minimum_expected_tests = {} if minimum_expected_tests is None else minimum_expected_tests
     validate_test_policy(root, projects, runner=runner,
                          minimum_expected_tests=minimum_expected_tests, fail_skips=fail_skips)
+    coverage = (reports or {}).get("coverage", {})
+    if coverage.get("collector") == "coverlet-mtp" and runner != "Microsoft.Testing.Platform":
+        raise PipelineError("coverlet-mtp requires Microsoft.Testing.Platform")
     session = ci_reports.ReportSession(root, stage, projects, reports) if reports is not None else None
     for project in sorted(projects):
         print(f"{stage} tests: {project}", flush=True)
@@ -729,13 +732,20 @@ def run_integration_tests(prepared: PreparedConfig, *, repository: str, module_r
     return classified
 
 
-def write_stage_outputs(prepared: PreparedConfig, classified: TestProjects, *, infer_browsers: bool = True) -> None:
+def write_stage_outputs(prepared: PreparedConfig, classified: TestProjects, *, infer_browsers: bool = True,
+                        prepare_shared_inputs: bool = False) -> None:
     """Publish environment and hook gates only after successful unit execution."""
     active = prepared.solution != "none"
     document = prepared.document
     values = {name: str(active and document[name]).lower() for name in ("dapr", "registry", "dotnetTools")}
     values["npmWorkspaces"] = json.dumps(document["npmWorkspaces"] if active else [])
-    values["prerequisites"] = json.dumps(document.get("prerequisites", {}) if active else {})
+    prerequisites = {key: value for key, value in document.get("prerequisites", {}).items() if key != "rollout"}
+    values["prerequisites"] = json.dumps(prerequisites if active else {})
+    if active and prepare_shared_inputs:
+        if document.get("prerequisites", {}).get("rollout"):
+            values.update({"prepared-inputs": "true", "rollout-inputs": "true"})
+        elif document.get("preparedOci"):
+            values["prepared-inputs"] = "true"
     values["additional-projects"] = json.dumps(document["tests"].get("additional", []) if active else [])
     # Optional additive capability: old complete v1 documents remain valid.
     values["aspire"] = str(active and document.get("aspire", False)).lower()
@@ -814,10 +824,13 @@ def main() -> int:
             restore_and_build(prepared, publish_native_build=True)
         if args.phase in ("unit", "all"):
             classified = run_unit_tests(prepared, repository=args.repository, module_root=args.module_root)
+            if args.phase == "unit" and "debugSource" in prepared.document["tests"]:
+                from ci_debug_source import qualify
+                qualify(prepared)
             if args.phase == "unit" and os.environ.get("CI_STAGE_STATE"):
                 Path(os.environ["CI_STAGE_STATE"]).write_text(
                     json.dumps(stage_state(prepared, classified)), encoding="utf-8")
-            write_stage_outputs(prepared, classified)
+            write_stage_outputs(prepared, classified, prepare_shared_inputs=args.phase == "unit")
         if args.phase == "integration":
             expected = _read_json(Path(os.environ["CI_STAGE_STATE"])) if os.environ.get("CI_STAGE_STATE") else None
             if os.environ.get("CI_STAGE_STATE") and not isinstance(expected, dict):

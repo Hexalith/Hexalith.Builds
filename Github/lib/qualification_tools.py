@@ -34,6 +34,7 @@ DIGEST = re.compile(r"[a-f0-9]{64}\Z")
 SOURCE = re.compile(
     r"/(?:dapr/(?:dapr|cli)|kubernetes-sigs/kind|kubernetes/kubernetes)/"
     r"releases/download/v[0-9]+\.[0-9]+\.[0-9]+/[A-Za-z0-9_.-]+\Z")
+KUBECTL_SOURCE = re.compile(r"/release/v[0-9]+\.[0-9]+\.[0-9]+/bin/linux/amd64/kubectl\Z")
 LIMIT = 512 * 1024 * 1024
 
 
@@ -82,8 +83,10 @@ def read_manifest(root: Path, relative: str) -> list[dict]:
         if not isinstance(url, str):
             raise PipelineError("qualification source must be an official HTTPS release URL")
         parsed = urlsplit(url)
-        if (parsed.scheme != "https" or parsed.netloc != "github.com" or parsed.query or parsed.fragment
-                or SOURCE.fullmatch(parsed.path) is None):
+        official = (parsed.netloc == "github.com" and SOURCE.fullmatch(parsed.path)
+                    or parsed.netloc == "dl.k8s.io" and name == "kubectl" and item["format"] == "binary"
+                    and KUBECTL_SOURCE.fullmatch(parsed.path))
+        if parsed.scheme != "https" or not official or parsed.query or parsed.fragment:
             raise PipelineError("qualification source must be an official HTTPS release URL")
         if not isinstance(item["sha256"], str) or DIGEST.fullmatch(item["sha256"]) is None:
             raise PipelineError("qualification artifact requires an exact SHA-256")

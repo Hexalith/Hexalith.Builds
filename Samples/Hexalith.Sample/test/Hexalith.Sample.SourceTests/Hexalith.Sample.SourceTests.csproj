@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <Compile Include="../Hexalith.Sample.UnitTests/CalculatorTests.cs" />
+    <ProjectReference Include="../../src/Hexalith.Sample/Hexalith.Sample.csproj"
+                      Condition="'$(UseHexalithProjectReferences)' == 'true'" />
+  </ItemGroup>
+</Project>

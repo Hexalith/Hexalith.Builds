@@ -27,7 +27,11 @@
     "docs": {
       "description": "Apply README checks in warning or failing mode. The renderer enables warnings on adoption of this contract. Previously delivered documents may omit this field.",
       "type": "string",
-      "enum": ["off", "warn", "fail"],
+      "enum": [
+        "off",
+        "warn",
+        "fail"
+      ],
       "default": "warn"
     },
     "buildsTag": {
@@ -189,6 +193,58 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 100
+                },
+                "collector": {
+                  "const": "coverlet-mtp"
+                },
+                "filters": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "include": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "maxItems": 64,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 512,
+                        "pattern": "^\\[[A-Za-z0-9_.*?+-]+\\][A-Za-z0-9_.*?+\\x60-]+(?![\\s\\S])"
+                      }
+                    },
+                    "exclude": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "maxItems": 64,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 512,
+                        "pattern": "^\\[[A-Za-z0-9_.*?+-]+\\][A-Za-z0-9_.*?+\\x60-]+(?![\\s\\S])"
+                      }
+                    },
+                    "excludeByFile": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "maxItems": 64,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 512,
+                        "pattern": "^(?!-)(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[A-Za-z0-9_.*?/-]+(?![\\s\\S])"
+                      }
+                    },
+                    "excludeByAttribute": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "maxItems": 64,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 512,
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_.]*(?![\\s\\S])"
+                      }
+                    },
+                    "skipAutoProps": {
+                      "type": "boolean"
+                    }
+                  }
                 }
               },
               "allOf": [
@@ -226,7 +282,33 @@
                     }
                   }
                 }
-              ]
+              ],
+              "dependentRequired": {
+                "filters": [
+                  "collector"
+                ]
+              }
+            }
+          }
+        },
+        "debugSource": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "testProject",
+            "submodules"
+          ],
+          "properties": {
+            "testProject": {
+              "$ref": "#/$defs/projectPath"
+            },
+            "submodules": {
+              "type": "array",
+              "maxItems": 32,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/repositoryPath"
+              }
             }
           }
         }
@@ -572,7 +654,7 @@
       "description": "Restore the module-owned exact-version .config/dotnet-tools.json through the trusted Builds NuGet configuration."
     },
     "prerequisites": {
-      "$ref": "#/$defs/prerequisites"
+      "$ref": "#/$defs/ciPrerequisites"
     },
     "releaseTimeoutMinutes": {
       "$ref": "#/$defs/minutes"
@@ -681,6 +763,34 @@
           }
         ]
       }
+    },
+    "preparedOci": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "project",
+          "dockerAmd64"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+          },
+          "project": {
+            "$ref": "#/$defs/projectPath"
+          },
+          "dockerAmd64": {
+            "type": "boolean"
+          }
+        }
+      }
     }
   },
   "allOf": [
@@ -773,6 +883,11 @@
           "buildProjects": {
             "const": []
           }
+        },
+        "not": {
+          "required": [
+            "preparedOci"
+          ]
         }
       },
       "else": {
@@ -1104,6 +1219,71 @@
     "resourceName": {
       "type": "string",
       "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+    },
+    "pinnedRolloutImage": {
+      "type": "string",
+      "maxLength": 255,
+      "pattern": "^(?:localhost(?::[0-9]+)?|[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?::[0-9]+)?|[a-z0-9-]+:[0-9]+)/[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64}(?![\\s\\S])"
+    },
+    "rollout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodeImage",
+        "sqlImage",
+        "runtimeImages"
+      ],
+      "properties": {
+        "nodeImage": {
+          "$ref": "#/$defs/pinnedRolloutImage"
+        },
+        "sqlImage": {
+          "$ref": "#/$defs/pinnedRolloutImage"
+        },
+        "runtimeImages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/pinnedRolloutImage"
+          }
+        }
+      }
+    },
+    "ciPrerequisites": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "nodeVersion": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?![\\s\\S])"
+        },
+        "npmVersion": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?![\\s\\S])"
+        },
+        "apt": {
+          "type": "boolean"
+        },
+        "tlsTrust": {
+          "type": "boolean"
+        },
+        "daprProfile": {
+          "const": "catalog"
+        },
+        "rollout": {
+          "$ref": "#/$defs/rollout"
+        }
+      },
+      "dependentRequired": {
+        "nodeVersion": [
+          "npmVersion"
+        ],
+        "npmVersion": [
+          "nodeVersion"
+        ]
+      }
     }
   },
   "x-resource-profiles": {

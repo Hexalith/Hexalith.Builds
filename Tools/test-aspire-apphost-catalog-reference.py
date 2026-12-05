@@ -14,7 +14,8 @@ from xml.sax.saxutils import escape
 CATALOG = Path(__file__).resolve().parents[1] / "Props/Directory.Packages.props"
 PACKAGE = "Aspire.Hosting.AppHost"
 CATALOG_VERSION = "17.0.1"
-# Inject the older 17.0.0 SDK version to prove that it does not override the catalog.
+# Mirrors the pinned Aspire.AppHost.Sdk 17.0.0 target. Keep the fixture version
+# independent so this also proves the older 17.0.0 SDK version cannot override the catalog.
 SDK_TARGET = """
   <Target Name="AddImplicitAspireAppHostPackage" BeforeTargets="Restore;CollectPackageReferences" Condition="'$(SkipAddAspireDefaultReferences)' != 'true'">
     <PropertyGroup>

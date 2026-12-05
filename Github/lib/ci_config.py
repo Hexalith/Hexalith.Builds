@@ -32,6 +32,19 @@ BUILD_VERSIONS = frozenset(("HexalithEventStoreVersion", "HexalithTenantsVersion
 SDK_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
 
+COVERLET_FILTERS = {
+    "include": (r"\[[A-Za-z0-9_.*?+-]+\][A-Za-z0-9_.*?+`-]+", "--coverlet-include"),
+    "exclude": (r"\[[A-Za-z0-9_.*?+-]+\][A-Za-z0-9_.*?+`-]+", "--coverlet-exclude"),
+    "excludeByFile": (r"(?!-)(?!/)(?!.*(?:^|/)\.{1,2}(?:/|$))[A-Za-z0-9_.*?/-]+", "--coverlet-exclude-by-file"),
+    "excludeByAttribute": (r"[A-Za-z_][A-Za-z0-9_.]*", "--coverlet-exclude-by-attribute"),
+}
+PINNED_ROLLOUT_IMAGE = re.compile(
+    r"(?:localhost(?::[0-9]+)?|[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]+)?|[a-z0-9-]+:[0-9]+)"
+    r"/[a-z0-9]+(?:[._/-][a-z0-9]+)*"
+    r"(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64}"
+)
+
+
 class ConfigError(ValueError):
     """A configuration cannot be safely consumed."""
 
@@ -41,6 +54,41 @@ class ConfigError(ValueError):
         escaped = "".join(f"\\u{ord(char):04x}" if ord(char) < 32 or 127 <= ord(char) <= 159
                           or char in "\u2028\u2029" else char for char in message)
         super().__init__(escaped)
+
+
+def validate_rollout(value: Any) -> dict:
+    if not isinstance(value, dict) or set(value) != {"nodeImage", "sqlImage", "runtimeImages"}:
+        raise ConfigError("rollout requires only nodeImage, sqlImage and runtimeImages")
+    images = value["runtimeImages"]
+    if not isinstance(images, list) or not 1 <= len(images) <= 16:
+        raise ConfigError("rollout.runtimeImages requires 1 to 16 digest-pinned images")
+    images = [value["nodeImage"], value["sqlImage"], *images]
+    if any(not isinstance(image, str) or len(image) > 255 or not PINNED_ROLLOUT_IMAGE.fullmatch(image)
+           for image in images):
+        raise ConfigError("rollout requires fully qualified SHA-256 digest-pinned images")
+    if len(set(images)) != len(images):
+        raise ConfigError("rollout image references must be distinct")
+    return value
+
+
+def validate_coverlet(coverage: dict) -> None:
+    if "collector" in coverage and coverage["collector"] != "coverlet-mtp":
+        raise ConfigError("coverage.collector only supports coverlet-mtp")
+    if "filters" not in coverage:
+        return
+    filters = coverage["filters"]
+    if (coverage.get("collector") != "coverlet-mtp" or not isinstance(filters, dict)
+            or filters.keys() - (COVERLET_FILTERS.keys() | {"skipAutoProps"})):
+        raise ConfigError("coverage.filters requires coverlet-mtp and only typed instrumentation filters")
+    for key, values in filters.items():
+        if key == "skipAutoProps":
+            if type(values) is not bool:
+                raise ConfigError("coverage.filters.skipAutoProps must be boolean")
+        elif (not isinstance(values, list) or len(values) > 64
+              or any(not isinstance(value, str) or len(value) > 512
+                     or not re.fullmatch(COVERLET_FILTERS[key][0], value) for value in values)
+              or len(set(values)) != len(values)):
+            raise ConfigError(f"coverage.filters.{key} contains invalid or duplicate values")
 
 
 def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -128,7 +176,7 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
     closed(document, REQUIRED, frozenset(("buildsTag", "aspire", "job-timeout-minutes",
                                          "moduleManifest", "nativeBuildReuse", "windowsCheckout", "additionalSdkVersion",
                                          "releaseTimeoutMinutes", "nightlyTimeoutMinutes", "prerequisites",
-                                         "publishedBuilds", "buildProjects", "docs")), "$")
+                                         "publishedBuilds", "buildProjects", "docs", "preparedOci")), "$")
     if "docs" in document and document["docs"] not in ("off", "warn", "fail"):
         fail("$/docs", "expected off, warn or fail")
     if "additionalSdkVersion" in document:
@@ -213,8 +261,11 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
         if key in document and (type(document[key]) is not int or not 1 <= document[key] <= 360):
             fail(f"$/{key}", "expected an integer from 1 to 360")
 
-    def prerequisites(value: Any, location: str) -> None:
-        closed(value, frozenset(), frozenset(("nodeVersion", "npmVersion", "apt", "tlsTrust", "daprProfile")), location)
+    def prerequisites(value: Any, location: str, *, ci: bool = False) -> None:
+        optional = {"nodeVersion", "npmVersion", "apt", "tlsTrust", "daprProfile"}
+        closed(value, frozenset(), optional | ({"rollout"} if ci else set()), location)
+        if "rollout" in value:
+            validate_rollout(value["rollout"])
         for key in ("nodeVersion", "npmVersion"):
             if key in value and (not isinstance(value[key], str)
                                  or re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", value[key]) is None):
@@ -228,7 +279,7 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
             fail(f"{location}/daprProfile", "expected the catalog profile; other tuples require separate qualification")
 
     if "prerequisites" in document:
-        prerequisites(document["prerequisites"], "$/prerequisites")
+        prerequisites(document["prerequisites"], "$/prerequisites", ci=True)
     for key in ("codeql", "hooks", "submodules", "npmWorkspaces"):
         array(document[key], f"$/{key}")
     for index, language in enumerate(document["codeql"]):
@@ -241,9 +292,41 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
         path(submodule, f"$/submodules/{index}")
     for index, workspace in enumerate(document["npmWorkspaces"]):
         path(workspace, f"$/npmWorkspaces/{index}")
+    if "preparedOci" in document:
+        oci = document["preparedOci"]
+        array(oci, "$/preparedOci")
+        if not 1 <= len(oci) <= 16 or document["solution"] == "none":
+            fail("$/preparedOci", "a solution and 1 to 16 container projects are required")
+        identifiers, projects = set(), set()
+        for index, archive in enumerate(oci):
+            location = f"$/preparedOci/{index}"
+            closed(archive, {"id", "project", "dockerAmd64"}, frozenset(), location)
+            name(archive["id"], f"{location}/id")
+            path(archive["project"], f"{location}/project", ".csproj")
+            if (len(archive["id"]) > 64 or type(archive["dockerAmd64"]) is not bool
+                    or not re.fullmatch(r"[A-Za-z0-9_./ -]+", archive["project"])
+                    or archive["project"].casefold().startswith(("references/", ".github/", ".git/"))):
+                fail(location, "invalid container id, project, or Docker preference")
+            if archive["id"] in identifiers or archive["project"].casefold() in projects:
+                fail(location, "duplicate container id or project")
+            identifiers.add(archive["id"])
+            projects.add(archive["project"].casefold())
     tests = document["tests"]
     closed(tests, frozenset(("integration", "exclude", "minimumExpectedTests", "failSkips")),
-           frozenset(("additional", "reports")), "$/tests")
+           frozenset(("additional", "reports", "debugSource")), "$/tests")
+    if "debugSource" in tests:
+        debug = tests["debugSource"]
+        location = "$/tests/debugSource"
+        closed(debug, {"testProject", "submodules"}, frozenset(), location)
+        path(debug["testProject"], f"{location}/testProject", ".csproj")
+        array(debug["submodules"], f"{location}/submodules")
+        if (len(debug["submodules"]) > 32
+                or debug["testProject"].casefold().startswith(("references/", ".github/", ".git/"))):
+            fail(location, "expected a root-owned test project and at most 32 source-only submodules")
+        for index, submodule in enumerate(debug["submodules"]):
+            path(submodule, f"{location}/submodules/{index}")
+            if submodule.casefold() == "references/hexalith.builds" or submodule in document["submodules"]:
+                fail(location, "source-only submodules must not duplicate normal direct dependencies")
     if "additional" in tests:
         array(tests["additional"], "$/tests/additional")
         for index, project in enumerate(tests["additional"]):
@@ -273,7 +356,8 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
             coverage = reports["coverage"]
             location = "$/tests/reports/coverage"
             closed(coverage, frozenset(("projects",)), frozenset(("lineScope", "minimumLine", "lineComparison",
-                                                               "branchTargets", "minimumBranch")), location)
+                                                               "branchTargets", "minimumBranch", "collector", "filters")), location)
+            validate_coverlet(coverage)
             for key in ("projects", "lineScope", "branchTargets"):
                 if key not in coverage:
                     continue
@@ -463,7 +547,7 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
                 fail(f"$/{key}", "must be empty or false when solution is none")
         if tests["integration"] or tests["exclude"] or tests["minimumExpectedTests"] or tests["failSkips"]:
             fail("$/tests", "test collections must be empty and failSkips false when solution is none")
-        if "additional" in tests or "reports" in tests or document.get("prerequisites"):
+        if tests.keys() & {"additional", "reports", "debugSource"} or document.get("prerequisites"):
             fail("$/tests", "additional tests, reporting and prerequisites require a solution")
     return document
 

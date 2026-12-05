@@ -14,7 +14,7 @@ import re
 import tempfile
 import xml.etree.ElementTree as ET
 
-from ci_config import ConfigError, _read_json
+from ci_config import COVERLET_FILTERS, ConfigError, validate_coverlet, _read_json
 
 
 MAX_REPORT_BYTES = 64 * 1024 * 1024
@@ -130,6 +130,7 @@ class ReportSession:
         self.root = root.resolve()
         self.stage = stage
         self.policy = policy
+        validate_coverlet(policy.get("coverage", {}))
         validate_coverage_sources(root, policy.get("coverage", {}))
         self.index = index_path(root, stage)
         self.directory = Path(tempfile.mkdtemp(prefix=stage.lower() + "-", dir=owned_directory(root)))
@@ -154,8 +155,19 @@ class ReportSession:
                 options.extend(("--" + reporter, "--" + reporter + "-filename", "results.trx"))
             else:
                 options.extend(("--logger", "trx;LogFileName=results.trx"))
-        if project in self.policy.get("coverage", {}).get("projects", []):
-            if runner == "Microsoft.Testing.Platform":
+        coverage = self.policy.get("coverage", {})
+        if project in coverage.get("projects", []):
+            if coverage.get("collector") == "coverlet-mtp":
+                if runner != "Microsoft.Testing.Platform":
+                    raise ReportError("coverlet-mtp requires Microsoft.Testing.Platform")
+                options.extend(("--coverlet", "--coverlet-output-format", "cobertura"))
+                filters = coverage.get("filters", {})
+                for key, (_, switch) in COVERLET_FILTERS.items():
+                    for value in filters.get(key, []):
+                        options.extend((switch, value))
+                if filters.get("skipAutoProps"):
+                    options.append("--coverlet-skip-auto-props")
+            elif runner == "Microsoft.Testing.Platform":
                 options.extend(("--coverage", "--coverage-output-format", "cobertura",
                                 "--coverage-output", "coverage.cobertura.xml"))
             else:
@@ -168,7 +180,10 @@ class ReportSession:
                                   ("coverage.cobertura.xml", project in self.policy.get("coverage", {}).get("projects", []))):
             if not required:
                 continue
-            found = sorted(directory.rglob(pattern))
+            coverlet = pattern == "coverage.cobertura.xml" and self.policy["coverage"].get("collector") == "coverlet-mtp"
+            found = sorted(directory.rglob("coverage.cobertura*.xml" if coverlet else pattern))
+            if coverlet and len(found) > 1:
+                raise ReportError(f"{project}: ambiguous Coverlet Cobertura reports")
             if not found:
                 raise ReportError(f"{project} ({framework or 'default'}): missing required {pattern} in {directory}")
             for path in found:
@@ -177,7 +192,15 @@ class ReportSession:
                 if pattern == "*.trx":
                     validate_trx(path, success=success)
                 else:
+                    if coverlet and not re.fullmatch(r"coverage\.cobertura(?:\.[0-9]{15})?\.xml", path.name):
+                        raise ReportError(f"{project}: unsupported Coverlet Cobertura report name")
+                    if path.stat().st_nlink != 1 and coverlet:
+                        raise ReportError(f"{project}: Coverlet Cobertura report must not be a hard link")
                     validate_cobertura(path)
+                    canonical = directory / pattern
+                    if coverlet and path != canonical:
+                        path.rename(canonical)
+                        path = canonical
                 relative = path.relative_to(self.root).as_posix()
                 paths.append(relative)
                 digests[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
