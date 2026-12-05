@@ -315,6 +315,19 @@ public static class NativeBuildPreparationService
         }
     }
 
+    private static bool HasProjectsCompanions(NativeBuildReceipt receipt, ModuleTestSelection selection, SourceMapping mapping)
+    {
+        const string projectsPath = "src/Hexalith.Projects.Server/Hexalith.Projects.Server.csproj";
+        const string gatewayPath = "src/Hexalith.Platform.EventStoreHost/Hexalith.Platform.EventStoreHost.csproj";
+        string role = PreparedNativeBuild.CompositionRole(selection.Name, string.Empty);
+        return receipt.Components.TryGetValue(role + "owner.projects", out NativeBuildComponent? projects)
+            && projects.Entry == "Hexalith.Projects.Server.dll" && projects.Project == Path.Combine(mapping.Root, projectsPath)
+            && receipt.Components.TryGetValue(role + "owner.eventstore", out NativeBuildComponent? gateway)
+            && gateway.Entry == "Hexalith.Platform.EventStoreHost.dll" && gateway.Project == Path.Combine(mapping.PlatformIdentity!.PlatformPath, gatewayPath)
+            && receipt.Components.TryGetValue(role + "catalog-reader", out NativeBuildComponent? reader)
+            && reader.Entry == "Hexalith.Platform.CatalogBuilder.dll";
+    }
+
     private static void ValidateSelection(NativeBuildReceipt receipt, SourceMapping mapping, IReadOnlyList<ModuleTestSelection> selections, CancellationToken cancellationToken)
     {
         if (receipt.Schema != _schema || receipt.Configuration != "Release" || receipt.Components.Count is < 2 or > 128)
@@ -336,7 +349,8 @@ public static class NativeBuildPreparationService
                 || !receipt.Profiles.TryGetValue(selection.Name, out string? identity) || identity != PreparedNativeBuild.ProfileIdentity(selection)
                 || !receipt.Components.TryGetValue(PreparedNativeBuild.TestRole(selection.Name), out NativeBuildComponent? test)
                 || test.Project != Path.GetFullPath(Path.Combine(mapping.Root, selection.Entry)) || !string.Equals(test.ProjectSha256, selection.EntryHash, StringComparison.OrdinalIgnoreCase)
-                || !receipt.Components.Keys.Any(role => role.Length > rolePrefix.Length && role.StartsWith(rolePrefix, StringComparison.Ordinal)))
+                || !receipt.Components.Keys.Any(role => role.Length > rolePrefix.Length && role.StartsWith(rolePrefix, StringComparison.Ordinal))
+                || (selection.RequiresPreparedProjectsOwner() && !HasProjectsCompanions(receipt, selection, mapping)))
             {
                 throw new InvalidDataException("Prepared native build selected profile, executor, project or composition closure differs.");
             }

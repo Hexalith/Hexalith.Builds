@@ -1322,6 +1322,11 @@ public static class ModuleCommandExecutionService
         {
             result = PlatformRefusal("HXC002", attachedRefusal, ToolExitCode.UsageOrManifest);
         }
+        else if (selections.Any(selection => selection.RequiresPreparedProjectsOwner())
+            && (compositionOptions?.NativeBuildHandoff is null || selections.Count != 1 || attachedSelections.Count != 0 || candidateRequestPath is not null))
+        {
+            result = PlatformRefusal("HXW013", "The Projects package suite requires a fresh owner with its matching prepared native build.", ToolExitCode.PrerequisiteUnavailable);
+        }
         else if (descriptorChildEntryAssemblyPath is null)
         {
             result = PlatformRefusal("HXR014", "Platform composition requires the packaged Builds AppHost.", ToolExitCode.PrerequisiteUnavailable);

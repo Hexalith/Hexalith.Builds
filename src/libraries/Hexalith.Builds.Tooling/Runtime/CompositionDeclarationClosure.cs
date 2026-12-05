@@ -18,6 +18,7 @@ using Hexalith.Builds.Tooling.Workspace;
 public static class CompositionDeclarationClosure
 {
     private static readonly string[] _referenceOwners = ["eventstore", "tenants", "memories"];
+    private static readonly string[] _projectsPackageOwners = ["parties", "folders", "conversations"];
     private static readonly string[] _completeOwners = ["eventstore", "tenants", "parties", "folders", "projects", "mcpcli", "memories"];
     private static readonly string[] _projectsSourceRepositories =
         ["Hexalith.EventStore", "Hexalith.Tenants", "Hexalith.Memories", "Hexalith.Parties", "Hexalith.Folders", "Hexalith.Conversations"];
@@ -60,6 +61,10 @@ public static class CompositionDeclarationClosure
                 ActiveModule = PlatformManifestCommand.CompleteEnvironmentModule,
                 ConsumerProjectName = CompositionDeclarationOptions.PlatformCompositionProjectName,
             };
+        }
+        else if (options.Mapping.Mode == WorkspaceMode.Package && options.ActiveModule == "projects")
+        {
+            options = options with { ConsumerProjectName = CompositionDeclarationOptions.PlatformCompositionProjectName };
         }
 
         return options.Mapping.Mode == WorkspaceMode.Package && options.ConsumerProjectName is not null && options.Workspace is null
@@ -106,18 +111,21 @@ public static class CompositionDeclarationClosure
 
     /// <summary>Verifies the AppHost will use the authoritative closure selected by startup coordination.</summary>
     /// <param name="plan">The runner's plan including its selected declaration content identity.</param>
-    /// <returns>The verified closure for the complete Platform or canonical Projects source run, otherwise null.</returns>
+    /// <returns>The verified closure for the complete Platform or canonical Projects run, otherwise null.</returns>
     /// <exception cref="InvalidDataException">The declaration set changed after startup coordination.</exception>
     internal static IReadOnlyList<PlatformModuleDeclaration>? VerifyPlanClosure(CompositionRunPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
         bool complete = plan.PlatformActiveModule == PlatformManifestCommand.CompleteEnvironmentModule;
-        if (!complete && !IsProjectsSourceRun(plan.SourceMapping, plan.PlatformActiveModule, plan.PlatformDeclarationPaths))
+        bool projectsPackage = plan.SourceMapping?.Mode == WorkspaceMode.Package && plan.PlatformActiveModule == "projects"
+            && plan.SelectedTest?.RequiresPreparedProjectsOwner() == true;
+        if (!complete && !projectsPackage && !IsProjectsSourceRun(plan.SourceMapping, plan.PlatformActiveModule, plan.PlatformDeclarationPaths))
         {
             return null;
         }
 
-        string scope = complete ? "complete Platform" : "Projects source";
+        string projectsScope = projectsPackage ? "Projects package" : "Projects source";
+        string scope = complete ? "complete Platform" : projectsScope;
         SourceMapping mapping = plan.SourceMapping ?? throw new InvalidDataException($"The {scope} run has no verified source mapping.");
         IReadOnlyList<PlatformModuleDeclaration> closure = LoadCore(new CompositionDeclarationOptions(mapping, plan.PlatformDeclarationPaths)
         {
@@ -234,13 +242,20 @@ public static class CompositionDeclarationClosure
             return LoadCompleteEnvironment(options, suppliedDeclarations);
         }
 
+        bool projectsPackage = options.Mapping.Mode == WorkspaceMode.Package && options.ActiveModule == "projects";
+        if (projectsPackage)
+        {
+            // Use the same pinned consumer at cold selection, companion preparation and AppHost replay.
+            options = options with { ConsumerProjectName = CompositionDeclarationOptions.PlatformCompositionProjectName };
+        }
+
         List<string> paths = [];
         StringComparer pathComparer = FilesystemPathRules.Comparison(options.Mapping.Root) == StringComparison.OrdinalIgnoreCase
             ? StringComparer.OrdinalIgnoreCase
             : StringComparer.Ordinal;
         Dictionary<string, string> authenticatedReleaseHashes = [with(pathComparer)];
         Dictionary<string, PlatformModuleDeclaration> snapshots = [with(StringComparer.Ordinal)];
-        foreach (string owner in _referenceOwners)
+        foreach (string owner in projectsPackage ? [.. _referenceOwners, .. _projectsPackageOwners] : _referenceOwners)
         {
             PlatformModuleDeclaration declaration = LoadOwner(options, owner, authenticatedReleaseHashes, cancellationToken: cancellationToken);
             paths.Add(declaration.Source);
@@ -311,6 +326,17 @@ public static class CompositionDeclarationClosure
             throw new InvalidDataException("The Projects source selector requires the committed canonical declaration and an aligned Platform identity.");
         }
 
+        if (projectsPackage && (suppliedDeclarations is not [{ } packageSelector] || Id(packageSelector.Declaration) != "projects"
+            || options.DeclarationPaths is not [string manifest] || !IsRootSelectorPath(options.Mapping.Root, manifest)
+            || options.Mapping is not { HasGit: true, ActiveModule: "Hexalith.Projects" }
+            || !byId.TryGetValue("projects", out PlatformModuleDeclaration? selectedPackage)
+            || selectedPackage.SourceHash != packageSelector.SourceHash
+            || !IsCommittedProjectsSelector(options, packageSelector, pathComparer, cancellationToken)
+            || !Dependencies(packageSelector).ToHashSet(StringComparer.Ordinal).SetEquals([.. _referenceOwners, .. _projectsPackageOwners])))
+        {
+            throw new InvalidDataException("The Projects package selector requires the committed canonical declaration and its exact release dependency closure.");
+        }
+
         HashSet<string> selected = [with(StringComparer.Ordinal)];
         HashSet<string> visiting = [with(StringComparer.Ordinal)];
         void Select(string identity, bool activeProjects = false) => SelectDependency(
@@ -352,7 +378,11 @@ public static class CompositionDeclarationClosure
             }
         }
 
-        return [.. declarations.Where(declaration => selected.Contains(Id(declaration.Declaration)))];
+        return
+        [
+            .. declarations.Where(declaration => selected.Contains(Id(declaration.Declaration)))
+                .Select(declaration => projectsPackage ? declaration with { Source = declaration.FullPath! } : declaration),
+        ];
 
         bool UnchangedProjectsClosureDeclaration(PlatformModuleDeclaration declaration)
         {
@@ -411,7 +441,9 @@ public static class CompositionDeclarationClosure
         if (options.Mapping.PlatformIdentity is not { IsPlatformRepository: false, CheckoutCommit.Length: > 0 } platform
             || !string.Equals(platform.Commit, platform.CompositionCommit, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(platform.Commit, platform.CheckoutCommit, StringComparison.OrdinalIgnoreCase)
-            || options.Mapping.IdentityFindings.Any(finding => finding.RuleId is "HXW007" or "HXW008")
+            || (options.Mapping.Mode == WorkspaceMode.Package
+                ? options.Mapping.IdentityFindings.Count != 0
+                : options.Mapping.IdentityFindings.Any(finding => finding.RuleId is "HXW007" or "HXW008"))
             || !pathComparer.Equals(platform.PlatformPath, Path.Combine(root, "references", "Hexalith.Platform"))
             || !options.Mapping.Entries.Any(entry => entry.Identity == "Hexalith.Projects" && entry.Origin == "source" && pathComparer.Equals(entry.Path, root))
             || !pathComparer.Equals(selector.FullPath, canonical)

@@ -12,6 +12,7 @@ using Aspire.Hosting.Lifecycle;
 
 using CommunityToolkit.Aspire.Hosting.Dapr;
 
+using Hexalith.Builds.Tooling.Filesystem;
 using Hexalith.Builds.Tooling.Manifest;
 using Hexalith.Builds.Tooling.Runtime;
 using Hexalith.Builds.Tooling.Workspace;
@@ -220,6 +221,16 @@ internal static class RunTopology
     /// <exception cref="InvalidDataException">The package-mode Platform checkout path is missing.</exception>
     internal static string ResolvePackageEventStoreSeed(CompositionRunPlan plan, string baseDirectory)
     {
+        if (plan is { PlatformActiveModule: "projects", PreparedNativeBuild: not null, SourceMapping: { Mode: WorkspaceMode.Package } mapping })
+        {
+            // The composed Projects gateway was built against the consumer's verified catalog.
+            // Its sealed output carries the settings, but model binding still needs its seed identity.
+            const string project = "src/hosts/Hexalith.Builds.Module.EventStoreHost/Hexalith.Builds.Module.EventStoreHost.csproj";
+            return RepositoryPathResolver.TryResolveExistingFile(mapping.EffectiveBuildsRoot, project, out string seed)
+                ? seed
+                : throw new InvalidDataException("Prepared Projects gateway has no matching Builds seed project.");
+        }
+
         if (PackagedHostProject.TryMaterialize(baseDirectory, "EventStore", "EventStoreHost", HostDirectory(plan, EventStoreName), out string? packagedProject))
         {
             return packagedProject!;

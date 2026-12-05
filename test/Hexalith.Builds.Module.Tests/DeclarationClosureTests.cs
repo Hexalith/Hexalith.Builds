@@ -252,6 +252,75 @@ public sealed class DeclarationClosureTests
             .ShouldBe(Path.Combine(parties, "module", "hexalith.module-manifest.v2.json"));
     }
 
+    /// <summary>Authenticates all additional Projects owners against the pinned consumer view without source fallbacks.</summary>
+    /// <param name="owner">The release authority being changed, or null for a valid package closure.</param>
+    /// <param name="fault">The owner evidence fault to inject.</param>
+    /// <returns>The package closure assertions.</returns>
+    [Theory]
+    [InlineData(null, "none")]
+    [InlineData("parties", "missing")]
+    [InlineData("folders", "commit")]
+    [InlineData("conversations", "manifest")]
+    public async Task ProjectsPackageClosureRequiresCatalogSelectedReleaseEvidenceAsync(string? owner, string fault)
+    {
+        using WorkspaceGitFixture fixture = await CompleteEnvironmentFixture.CreateGitAsync().ConfigureAwait(true);
+        (string _, Dictionary<string, string> commits, Dictionary<string, string> hashes) = await CompleteEnvironmentFixture.PopulateGitAsync(fixture, package: false).ConfigureAwait(true);
+        string root = fixture.Checkout;
+        string platform = Path.Combine(root, "references", "Hexalith.Platform");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string[] dependencies = ["conversations", "eventstore", "folders", "memories", "parties", "tenants"];
+        string manifest = CompleteEnvironmentFixture.WriteManifest(root, "projects", dependencies);
+        _ = await WorkspaceGitFixture.RunGitAsync(root, "add", Path.GetRelativePath(root, manifest)).ConfigureAwait(true);
+        _ = await WorkspaceGitFixture.RunGitAsync(root, "-c", "user.name=Workspace Test", "-c", "user.email=workspace@example.invalid", "commit", "-m", "fixture Projects selector").ConfigureAwait(true);
+        SourceMapping resolved = await WorkspaceRootResolver.ResolveAsync(manifest, WorkspaceMode.Package, token).ConfigureAwait(true);
+        SourceMapping mapping = resolved with
+        {
+            ActiveModule = "Hexalith.Projects",
+            Entries = [new SourceMappingEntry("Hexalith.Projects", "source", root)],
+        };
+        string relative = Path.Combine("src", "Hexalith.Platform.Composition", "Declarations");
+        string snapshots = Path.Combine(platform, relative);
+        _ = Directory.CreateDirectory(snapshots);
+        foreach (string snapshot in Directory.EnumerateFiles(Path.Combine(fixture.Directory, "platform", relative)))
+        {
+            File.Copy(snapshot, Path.Combine(snapshots, Path.GetFileName(snapshot)));
+        }
+
+        CompositionDeclarationOptions options = new(mapping, [manifest])
+        {
+            ActiveModule = "projects",
+            ReleaseCommits = commits,
+            ReleaseSnapshotHashes = hashes,
+        };
+        if (owner is not null)
+        {
+            string key = owner + "/9.3.6";
+            switch (fault)
+            {
+                case "missing":
+                    File.Delete(Path.Combine(snapshots, owner + ".json"));
+                    break;
+                case "commit":
+                    commits[key] = new string('b', 40);
+                    break;
+                default:
+                    hashes[key] = new string('b', 64);
+                    break;
+            }
+
+            InvalidDataException failure = await Should.ThrowAsync<InvalidDataException>(() =>
+                CompositionDeclarationClosure.LoadForConsumerAsync(options, token)).ConfigureAwait(true);
+            failure.Message.ShouldContain(CompositionDeclarationClosure.Repository(owner));
+            return;
+        }
+
+        IReadOnlyList<PlatformModuleDeclaration> closure = await CompositionDeclarationClosure.LoadForConsumerAsync(options, token).ConfigureAwait(true);
+        closure.Select(declaration => CompositionDeclarationClosure.Id(declaration.Declaration)).Order(StringComparer.Ordinal)
+            .ShouldBe(dependencies.Append("projects").Order(StringComparer.Ordinal));
+        closure.Where(declaration => CompositionDeclarationClosure.Id(declaration.Declaration) != "projects")
+            .ShouldAllBe(declaration => declaration.Source.StartsWith(snapshots, StringComparison.Ordinal));
+    }
+
     /// <summary>Verifies the Projects AppHost reuses the coordinated closure and refuses drift before composing.</summary>
     /// <returns>The AppHost closure assertions.</returns>
     [Fact]

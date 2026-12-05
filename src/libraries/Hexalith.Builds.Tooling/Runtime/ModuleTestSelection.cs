@@ -151,6 +151,11 @@ public sealed record ModuleTestSelection(
         && first.DaprRuntimeVersion == next.DaprRuntimeVersion
         && (first is { ModuleId: "memories", Name: "functional-retention" }) == (next is { ModuleId: "memories", Name: "functional-retention" });
 
+    /// <summary>Checks whether the selected suite requires the sealed Projects companion.</summary>
+    /// <returns>Whether ordinary package startup is disallowed for this profile.</returns>
+    internal bool RequiresPreparedProjectsOwner() =>
+        ModuleId == "projects" && Name == "durable-story-7-1-package" && Mode == "package";
+
     /// <summary>Gets whether the suite needs an owner retention gate or access observation, which attached runs never share.</summary>
     /// <returns>Whether the suite cannot run as a runner-owned attached run.</returns>
     internal bool RequiresOwnerGate() => DaprRuntimeVersion is not null || this is { ModuleId: "memories", Name: "functional-retention" }
