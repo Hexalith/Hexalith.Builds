@@ -44,7 +44,7 @@ public sealed class PlannedAttachedSuiteExecutionTests
         }
 
         using PlatformManifestTestWorkspace workspace = new();
-        Dictionary<string, string?>? previous = ci ? EnterCiContext() : null;
+        Dictionary<string, string?> previous = ci ? EnterCiContext() : EnterLocalContext();
         try
         {
             string modeName = packageMode ? "package" : "source";
@@ -629,6 +629,28 @@ public sealed class PlannedAttachedSuiteExecutionTests
         foreach ((string name, string value) in values)
         {
             Environment.SetEnvironmentVariable(name, value);
+        }
+
+        return previous;
+    }
+
+    private static Dictionary<string, string?> EnterLocalContext()
+    {
+        string[] names =
+        [
+            "CI",
+            "GITHUB_ACTIONS",
+            "GITHUB_REPOSITORY",
+            "GITHUB_RUN_ID",
+            "GITHUB_RUN_ATTEMPT",
+            "GITHUB_JOB",
+            "RUNNER_ENVIRONMENT",
+            "RUNNER_OS",
+        ];
+        Dictionary<string, string?> previous = names.ToDictionary(name => name, Environment.GetEnvironmentVariable, StringComparer.Ordinal);
+        foreach (string name in names)
+        {
+            Environment.SetEnvironmentVariable(name, null);
         }
 
         return previous;
