@@ -176,6 +176,13 @@ runs:
         path: ${{ steps.outcome.outputs.path }}
         if-no-files-found: error
         overwrite: true
+    - name: Upload the required attempt-bound ready proof
+      if: steps.outcome.outputs.outcome == 'ready'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.outcome.outputs.ready-name }}
+        path: ${{ steps.outcome.outputs.ready-path }}
+        if-no-files-found: error
     - name: Upload the separate Memories failure receipt
       id: receipt
       if: always() && (steps.rehearse.outputs.receipt-path != '' || steps.outcome.outputs.receipt-path != '')
