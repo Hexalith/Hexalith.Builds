@@ -814,7 +814,7 @@ raise SystemExit({0})
                 contents = tool.read_text()
                 if scenario == "push":
                     tool.write_text(contents.replace("raise SystemExit(0)", "raise SystemExit(3)"))
-                uploads, proofs, logins = [], [], []
+                uploads, proofs, logins, upload_order = [], [], [], []
                 def external(reference, arguments):
                     if reference.startswith("NuGet/login@"):
                         logins.append(reference)
@@ -832,6 +832,7 @@ raise SystemExit({0})
                                                                  else '{"document": {"sha": "invalid"}}')
                         return {"NUGET_API_KEY": "temporary-key-marker"}
                     self.assertTrue(reference.startswith("actions/upload-artifact@"))
+                    upload_order.append(arguments["name"])
                     path = Path(arguments["path"])
                     self.assertFalse(path.is_relative_to(work))
                     self.assertEqual(list(path.parent.iterdir()), [path])
@@ -861,14 +862,17 @@ raise SystemExit({0})
                 tool.write_text(contents)
                 self.assertEqual(len(uploads), 1, "\n".join(process.stderr for process in processes))
                 published = scenario in {"success", "empty", "tag-correct-lightweight", "tag-correct-annotated"}
-                ready = scenario in ready_scenarios and scenario != "ready-unbound"
+                proof_attempted = scenario in ready_scenarios and scenario != "ready-unbound"
+                ready = proof_attempted and scenario != "ready-upload-failed"
                 expected = "ready" if ready else "published" if published else "failed"
                 self.assertEqual(uploads[0]["outcome"], expected)
-                self.assertEqual(len(proofs), int(ready))
+                self.assertEqual(len(proofs), int(proof_attempted))
+                self.assertEqual(upload_order, (["hexalith-release-ready-3"] if proof_attempted else [])
+                                 + ["hexalith-release-outcome"])
                 if ready or published:
                     self.assertEqual(uploads[0]["draftId"], int(inputs["draft-id"]))
                     self.assertEqual(uploads[0]["lastTag"], inputs["last-tag"])
-                if ready:
+                if proof_attempted:
                     self.assertEqual(proofs[0], {"schema": "hexalith.release-ready.v1", "repository": REPOSITORY,
                         "dispatchHead": environment["GITHUB_SHA"], "runId": 7891, "runAttempt": 3,
                         "sha": self.sha, "version": VERSION, "draftId": 789, "lastTag": "v2.3.4",
@@ -876,7 +880,10 @@ raise SystemExit({0})
                         "packages": [] if scenario in empty_scenarios else ["Fixture.Package"], "containers": [],
                         "asset": {key: control.assets[0][key] for key in ("id", "size", "digest")}})
                     self.assertNotEqual(proofs[0]["dispatchHead"], proofs[0]["sha"])
-                self.assertEqual(result is None, expected == "failed" or scenario == "ready-upload-failed")
+                if scenario == "ready-upload-failed":
+                    self.assertEqual(uploads[0], {"schema": "hexalith.release-outcome.v1",
+                                                 "sha": self.sha, "version": VERSION, "outcome": "failed"})
+                self.assertEqual(result is None, expected == "failed")
                 if scenario in state_faults:
                     self.assertEqual(uploads[0], {"schema": "hexalith.release-outcome.v1",
                                                  "sha": environment["GITHUB_SHA"], "outcome": "failed"})

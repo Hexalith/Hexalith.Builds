@@ -573,7 +573,7 @@ def write_state(directory, state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("prepare", "publish", "outcome", "rehearse"))
+    parser.add_argument("phase", choices=("prepare", "publish", "ready", "outcome", "rehearse"))
     args = parser.parse_args()
     directory = None
     try:
@@ -640,6 +640,17 @@ def main():
                 deployment_asset(api, values, (directory / memories.DEPLOYMENT).read_bytes(), upload=True)
             state["document"] = finalize_release(Git(directory / "git"), api, values)
             write_state(directory, state)
+        elif args.phase == "ready":
+            directory = Path(os.environ["RELEASE_STATE"])
+            state = strict_json((directory / "state.json").read_bytes())
+            document = validate_outcome(state["document"])
+            if document["outcome"] == "ready":
+                proof = ready_document(state["values"], document, os.environ)
+                ready_directory = directory / "ready-proof"
+                ready_directory.mkdir()
+                path = ready_directory / "ready.json"
+                path.write_text(json.dumps(proof, ensure_ascii=True, sort_keys=True) + "\n", encoding="utf-8")
+                outputs({"ready-path": str(path), "ready-name": f"hexalith-release-ready-{proof['runAttempt']}"})
         else:
             try:
                 state_path = os.environ.get("RELEASE_STATE", "")
@@ -661,25 +672,15 @@ def main():
                     if (failure_receipt and os.environ.get("RELEASE_PREPARE_RESULT") == "success"
                             and os.environ.get("RELEASE_PUBLISH_RESULT") == "failure"):
                         write_failure_receipt(failure_receipt, memories.PRODUCTION_WORKFLOW)
-                ready_outputs = {}
-                ready_error = None
-                if document["outcome"] == "ready":
-                    try:
-                        proof = ready_document(state["values"], document, os.environ)
-                        directory_ready = private_directory()
-                        ready_path = directory_ready / "ready.json"
-                        ready_path.write_text(json.dumps(proof, ensure_ascii=True, sort_keys=True) + "\n",
-                                              encoding="utf-8")
-                        ready_outputs = {"ready-path": str(ready_path),
-                                         "ready-name": f"hexalith-release-ready-{proof['runAttempt']}"}
-                    except (ReleaseError, OSError, ValueError, KeyError, TypeError) as error:
-                        ready_error = error
-                        document = outcome_document(document["sha"], "failed", document["version"])
+                missing_ready = (document["outcome"] == "ready"
+                                 and os.environ.get("RELEASE_READY_UPLOAD_RESULT") != "success")
+                if missing_ready:
+                    document = outcome_document(document["sha"], "failed", document["version"])
                 output = private_directory()
                 path = write_document(output, document)
-                outputs({"path": str(path), "outcome": document["outcome"], **ready_outputs})
-                if ready_error is not None:
-                    raise ReleaseError("required ready proof could not be written") from ready_error
+                outputs({"path": str(path), "outcome": document["outcome"]})
+                if missing_ready:
+                    raise ReleaseError("required ready proof was not uploaded")
             finally:
                 if directory and directory.exists():
                     shutil.rmtree(directory)
