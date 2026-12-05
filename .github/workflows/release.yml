@@ -213,6 +213,7 @@ jobs:
         id: build
         uses: $/Github/release-build
         with:
+          publication-flag: ${{ vars.HEXALITH_RELEASE_PUBLISH_ENABLED }}
           accepted-delivered-sha: ${{ needs.resolve.outputs.accepted-delivered-sha }}
           sha: ${{ needs.resolve.outputs.sha }}
           version: ${{ needs.version.outputs.version }}
@@ -252,6 +253,7 @@ jobs:
         id: draft
         uses: $/Github/release-draft
         with:
+          publication-flag: ${{ vars.HEXALITH_RELEASE_PUBLISH_ENABLED }}
           mode: ${{ needs.resolve.outputs.mode }}
           draft-id: ${{ needs.resolve.outputs.draft-id }}
           last-tag: ${{ needs.resolve.outputs.last-tag }}

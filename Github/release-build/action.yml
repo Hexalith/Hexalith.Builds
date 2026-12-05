@@ -1,6 +1,9 @@
 name: Build frozen release
 description: Audit, build, pack and upload the original versioned release payload without credentials or caches.
 inputs:
+  publication-flag:
+    description: Exact caller-resolved publication switch; only literal true satisfies protected Memories checks.
+    default: ''
   memories-release:
     description: Use the closed Memories split preparation profile.
     default: 'false'
@@ -48,7 +51,7 @@ runs:
         RELEASE_SHA: ${{ inputs.sha }}
         RELEASE_MODULE_ROOT: ${{ inputs.module-root }}
         RELEASE_MEMORIES: ${{ inputs.memories-release }}
-        RELEASE_SWITCH: ${{ vars.HEXALITH_RELEASE_PUBLISH_ENABLED }}
+        RELEASE_SWITCH: ${{ inputs.publication-flag }}
         GITHUB_TOKEN: ${{ inputs.memories-release == 'true' && github.token || '' }}
       run: python3 -I "$GITHUB_ACTION_PATH/../lib/release_build.py" --phase prepare
     - name: Set up frozen source SDK
@@ -68,7 +71,7 @@ runs:
         RELEASE_VERSION: ${{ inputs.version }}
         RELEASE_MODULE_ROOT: ${{ inputs.module-root }}
         RELEASE_MEMORIES: ${{ inputs.memories-release }}
-        RELEASE_SWITCH: ${{ vars.HEXALITH_RELEASE_PUBLISH_ENABLED }}
+        RELEASE_SWITCH: ${{ inputs.publication-flag }}
         RELEASE_COMPANION_OUTPUT: ${{ runner.temp }}/hexalith-memories-companion
         RELEASE_OUTPUT: ${{ runner.temp }}/hexalith-release-payload
         RELEASE_ACCEPTED_DELIVERED_SHA: ${{ inputs.accepted-delivered-sha }}

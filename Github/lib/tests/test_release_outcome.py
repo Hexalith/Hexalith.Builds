@@ -452,6 +452,7 @@ class ReleaseWorkflowGraphTests(unittest.TestCase):
         workflow_ref = workflow_ref or "Hexalith/Hexalith.Builds/.github/workflows/release-probe.yml@refs/heads/main"
         base = {"inputs": values, "github": {"sha": DISPATCH_SHA, "token": "token-marker",
                                             "workflow_ref": workflow_ref},
+                "vars": {"HEXALITH_RELEASE_PUBLISH_ENABLED": "true"},
                 "secrets": {"registry-pull-username": "pull-reader", "registry-pull-password": "pull-secret"},
                 "runner": {"temp": str(self.root / "runner-temp")}}
         executed, stage_environment = {}, {}
@@ -499,7 +500,7 @@ class ReleaseWorkflowGraphTests(unittest.TestCase):
         caller = yaml.safe_load((ROOT / ".github/workflows/builds-release.yml").read_text())
         release = caller["jobs"]["release"]
         self.workflow = yaml.safe_load((ROOT / release["uses"]).read_text())
-        context = {"vars": {"HEXALITH_NUGET_USER": "nuget-policy-owner"}, "secrets": {
+        context = {"vars": {"HEXALITH_NUGET_USER": "nuget-policy-owner", "HEXALITH_RELEASE_PUBLISH_ENABLED": "true"}, "secrets": {
             "HEXALITH_REGISTRY_PULL_USERNAME": "pull-reader", "HEXALITH_REGISTRY_PULL_PASSWORD": "pull-secret",
             "HEXALITH_REGISTRY_USERNAME": "builds-writer", "HEXALITH_REGISTRY_PASSWORD": "builds-push-secret"}}
         evaluator = Evaluator(context)
@@ -529,7 +530,7 @@ class ReleaseWorkflowGraphTests(unittest.TestCase):
         graph = self.run_builds_caller(resolve={"mode": "complete", "version": "2.0.0", "draft-id": "456",
                                                "last-tag": "v1.9.0"},
                                       stages={"draft": lambda _values: ("success", expected)})
-        self.assertEqual([(ROOT / "Github/publish", expected | {"nuget-user": "nuget-policy-owner",
+        self.assertEqual([(ROOT / "Github/publish", expected | {"nuget-user": "nuget-policy-owner", "publication-flag": "true",
             "registry-username": "builds-writer", "registry-password": "builds-push-secret"})], graph["caller_publish"])
         self.assertEqual({"registry-pull-username": "pull-reader", "registry-pull-password": "pull-secret"},
                          graph["caller_pull"])
@@ -582,12 +583,12 @@ class ReleaseWorkflowGraphTests(unittest.TestCase):
                 draft_outputs = handoff("2.0.0")["draft"]["outputs"]
                 def build(values):
                     self.assertEqual({"sha": SELECTED_SHA, "version": "2.0.0", "module-root": "",
-                                      "accepted-delivered-sha": accepted}, values)
+                                      "accepted-delivered-sha": accepted, "publication-flag": "true"}, values)
                     return "success", {"artifact-id": "123", "artifact-digest": digest}
                 def draft(values):
                     self.assertEqual({"mode": "create", "draft-id": "", "last-tag": "", "sha": SELECTED_SHA,
                                       "version": "2.0.0", "notes": notes, "artifact-id": "123",
-                                      "artifact-digest": digest}, values)
+                                      "artifact-digest": digest, "publication-flag": "true"}, values)
                     return "success", draft_outputs
                 graph = self.run_graph(resolve={"accepted-delivered-sha": accepted}, stages={"version": lambda values: (
                     "success", {"version": "2.0.0", "notes": notes, "last-tag": "v1.9.0", "no-version": "false"}),
@@ -619,7 +620,8 @@ class ReleaseWorkflowGraphTests(unittest.TestCase):
         expected = handoff()["draft"]["outputs"]
         def draft(values):
             self.assertEqual({"mode": "complete", "draft-id": "456", "last-tag": "v1.9.0", "sha": SELECTED_SHA,
-                              "version": "2.0.0", "notes": "", "artifact-id": "", "artifact-digest": ""}, values)
+                              "version": "2.0.0", "notes": "", "artifact-id": "", "artifact-digest": "",
+                              "publication-flag": "true"}, values)
             return "success", expected
         graph = self.run_graph(resolve={"mode": "complete", "version": "2.0.0", "draft-id": "456",
                                         "last-tag": "v1.9.0", "codeql": '["csharp"]', "nightly-hook": "true"},

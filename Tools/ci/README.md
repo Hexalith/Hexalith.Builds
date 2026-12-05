@@ -794,6 +794,13 @@ version and commit. Each selected container RID is published once through the
 SDK; only a new OCI index is assembled around unchanged child manifests,
 configs and layers, preserving labels containing colons.
 
+GitHub exposes repository variables to the workflow caller, not directly to
+these composite manifests. A protected Memories caller must pass the exact
+`vars.HEXALITH_RELEASE_PUBLISH_ENABLED` value as `publication-flag` when invoking
+release-build, release-draft or publish. Missing input stays empty and does not
+authorize protected Memories publication. Ordinary publication still requires
+the unchanged resolver and validated draft handoff.
+
 `Github/release-build` exposes only `artifact-id` and the `sha256:`-prefixed
 `artifact-digest`. Its one 90-day artifact named `release` contains exactly
 `release-manifest.json`, `packages/*.nupkg` and `containers/*.tar`. The internal

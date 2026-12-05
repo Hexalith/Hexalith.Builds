@@ -1,6 +1,9 @@
 name: Validate release draft
 description: Authenticate original release data and create or complete its marked draft using trusted stdlib only.
 inputs:
+  publication-flag:
+    description: Exact caller-resolved publication switch; only literal true satisfies protected Memories checks.
+    default: ''
   artifact-attempt:
     description: Original Memories companion handoff field (artifact-attempt).
     default: ''
@@ -89,7 +92,7 @@ runs:
         RELEASE_ARTIFACT_ATTEMPT: ${{ inputs.artifact-attempt }}
         RELEASE_COMPANION_ID: ${{ inputs.companion-id }}
         RELEASE_COMPANION_DIGEST: ${{ inputs.companion-digest }}
-        RELEASE_SWITCH: ${{ vars.HEXALITH_RELEASE_PUBLISH_ENABLED }}
+        RELEASE_SWITCH: ${{ inputs.publication-flag }}
       run: |
         case "$RELEASE_MODE" in
           create) python3 -I "$GITHUB_ACTION_PATH/../lib/release_draft.py" ;;

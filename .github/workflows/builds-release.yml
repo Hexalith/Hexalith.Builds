@@ -37,6 +37,7 @@ jobs:
       - name: Publish authenticated original release
         uses: $/Github/publish
         with:
+          publication-flag: ${{ vars.HEXALITH_RELEASE_PUBLISH_ENABLED }}
           publish: ${{ needs.release.outputs.publish }}
           version: ${{ needs.release.outputs.version }}
           sha: ${{ needs.release.outputs.sha }}

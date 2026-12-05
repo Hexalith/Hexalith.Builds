@@ -1,6 +1,9 @@
 name: Publish authenticated original release
 description: Publish original packages and complete OCI graphs, then finalize the marked GitHub draft with tag creation last.
 inputs:
+  publication-flag:
+    description: Exact caller-resolved publication switch; only literal true satisfies protected Memories checks.
+    default: ''
   memories-rehearsal:
     description: Invoke only the non-publishing Memories verifier.
     default: ''
@@ -134,7 +137,7 @@ runs:
         RELEASE_COMPANION_DIGEST: ${{ inputs.companion-digest }}
         RELEASE_RECEIPT_ID: ${{ inputs.receipt-id }}
         RELEASE_RECEIPT_DIGEST: ${{ inputs.receipt-digest }}
-        RELEASE_SWITCH: ${{ vars.HEXALITH_RELEASE_PUBLISH_ENABLED }}
+        RELEASE_SWITCH: ${{ inputs.publication-flag }}
         REGISTRY_USERNAME: ${{ inputs.registry-username }}
         REGISTRY_PASSWORD: ${{ inputs.registry-password }}
       run: python3 -I "$GITHUB_ACTION_PATH/../lib/release_publish.py" prepare
