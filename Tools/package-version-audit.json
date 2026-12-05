@@ -1,17 +1,16 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "b117213c0b1e69eddbac5360b1e06fa41b34c215",
+  "generatedFromRevision": "b12c12d36b862aa52962f954104e5b6939cd405e",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "4a15841048b8b3a9a3eedda2c3b88cc32bfd986a6bf5c69cf307e8f95d2f3f88",
-  "catalogRawSha256": "07ad303a2b12ab731633039b175e4c16424dcb59329b310ff842c907ee74bf99",
+  "catalogSha256": "f3f6250f19d9a4c0c7abe8df419e339443f69208536f0660420324c1a17044d8",
+  "catalogRawSha256": "63ba23a5da239264477e1adb02ac6af1c9aedbdb5e1388c6d650aa3e33c0578a",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-05T11:13:03.4000757+00:00",
+    "auditedAtUtc": "2026-12-05T16:11:02.0803900+00:00",
     "refreshedFamilies": [
-      "hexalith-folders"
+      "aspire"
     ],
     "preservedFamilies": [
-      "aspire",
       "bunit-html",
       "dapr",
       "dotnet-10",
@@ -23,6 +22,7 @@
       "hexalith-documents",
       "hexalith-domains",
       "hexalith-eventstore",
+      "hexalith-folders",
       "hexalith-frontcomposer",
       "hexalith-identitystores",
       "hexalith-keyvaluestorages",
@@ -183,7 +183,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "b117213c0b1e69eddbac5360b1e06fa41b34c215",
+    "repositoryRevision": "b12c12d36b862aa52962f954104e5b6939cd405e",
     "sha256": "2d17fa03de9f375337ffb1b669fd2c9870ac3ade6ee4d0fdac1997c297588015",
     "entries": [
       {
@@ -685,11 +685,11 @@
         "src/hosts/Hexalith.Builds.Module.AppHost/Hexalith.Builds.Module.AppHost.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
-        "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
-        "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+        "auditedAtUtc": "2026-12-05T16:11:02.0803900+00:00",
+        "generatedFromRevision": "b12c12d36b862aa52962f954104e5b6939cd405e",
+        "familySelectionSha256": "70d44e06beffd6642c73f2a1dfaccb410568958287ed403cd696b552be89128a",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
-        "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+        "packageMetadataSha256": "6c43836fb6f4e3a7406251cd41b205db503ba7bfff5ec3ae30e91571b01e11b4",
         "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
       },
       "historicalContext": [
@@ -1842,6 +1842,60 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "packageIds": [
+            "Aspire.Azure.Messaging.ServiceBus",
+            "Aspire.Azure.Security.KeyVault",
+            "Aspire.Azure.Storage.Blobs",
+            "Aspire.Azure.Storage.Queues",
+            "Aspire.Dashboard.Sdk.linux-arm64",
+            "Aspire.Dashboard.Sdk.linux-x64",
+            "Aspire.Dashboard.Sdk.osx-arm64",
+            "Aspire.Dashboard.Sdk.osx-x64",
+            "Aspire.Dashboard.Sdk.win-arm64",
+            "Aspire.Dashboard.Sdk.win-x64",
+            "Aspire.Hosting",
+            "Aspire.Hosting.AppHost",
+            "Aspire.Hosting.Azure.AppContainers",
+            "Aspire.Hosting.Azure.CosmosDB",
+            "Aspire.Hosting.Docker",
+            "Aspire.Hosting.Dotnet",
+            "Aspire.Hosting.Keycloak",
+            "Aspire.Hosting.Kubernetes",
+            "Aspire.Hosting.Orchestration.linux-arm64",
+            "Aspire.Hosting.Orchestration.linux-x64",
+            "Aspire.Hosting.Orchestration.osx-arm64",
+            "Aspire.Hosting.Orchestration.osx-x64",
+            "Aspire.Hosting.Orchestration.win-arm64",
+            "Aspire.Hosting.Orchestration.win-x64",
+            "Aspire.Hosting.Redis",
+            "Aspire.Hosting.Testing",
+            "Aspire.Microsoft.Azure.Cosmos"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [
+            "Props/AspireAppHost.Build.targets",
+            "src/hosts/Hexalith.Builds.Module.AppHost/Hexalith.Builds.Module.AppHost.csproj"
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -82992,15 +83046,15 @@
     },
     {
       "id": "Aspire.Azure.Messaging.ServiceBus",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -83949,6 +84003,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Azure.Messaging.ServiceBus",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -83957,15 +84047,15 @@
     },
     {
       "id": "Aspire.Azure.Security.KeyVault",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -84914,6 +85004,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Azure.Security.KeyVault",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -84922,15 +85048,15 @@
     },
     {
       "id": "Aspire.Azure.Storage.Blobs",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -85879,6 +86005,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Azure.Storage.Blobs",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -85887,15 +86049,15 @@
     },
     {
       "id": "Aspire.Azure.Storage.Queues",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -86844,6 +87006,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Azure.Storage.Queues",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -86980,6 +87178,42 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Dashboard.Sdk.linux-arm64",
+          "auditedVersion": "17.0.1",
+          "selectedVersion": "17.0.1",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -87110,6 +87344,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Dashboard.Sdk.linux-x64",
+          "auditedVersion": "17.0.1",
+          "selectedVersion": "17.0.1",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -87246,6 +87516,42 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Dashboard.Sdk.osx-arm64",
+          "auditedVersion": "17.0.1",
+          "selectedVersion": "17.0.1",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -87376,6 +87682,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Dashboard.Sdk.osx-x64",
+          "auditedVersion": "17.0.1",
+          "selectedVersion": "17.0.1",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -87512,6 +87854,42 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Dashboard.Sdk.win-arm64",
+          "auditedVersion": "17.0.1",
+          "selectedVersion": "17.0.1",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -87642,6 +88020,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Dashboard.Sdk.win-x64",
+          "auditedVersion": "17.0.1",
+          "selectedVersion": "17.0.1",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -88610,6 +89024,42 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting",
+          "auditedVersion": "17.0.1",
+          "selectedVersion": "17.0.1",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -88743,20 +89193,56 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.AppHost",
+          "auditedVersion": "17.0.1",
+          "selectedVersion": "17.0.1",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Aspire.Hosting.Azure.AppContainers",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -89705,6 +90191,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Azure.AppContainers",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -89713,15 +90235,15 @@
     },
     {
       "id": "Aspire.Hosting.Azure.CosmosDB",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -90673,20 +91195,56 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Azure.CosmosDB",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Aspire.Hosting.Docker",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "13.1.3-preview.1.26166.8",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=13.1.3-preview.1.26166.8",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -91638,20 +92196,56 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Docker",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "13.1.3-preview.1.26166.8",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=13.1.3-preview.1.26166.8",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "13.1.3-preview.1.26166.8",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Aspire.Hosting.Dotnet",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "13.6.5-preview.1.26559.7",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=13.6.5-preview.1.26559.7",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -91807,13 +92401,49 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Dotnet",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "13.6.5-preview.1.26559.7",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=13.6.5-preview.1.26559.7",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "13.6.5-preview.1.26559.7",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Aspire.Hosting.Keycloak",
-      "auditedVersion": "17.0.0-preview.1.26567.5",
-      "selectedVersion": "17.0.0-preview.1.26567.5",
+      "auditedVersion": "17.0.1-preview.1.26602.2",
+      "selectedVersion": "17.0.1-preview.1.26602.2",
       "latestStable": null,
       "latestPrerelease": "17.0.1-preview.1.26602.2",
       "listingState": "listed",
@@ -92772,20 +93402,56 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Keycloak",
+          "auditedVersion": "17.0.0-preview.1.26567.5",
+          "selectedVersion": "17.0.0-preview.1.26567.5",
+          "latestStable": null,
+          "latestPrerelease": "17.0.1-preview.1.26602.2",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain the intentional prerelease channel until its coupled family passes compatibility review.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=, prerelease=17.0.1-preview.1.26602.2",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": null,
+              "latestPrerelease": "17.0.1-preview.1.26602.2",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Aspire.Hosting.Kubernetes",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "13.6.5-preview.1.26559.7",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=13.6.5-preview.1.26559.7",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -93737,6 +94403,42 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Kubernetes",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "13.6.5-preview.1.26559.7",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=13.6.5-preview.1.26559.7",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "13.6.5-preview.1.26559.7",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -93867,6 +94569,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Orchestration.linux-arm64",
+          "auditedVersion": "17.0.1",
+          "selectedVersion": "17.0.1",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -94003,6 +94741,42 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Orchestration.linux-x64",
+          "auditedVersion": "17.0.1",
+          "selectedVersion": "17.0.1",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -94136,20 +94910,56 @@
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Orchestration.osx-arm64",
+          "auditedVersion": "17.0.1",
+          "selectedVersion": "17.0.1",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
     {
       "id": "Aspire.Hosting.Orchestration.osx-x64",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -94266,6 +95076,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Orchestration.osx-x64",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -94274,15 +95120,15 @@
     },
     {
       "id": "Aspire.Hosting.Orchestration.win-arm64",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -94399,6 +95245,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Orchestration.win-arm64",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -94407,15 +95289,15 @@
     },
     {
       "id": "Aspire.Hosting.Orchestration.win-x64",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -94532,6 +95414,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Orchestration.win-x64",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -94540,15 +95458,15 @@
     },
     {
       "id": "Aspire.Hosting.Redis",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -95497,6 +96415,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Redis",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -95505,15 +96459,15 @@
     },
     {
       "id": "Aspire.Hosting.Testing",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -96462,6 +97416,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Hosting.Testing",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -96470,15 +97460,15 @@
     },
     {
       "id": "Aspire.Microsoft.Azure.Cosmos",
-      "auditedVersion": "17.0.0",
-      "selectedVersion": "17.0.0",
+      "auditedVersion": "17.0.1",
+      "selectedVersion": "17.0.1",
       "latestStable": "17.0.1",
       "latestPrerelease": "9.0.0-rc.1.24511.1",
       "listingState": "listed",
       "family": "aspire",
       "disposition": "retained",
       "rollbackGroup": "aspire",
-      "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -97427,6 +98417,42 @@
             "familySelectionSha256": "6cde30d7020f516dc66fbc071876748607f9458b082b7b1235dbb56831c14ad7",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7d4738e2442e5f54f9e38d54e1b2228902ddbb3c2a4bf5d46f71d3f09b8d9423",
+            "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+          "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+          "id": "Aspire.Microsoft.Azure.Cosmos",
+          "auditedVersion": "17.0.0",
+          "selectedVersion": "17.0.0",
+          "latestStable": "17.0.1",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "aspire",
+          "disposition": "retained",
+          "rollbackGroup": "aspire",
+          "rationale": "Retain 17.0.0 pending compatibility validation of listed stable candidate 17.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.1, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "17.0.1",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-04T23:01:44.6587936+00:00",
+            "generatedFromRevision": "4ee1c3e93183e55a45bc3844ba9bd98fefaec169",
+            "familySelectionSha256": "dd9fb9bc3b2cf3a1817aa1d3cf5d5dfdae28a4154d77139a3f7e81515ee92f50",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "8408390eda299ceb11da64d3f904c8beb3477481d9cb8369bf131be16ac31626",
             "consumerEvidenceSha256": "bf0929c9ccd0df5beacc3c13bcd2d0888509ad69edf8119b04cdfc3c9f1d8ca4"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
