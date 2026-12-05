@@ -415,6 +415,7 @@ def ensure_package_publication(api, values):
     if observed != data:
         raise ReleaseError("public package publication asset conflict")
     publication.read(observed)
+    return {key: asset[key] for key in ("id", "size", "digest")}
 
 
 def deployment_asset(api, values, data, *, upload=False):
@@ -512,10 +513,11 @@ def finalize_release(git, api, values, *, refresh=workflows_match):
     live = api.get(f"/repos/{api.repository}/releases/{values['draft-id']}", deadline=api.clock() + 120)
     validate_release(live, values, draft=True, body=values["body"])
     version_tag(api, values)
-    ensure_package_publication(api, values)
+    asset = ensure_package_publication(api, values)
     if not equal:
         document = outcome_document(values["sha"], "failed", values["version"])
         document.update(outcome="ready", draftId=positive(values["draft-id"]), lastTag=values["last-tag"])
+        values["ready-asset"] = asset
         return validate_outcome(document)
     response = api.publish_draft(positive(values["draft-id"]), {
         "tag_name": "v" + values["version"], "target_commitish": values["sha"], "draft": False})
@@ -526,8 +528,31 @@ def finalize_release(git, api, values, *, refresh=workflows_match):
     return validate_outcome(document)
 
 
+def ready_document(values, outcome, environment):
+    """Snapshot the original verified archive and asset for this ready attempt."""
+    repository = environment.get("GITHUB_REPOSITORY", "")
+    head = environment.get("GITHUB_SHA", "")
+    if (outcome["outcome"] != "ready" or not repository or values["repository"] != repository
+            or not SHA.fullmatch(head)
+            or any(values[key] != outcome[key] for key in ("sha", "version"))
+            or positive(values["draft-id"]) != outcome["draftId"] or values["last-tag"] != outcome["lastTag"]):
+        raise ReleaseError("verified ready state differs from the publication outcome")
+    asset = values["ready-asset"]
+    if (set(asset) != {"id", "size", "digest"}
+            or any(type(asset[key]) is not int or asset[key] < 1 for key in ("id", "size"))
+            or asset["size"] > publication.MAX_DOCUMENT or not DIGEST.fullmatch(asset["digest"])):
+        raise ReleaseError("verified ready asset identity is missing or malformed")
+    return {"schema": "hexalith.release-ready.v1", "repository": repository, "dispatchHead": head,
+            "runId": positive(environment.get("GITHUB_RUN_ID")),
+            "runAttempt": positive(environment.get("GITHUB_RUN_ATTEMPT")),
+            **{key: outcome[key] for key in ("sha", "version", "draftId", "lastTag")},
+            "artifactRun": positive(values["artifact-run"]), "artifactId": positive(values["artifact-id"]),
+            "artifactDigest": values["artifact-digest"], "packages": values["inventory"]["packages"],
+            "containers": values["inventory"]["containers"], "asset": asset}
+
+
 def private_directory():
-    directory = Path(tempfile.mkdtemp(prefix="hexalith-release-publish-", dir="/tmp"))
+    directory = Path(tempfile.mkdtemp(prefix="hexalith-release-publish-"))
     workspace = Path(os.environ.get("GITHUB_WORKSPACE", os.getcwd())).resolve()
     if directory.is_relative_to(workspace):
         directory.rmdir()
@@ -548,7 +573,7 @@ def write_state(directory, state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("prepare", "publish", "outcome", "rehearse"))
+    parser.add_argument("phase", choices=("prepare", "publish", "ready", "outcome", "rehearse"))
     args = parser.parse_args()
     directory = None
     try:
@@ -615,6 +640,17 @@ def main():
                 deployment_asset(api, values, (directory / memories.DEPLOYMENT).read_bytes(), upload=True)
             state["document"] = finalize_release(Git(directory / "git"), api, values)
             write_state(directory, state)
+        elif args.phase == "ready":
+            directory = Path(os.environ["RELEASE_STATE"])
+            state = strict_json((directory / "state.json").read_bytes())
+            document = validate_outcome(state["document"])
+            if document["outcome"] == "ready":
+                proof = ready_document(state["values"], document, os.environ)
+                ready_directory = directory / "ready-proof"
+                ready_directory.mkdir()
+                path = ready_directory / "ready.json"
+                path.write_text(json.dumps(proof, ensure_ascii=True, sort_keys=True) + "\n", encoding="utf-8")
+                outputs({"ready-path": str(path), "ready-name": f"hexalith-release-ready-{proof['runAttempt']}"})
         else:
             try:
                 state_path = os.environ.get("RELEASE_STATE", "")
@@ -636,9 +672,15 @@ def main():
                     if (failure_receipt and os.environ.get("RELEASE_PREPARE_RESULT") == "success"
                             and os.environ.get("RELEASE_PUBLISH_RESULT") == "failure"):
                         write_failure_receipt(failure_receipt, memories.PRODUCTION_WORKFLOW)
+                missing_ready = (document["outcome"] == "ready"
+                                 and os.environ.get("RELEASE_READY_UPLOAD_RESULT") != "success")
+                if missing_ready:
+                    document = outcome_document(document["sha"], "failed", document["version"])
                 output = private_directory()
                 path = write_document(output, document)
                 outputs({"path": str(path), "outcome": document["outcome"]})
+                if missing_ready:
+                    raise ReleaseError("required ready proof was not uploaded")
             finally:
                 if directory and directory.exists():
                     shutil.rmtree(directory)

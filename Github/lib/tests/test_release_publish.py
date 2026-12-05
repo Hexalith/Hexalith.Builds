@@ -764,13 +764,16 @@ raise SystemExit({0})
         action = Path(__file__).resolve().parents[2] / "publish"
         tag_conflicts = {"tag-lightweight", "tag-annotated", "tag-noncommit"}
         state_faults = {"state-missing", "state-truncated", "state-invalid"}
+        ready_scenarios = {"ready", "ready-empty", "ready-upload-failed", "ready-unbound"}
+        empty_scenarios = {"empty", "ready-empty"}
         for scenario in ("success", "login", "push", "api", "malformed", "empty", "patch",
                          *sorted(tag_conflicts), "tag-correct-lightweight", "tag-correct-annotated",
-                         *sorted(state_faults), "ready", "nuget-missing", "nuget-source", "nuget-authorization"):
+                         *sorted(state_faults), "nuget-missing", "nuget-source", "nuget-authorization",
+                         *sorted(ready_scenarios)):
             with self.subTest(scenario=scenario):
                 if git_command(self.root, "tag", "--list", "v" + VERSION):
                     git_command(self.root, "tag", "-d", "v" + VERSION)
-                control = self.control(artifact(self.sha, packages=False) if scenario == "empty" else None)
+                control = self.control(artifact(self.sha, packages=False) if scenario in empty_scenarios else None)
                 if scenario.startswith("tag-"):
                     target = (git_command(self.root, "rev-parse", self.sha + "^{tree}") if scenario == "tag-noncommit"
                               else self.base if scenario in tag_conflicts else self.sha)
@@ -782,6 +785,7 @@ raise SystemExit({0})
                 output.write_text("")
                 environment = {**os.environ, "PATH": str(binaries) + os.pathsep + os.environ["PATH"],
                     "GITHUB_TOKEN": "private-github-marker", "GITHUB_SHA": self.sha,
+                    "GITHUB_RUN_ID": "7891", "GITHUB_RUN_ATTEMPT": "3",
                     "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main",
                     "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_WORKFLOW_REF": REPOSITORY + "/.github/workflows/release.yml@refs/heads/main",
                     "GITHUB_OUTPUT": str(output), "GITHUB_WORKSPACE": str(work), "TEST_REMOTE": str(self.root),
@@ -799,16 +803,18 @@ raise SystemExit({0})
                     control.nuget_payload = package("b" * 40)
                 if scenario == "nuget-authorization":
                     control.nuget_status = 403
-                if scenario == "ready":
-                    (self.root / ".github/workflows/new.yml").write_text("new workflow")
+                if scenario in ready_scenarios:
+                    (self.root / ".github/workflows/new.yml").write_text(scenario)
                     environment["GITHUB_SHA"] = self.commit("ci: advance caller workflows")
+                if scenario == "ready-unbound":
+                    environment.pop("GITHUB_RUN_ATTEMPT")
                 if scenario in state_faults:
                     environment["GITHUB_SHA"] = self.base
                 tool = binaries / "dotnet"
                 contents = tool.read_text()
                 if scenario == "push":
                     tool.write_text(contents.replace("raise SystemExit(0)", "raise SystemExit(3)"))
-                uploads, logins = [], []
+                uploads, proofs, logins, upload_order = [], [], [], []
                 def external(reference, arguments):
                     if reference.startswith("NuGet/login@"):
                         logins.append(reference)
@@ -826,16 +832,26 @@ raise SystemExit({0})
                                                                  else '{"document": {"sha": "invalid"}}')
                         return {"NUGET_API_KEY": "temporary-key-marker"}
                     self.assertTrue(reference.startswith("actions/upload-artifact@"))
+                    upload_order.append(arguments["name"])
+                    path = Path(arguments["path"])
+                    self.assertFalse(path.is_relative_to(work))
+                    self.assertEqual(list(path.parent.iterdir()), [path])
+                    document = json.loads(path.read_text())
+                    shutil.rmtree(path.parent)
+                    if arguments["name"] == "hexalith-release-ready-3":
+                        self.assertEqual(path.name, "ready.json")
+                        self.assertEqual(arguments["if-no-files-found"], "error")
+                        proofs.append(document)
+                        if scenario == "ready-upload-failed":
+                            raise subprocess.CalledProcessError(1, "upload-artifact")
+                        return {}
                     self.assertEqual(arguments["name"], "hexalith-release-outcome")
                     self.assertEqual(arguments["overwrite"], "true")
-                    path = Path(arguments["path"])
-                    document = json.loads(path.read_text())
+                    self.assertEqual(path.name, "outcome.json")
                     from jsonschema import Draft202012Validator
                     schema = json.loads((Path(__file__).resolve().parents[3] / "schemas/hexalith.release-outcome.v1.json").read_text())
                     Draft202012Validator(schema).validate(document)
                     uploads.append(validate_outcome(document))
-                    self.assertFalse(path.is_relative_to(work))
-                    shutil.rmtree(path.parent)
                     return {}
                 with api_http(control, tls=tls) as signed, api_http(control) as base:
                     control.location = signed + "/archive"
@@ -846,11 +862,27 @@ raise SystemExit({0})
                 tool.write_text(contents)
                 self.assertEqual(len(uploads), 1, "\n".join(process.stderr for process in processes))
                 published = scenario in {"success", "empty", "tag-correct-lightweight", "tag-correct-annotated"}
-                expected = "ready" if scenario == "ready" else "published" if published else "failed"
+                proof_attempted = scenario in ready_scenarios and scenario != "ready-unbound"
+                ready = proof_attempted and scenario != "ready-upload-failed"
+                expected = "ready" if ready else "published" if published else "failed"
                 self.assertEqual(uploads[0]["outcome"], expected)
-                if published:
+                self.assertEqual(len(proofs), int(proof_attempted))
+                self.assertEqual(upload_order, (["hexalith-release-ready-3"] if proof_attempted else [])
+                                 + ["hexalith-release-outcome"])
+                if ready or published:
                     self.assertEqual(uploads[0]["draftId"], int(inputs["draft-id"]))
                     self.assertEqual(uploads[0]["lastTag"], inputs["last-tag"])
+                if proof_attempted:
+                    self.assertEqual(proofs[0], {"schema": "hexalith.release-ready.v1", "repository": REPOSITORY,
+                        "dispatchHead": environment["GITHUB_SHA"], "runId": 7891, "runAttempt": 3,
+                        "sha": self.sha, "version": VERSION, "draftId": 789, "lastTag": "v2.3.4",
+                        "artifactRun": RUN, "artifactId": ARTIFACT, "artifactDigest": digest(control.payload),
+                        "packages": [] if scenario in empty_scenarios else ["Fixture.Package"], "containers": [],
+                        "asset": {key: control.assets[0][key] for key in ("id", "size", "digest")}})
+                    self.assertNotEqual(proofs[0]["dispatchHead"], proofs[0]["sha"])
+                if scenario == "ready-upload-failed":
+                    self.assertEqual(uploads[0], {"schema": "hexalith.release-outcome.v1",
+                                                 "sha": self.sha, "version": VERSION, "outcome": "failed"})
                 self.assertEqual(result is None, expected == "failed")
                 if scenario in state_faults:
                     self.assertEqual(uploads[0], {"schema": "hexalith.release-outcome.v1",
@@ -860,9 +892,9 @@ raise SystemExit({0})
                     self.assertIn(f"release publication state unavailable ({cause})",
                                   "".join(process.stderr for process in processes))
                 self.assertEqual(len(control.writes), 1 if published else 0)
-                no_push = scenario in {"malformed", "api", "empty", "login"} | tag_conflicts | state_faults
+                no_push = scenario in {"malformed", "api", "login"} | empty_scenarios | tag_conflicts | state_faults
                 self.assertEqual(len(push_log.read_text().splitlines()), 0 if no_push else 1)
-                self.assertEqual(len(logins), 0 if scenario in {"malformed", "api", "empty"} | tag_conflicts else 1)
+                self.assertEqual(len(logins), 0 if scenario in {"malformed", "api"} | empty_scenarios | tag_conflicts else 1)
                 if scenario in tag_conflicts:
                     self.assertIn("tag v2.3.5 does not point at the built commit",
                                   "".join(process.stderr for process in processes))
