@@ -101,6 +101,9 @@ public sealed record CompositionEngineOptions(string AppHostAssemblyPath, string
     /// <summary>Gets the explicit additive reference owners requested for a fresh qualification run.</summary>
     public IReadOnlyList<string> QualificationOwners { get; init; } = [];
 
+    /// <summary>Gets the ordered planned attached suites requested to run against a fresh live owner before teardown.</summary>
+    public IReadOnlyList<string> AttachedProfiles { get; init; } = [];
+
     /// <summary>Gets the immutable selected module-owned test binding, when present.</summary>
     public ModuleTestSelection? SelectedTest { get; init; }
 

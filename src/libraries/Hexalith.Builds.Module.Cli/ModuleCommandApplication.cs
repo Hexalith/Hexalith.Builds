@@ -443,6 +443,12 @@ internal static class ModuleCommandApplication
         Option<string> nativeReceipt = new("--prepared-native-build") { Description = "Reuses the exact audited Release output in this producer receipt." };
         Option<string> nativeDigest = new("--prepared-native-build-sha256") { Description = "The independent SHA-256 digest of the native build producer receipt." };
         Option<string> ciReceiptOption = new("--ci-owner-receipt") { Description = "External durable ownership receipt for disposable Linux GitHub-hosted package integration." };
+        Option<string[]> attachProfileOption = new("--attach-profile")
+        {
+            Description = "Runs a declared suite as a runner-owned attached run hosted by this fresh live owner before teardown.",
+            Arity = ArgumentArity.OneOrMore,
+            AllowMultipleArgumentsPerToken = false,
+        };
         Option<string> attachToOption = new("--attach-to") { Description = "Runs the declared suite as a runner-owned attached run hosted by this live owner run." };
         Option<string> holdOption = new("--hold-seconds") { Description = "Whole seconds from 1 to 14400; omit for 1800. Requires --attach-to." };
         Option<string> attachmentRequestOption = new("--attachment-request-id") { Description = "A runner-issued request or attached run identity being retried. Requires --attach-to." };
@@ -465,6 +471,7 @@ internal static class ModuleCommandApplication
             commandDefinition.Options.Add(ciReceiptOption);
             commandDefinition.Options.Add(nativeReceipt);
             commandDefinition.Options.Add(nativeDigest);
+            commandDefinition.Options.Add(attachProfileOption);
             commandDefinition.Options.Add(attachToOption);
             commandDefinition.Options.Add(holdOption);
             commandDefinition.Options.Add(attachmentRequestOption);
@@ -558,6 +565,25 @@ internal static class ModuleCommandApplication
             if (command == ModuleInvocationCommand.Test && parseResult.GetValue(ownersOption) is { Length: > 0 } owners)
             {
                 executionOptions = (executionOptions ?? CompositionCommandOptions.Create(descriptorChildEntryAssemblyPath!)) with { QualificationOwners = owners };
+            }
+
+            if (command == ModuleInvocationCommand.Test && parseResult.GetResult(attachProfileOption) is not null)
+            {
+                string[]? attachProfiles = parseResult.GetValue(attachProfileOption);
+                if (attachTo is not null)
+                {
+                    return ToolCommandHost.WriteParseFailureAsync(
+                        standardOutput,
+                        ParseOutputFormat(parseResult.GetValue(outputOption)),
+                        "--attach-profile requires a fresh owner and cannot be combined with --attach-to.");
+                }
+
+                if (attachProfiles is not { Length: > 0 } || attachProfiles.Any(string.IsNullOrWhiteSpace))
+                {
+                    return ToolCommandHost.WriteParseFailureAsync(standardOutput, ParseOutputFormat(parseResult.GetValue(outputOption)));
+                }
+
+                executionOptions = (executionOptions ?? CompositionCommandOptions.Create(descriptorChildEntryAssemblyPath!)) with { AttachedProfiles = attachProfiles };
             }
 
             Task<int> execution = ModuleCommandExecutionService.ExecuteAsync(

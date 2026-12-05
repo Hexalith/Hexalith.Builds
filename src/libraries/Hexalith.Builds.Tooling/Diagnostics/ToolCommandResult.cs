@@ -55,4 +55,8 @@ public sealed record ToolCommandResult(
     /// <summary>Gets the durable v1 result location, when one was published.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TestResultPath { get; init; }
+
+    /// <summary>Gets the relayed results of planned attached suites executed against this live owner.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AttachedProfileResult>? AttachedResults { get; init; }
 }

@@ -25,6 +25,7 @@ LANGUAGES = frozenset(("c-cpp", "csharp", "go", "java-kotlin", "javascript-types
 REQUIRED = frozenset(("schema", "solution", "dapr", "browsers", "registry", "codeql",
                       "tests", "hooks", "jobs", "submodules", "npmWorkspaces", "dotnetTools", "ciTimeoutMinutes"))
 ACTION_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+PROFILE_NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", re.ASCII)
 SECRET_NAME = re.compile(r"[A-Z_][A-Z0-9_]*")
 RESOURCE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 STABLE_TAG = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
@@ -174,7 +175,8 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
         value = document["schema"]
         raise ConfigError(f"{source}: unsupported schema {value}. CI/CD is owned by Hexalith.CiCd.")
     closed(document, REQUIRED, frozenset(("buildsTag", "aspire", "job-timeout-minutes",
-                                         "moduleManifest", "nativeBuildReuse", "windowsCheckout", "additionalSdkVersion",
+                                         "moduleManifest", "nativeBuildReuse", "nativeAttachedProfiles",
+                                         "windowsCheckout", "additionalSdkVersion",
                                          "releaseTimeoutMinutes", "nightlyTimeoutMinutes", "prerequisites",
                                          "publishedBuilds", "buildProjects", "docs", "preparedOci")), "$")
     if "docs" in document and document["docs"] not in ("off", "warn", "fail"):
@@ -196,6 +198,26 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
         fail("$/nativeBuildReuse", "expected a boolean")
     if document.get("nativeBuildReuse") and not document.get("moduleManifest"):
         fail("$/nativeBuildReuse", "requires a v2 moduleManifest")
+    if "nativeAttachedProfiles" in document:
+        attached = document["nativeAttachedProfiles"]
+        if not isinstance(attached, dict) or not 1 <= len(attached) <= 32:
+            fail("$/nativeAttachedProfiles", "expected an object mapping 1 to 32 attached profiles to owner profiles")
+        if not document.get("nativeBuildReuse"):
+            fail("$/nativeAttachedProfiles", "requires nativeBuildReuse=true")
+        for attached_profile, owner_profile in attached.items():
+            location = f"$/nativeAttachedProfiles/{attached_profile}"
+            if (not isinstance(attached_profile, str) or len(attached_profile) > 63
+                    or PROFILE_NAME.fullmatch(attached_profile) is None):
+                fail(location, "expected a lowercase ASCII profile identifier")
+            if (not isinstance(owner_profile, str) or len(owner_profile) > 63
+                    or PROFILE_NAME.fullmatch(owner_profile) is None):
+                fail(location, "expected a lowercase ASCII owner profile identifier")
+            if attached_profile == owner_profile:
+                fail(location, "attached profile cannot target itself")
+        for attached_profile, owner_profile in attached.items():
+            if owner_profile in attached:
+                fail(f"$/nativeAttachedProfiles/{attached_profile}",
+                     "attached profile owner cannot itself be an attached profile")
     if document.get("publishedBuilds") is not None:
         path(document["publishedBuilds"], "$/publishedBuilds", ".json")
         if document.get("moduleManifest"):

@@ -439,7 +439,10 @@ internal sealed class AttachedSuiteSupervisor : IAsyncDisposable
                         readiness = readiness with { NativeEndpointCredentialsPath = identity.CredentialsPath };
                     }
 
-                    CompositionRunSession attached = new(_session.Plan with { SelectedTest = selection, SelectedTests = [selection], ExecutionTiming = null }, readiness, _session.SigningKey, _session.AppHost);
+                    CompositionRunSession attached = new(_session.Plan with { SelectedTest = selection, SelectedTests = [selection], ExecutionTiming = null }, readiness, _session.SigningKey, _session.AppHost)
+                    {
+                        DeclarationOptionsOverride = _session.DeclarationOptionsOverride,
+                    };
                     native = await NativeTestExecutor.ExecuteAttachedAsync(attached, selection, _manifestPath, _options.NativeDotnetCommand ?? "dotnet", identity, run.Started, null, run.StopToken).ConfigureAwait(false);
                     timing = attached.Plan.ExecutionTiming;
                 }

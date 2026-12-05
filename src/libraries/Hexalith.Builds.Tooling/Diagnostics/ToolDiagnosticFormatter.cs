@@ -160,6 +160,20 @@ public static class ToolDiagnosticFormatter
         }
 
         AppendField(builder, "test-result", result.TestResultPath);
+
+        if (result.AttachedResults is { Count: > 0 } attachedResults)
+        {
+            foreach (AttachedProfileResult attachedResult in attachedResults)
+            {
+                _ = builder.Append('\n').Append("attached-profile=");
+                AppendEscaped(builder, attachedResult.Profile);
+                AppendField(builder, "status", attachedResult.Status);
+                AppendField(builder, "exit-code", attachedResult.Outcome.ExitCode.ToString());
+                AppendField(builder, "run", attachedResult.RunId);
+                AppendField(builder, "test-result", attachedResult.TestResultPath);
+            }
+        }
+
         return builder.ToString();
     }
 

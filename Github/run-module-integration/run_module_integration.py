@@ -28,6 +28,9 @@ _spec.loader.exec_module(_prepare)
 read_json = _prepare.read_json
 real_path = _prepare.real_path
 SCHEMA = "hexalith.module.ci-owner-receipt.v1"
+OWNER_RECEIPT = "hexalith-ci-owner.json"
+OWNERS_DIRECTORY = "hexalith-ci-owners"
+ATTACHMENTS_SCHEMA = "hexalith.composition.attachments.v1"
 IDENTITY = re.compile(r"[\da-f]{32}", re.ASCII)
 PROFILE = re.compile(r"[a-z][a-z\d]*(?:-[a-z\d]+)*", re.ASCII)
 PATH_PART = re.compile(r"[A-Za-z\d_.-]+", re.ASCII)
@@ -132,16 +135,41 @@ def bounded_path(path: Path, anchor: Path) -> Path:
     return absolute
 
 
+def owner_slot_receipt(temporary: Path, profile: str) -> Path:
+    if not isinstance(profile, str) or len(profile) > 63 or PROFILE.fullmatch(profile) is None:
+        raise ValueError("integration owner slot requires a valid ASCII profile identifier")
+    return bounded_path(temporary / OWNERS_DIRECTORY / profile / OWNER_RECEIPT, temporary)
+
+
+def is_owner_slot_receipt(receipt: Path, temporary: Path) -> bool:
+    if ".." in receipt.parts or not receipt.is_absolute() or not receipt.is_relative_to(temporary):
+        return False
+    relative = receipt.relative_to(temporary)
+    return (
+        len(relative.parts) == 3
+        and relative.parts[0] == OWNERS_DIRECTORY
+        and relative.parts[2] == OWNER_RECEIPT
+        and len(relative.parts[1]) <= 63
+        and PROFILE.fullmatch(relative.parts[1]) is not None
+        and receipt == temporary / OWNERS_DIRECTORY / relative.parts[1] / OWNER_RECEIPT
+    )
+
+
+def is_allowed_receipt(receipt: Path, temporary: Path) -> bool:
+    if receipt == temporary / OWNER_RECEIPT:
+        return True
+    return is_owner_slot_receipt(receipt, temporary)
+
+
 def checked_paths(root: Path, receipt: Path, evidence: Path) -> tuple[Path, Path, Path]:
     workspace = job_root("GITHUB_WORKSPACE")
     root = real_path(root)
     if not root.is_relative_to(workspace):
         raise ValueError("integration tool must execute inside the checked-out workspace")
     temporary = job_root("RUNNER_TEMP")
-    expected_receipt = temporary / "hexalith-ci-owner.json"
-    if receipt != expected_receipt:
+    if not is_allowed_receipt(receipt, temporary):
         raise ValueError("integration requires the fixed job-temporary ownership receipt")
-    receipt = bounded_path(expected_receipt, temporary)
+    receipt = bounded_path(receipt, temporary)
     evidence = bounded_path(evidence, workspace)
     if not evidence.is_relative_to(workspace / "TestResults"):
         raise ValueError("integration evidence must stay under workspace/TestResults")
@@ -484,6 +512,31 @@ def validate_diagnostic_owner(result: dict, owner: dict) -> None:
         raise ValueError("declared diagnostics belong to a foreign result")
 
 
+def validate_diagnostic_attached(result: dict, owner: dict, attached_run_id: str, attempt_id: str | None = None) -> None:
+    """Require the published attached result's exact receipt-bound package owner and attached identity."""
+    bindings = result.get("bindings", {})
+    if not isinstance(bindings, dict) or any(not isinstance(bindings.get(key), dict) for key in ("run", "environment")):
+        raise ValueError("declared attached diagnostic bindings are unavailable")
+    run = bindings["run"]
+    observed_attempt = run.get("attemptId")
+    if (
+        result.get("schema") != "hexalith.test-result.v1"
+        or result.get("policyId") != "hexalith.platform.candidate-and-attachment-policy.v1"
+        or not isinstance(attached_run_id, str) or not IDENTITY.fullmatch(attached_run_id)
+        or attached_run_id == owner["runId"]
+        or run.get("runId") != attached_run_id
+        or run.get("ownerRunId") != owner["runId"]
+        or run.get("environmentId") != owner["environmentId"]
+        or run.get("role") != "attached"
+        or not isinstance(observed_attempt, str) or not IDENTITY.fullmatch(observed_attempt)
+        or observed_attempt == owner["attemptId"]
+        or (attempt_id is not None and observed_attempt != attempt_id)
+        or bindings["environment"].get("mode") != "package"
+        or bindings["environment"].get("executionContext") != owner["executionContext"]
+    ):
+        raise ValueError("declared attached diagnostics belong to a foreign result")
+
+
 def declared_diagnostic_reference(reference: dict, identities: set[str], filenames: set[str]) -> tuple[str, str, int, str]:
     """Validate one unique published redacted content-addressed reference."""
     if not isinstance(reference, dict) or set(reference) != {"id", "classification", "redacted", "reference", "contentIdentity"}:
@@ -502,14 +555,18 @@ def declared_diagnostic_reference(reference: dict, identities: set[str], filenam
     return identity, filename, maximum, match[1]
 
 
-def declared_diagnostics(result: dict, owner: dict) -> list[tuple[str, str, int, str]]:
-    """Accept only the published redacted diagnostic IDs bound to this receipt's owner."""
+def declared_diagnostics(result: dict, owner: dict, *, attached_run_id: str | None = None,
+                         attempt_id: str | None = None) -> list[tuple[str, str, int, str]]:
+    """Accept only the published redacted diagnostic IDs bound to this receipt's owner or its attached run."""
     references = result.get("diagnostics", [])
     if not isinstance(references, list) or len(references) > len(DIAGNOSTICS):
         raise ValueError("declared diagnostic count is invalid")
     if not references:
         return []
-    validate_diagnostic_owner(result, owner)
+    if attached_run_id is None:
+        validate_diagnostic_owner(result, owner)
+    else:
+        validate_diagnostic_attached(result, owner, attached_run_id, attempt_id)
     selected = []
     identities = set()
     filenames = set()
@@ -521,7 +578,125 @@ def declared_diagnostics(result: dict, owner: dict) -> list[tuple[str, str, int,
     return selected
 
 
-def retain_artifacts(owner: dict, evidence: Path) -> None:
+def retain_declared_diagnostics(held: int, result: dict, owner: dict, evidence: Path, *,
+                                attached_run_id: str | None = None, attempt_id: str | None = None) -> None:
+    expected_run_id = owner["runId"] if attached_run_id is None else attached_run_id
+    retained = []
+    for identity, filename, maximum, digest in declared_diagnostics(result, owner, attached_run_id=attached_run_id, attempt_id=attempt_id):
+        body = read_private_artifact(held, filename, maximum)
+        if hashlib.sha256(body).hexdigest() != digest:
+            raise ValueError("declared diagnostic bytes differ from their content identity")
+        if identity == "executing-tool":
+            manifest = read_json(body.decode("utf-8"))
+            binaries = manifest.get("binaries")
+            tool = result.get("bindings", {}).get("tool", {})
+            if (set(manifest) != {"schema", "algorithm", "binaries"} or manifest.get("schema") != "hexalith.executing-tool-manifest.v1" or manifest.get("algorithm") != "sha256"
+                or not isinstance(tool, dict) or tool.get("state") != "populated" or tool.get("name") != "hexalith-module" or tool.get("contentIdentity") != "sha256:" + digest
+                or not isinstance(binaries, list) or len(binaries) != 2
+                or [item.get("name") for item in binaries if isinstance(item, dict)] != ["Hexalith.Builds.Module.Cli.dll", "Hexalith.Builds.Tooling.dll"]
+                or any(set(item) != {"name", "contentIdentity"} or not isinstance(item.get("contentIdentity"), str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", item.get("contentIdentity", ""), re.ASCII) for item in binaries)):
+                raise ValueError("executing binary manifest differs from the owner's tool binding")
+        elif identity != "native-report" and read_json(body.decode("utf-8")).get("runId") != expected_run_id:
+            raise ValueError("declared diagnostic bytes belong to another owner")
+        retained.append((filename, body, maximum))
+    for filename, body, maximum in retained:
+        write_diagnostic(evidence, filename, body, maximum)
+
+
+def existing_owner_slot_names(temporary: Path) -> set[str]:
+    slots_root = temporary / OWNERS_DIRECTORY
+    if slots_root.is_symlink():
+        raise ValueError("owner slot directory cannot be a symlink")
+    if not slots_root.is_dir():
+        return set()
+    return {
+        entry.name
+        for entry in slots_root.iterdir()
+        if not entry.is_symlink() and entry.is_dir() and len(entry.name) <= 63 and PROFILE.fullmatch(entry.name) is not None
+    }
+
+
+def retain_attached_artifacts(owner: dict, attachments_doc: dict, owner_evidence: Path, *,
+                              attached_evidence: dict[str, Path] | None = None,
+                              slot_evidence_root: Path | None = None) -> None:
+    if (not isinstance(attachments_doc, dict) or attachments_doc.get("schema") != ATTACHMENTS_SCHEMA
+            or attachments_doc.get("ownerRunId") != owner["runId"]
+            or not isinstance(attachments_doc.get("attachments"), list)):
+        raise ValueError("owner attachments metadata cannot be verified")
+    workspace = job_root("GITHUB_WORKSPACE")
+    temporary = job_root("RUNNER_TEMP")
+    owner_dir = bounded_path(owner_evidence, workspace)
+    reserved_dirs: set[Path] = {owner_dir}
+    slot_names = existing_owner_slot_names(temporary)
+    if slot_evidence_root is not None:
+        slot_root = bounded_path(slot_evidence_root, workspace)
+        for name in slot_names:
+            reserved_dirs.add(bounded_path(slot_root / name, workspace))
+    elif owner_dir.name in slot_names:
+        for name in slot_names:
+            reserved_dirs.add(bounded_path(owner_dir.parent / name, workspace))
+    seen_runs: set[str] = set()
+    seen_profiles: set[str] = set()
+    seen_destinations: set[Path] = set()
+    for entry in attachments_doc["attachments"]:
+        if not isinstance(entry, dict):
+            raise ValueError("owner attachments entry is malformed")
+        attached_run_id = entry.get("attachedRunId")
+        if (entry.get("ownerRunId") != owner["runId"]
+                or entry.get("environmentId") != owner["environmentId"]
+                or not isinstance(attached_run_id, str) or not IDENTITY.fullmatch(attached_run_id)
+                or attached_run_id == owner["runId"] or attached_run_id in seen_runs):
+            raise ValueError("attached diagnostic record belongs to a foreign or duplicated owner attachment")
+        seen_runs.add(attached_run_id)
+        execution = entry.get("execution")
+        if execution is None:
+            continue
+        if not isinstance(execution, dict):
+            raise ValueError("attached execution metadata is malformed")
+        profile = execution.get("profile")
+        if not isinstance(profile, str) or len(profile) > 63 or PROFILE.fullmatch(profile) is None:
+            raise ValueError("attached execution profile is invalid")
+        if profile in seen_profiles:
+            raise ValueError("duplicate attached profile in owner attachments")
+        seen_profiles.add(profile)
+        attempt_id = execution.get("attemptId")
+        if attempt_id is not None and (not isinstance(attempt_id, str) or not IDENTITY.fullmatch(attempt_id)
+                                       or attempt_id == owner["attemptId"]):
+            raise ValueError("attached diagnostic record has an invalid attempt identity")
+        if attached_evidence is not None:
+            if profile not in attached_evidence:
+                raise ValueError("attached profile is outside the planned attached evidence allowlist")
+            destination = bounded_path(attached_evidence[profile], workspace)
+        elif slot_evidence_root is not None:
+            destination = bounded_path(slot_evidence_root / profile, workspace)
+        else:
+            continue
+        if (not destination.is_relative_to(workspace / "TestResults")
+                or destination in reserved_dirs
+                or destination in seen_destinations):
+            raise ValueError("attached evidence destination collides with owner or sibling evidence")
+        seen_destinations.add(destination)
+        directory = Path(owner["stateDirectory"]) / "diagnostics" / attached_run_id
+        try:
+            held = open_directory(Path(directory.anchor), directory, create=False)
+        except FileNotFoundError:
+            continue
+        try:
+            try:
+                body = read_private_artifact(held, "test-result.json", FIXED_METADATA_BYTES)
+            except FileNotFoundError:
+                continue
+            value = read_json(body.decode("utf-8"))
+            validate_diagnostic_attached(value, owner, attached_run_id, attempt_id)
+            retain_declared_diagnostics(held, value, owner, destination,
+                                        attached_run_id=attached_run_id, attempt_id=attempt_id)
+            write_evidence(destination, "test-result.json", value)
+        finally:
+            os.close(held)
+
+
+def retain_artifacts(owner: dict, evidence: Path, *, attached_evidence: dict[str, Path] | None = None,
+                     slot_evidence_root: Path | None = None) -> None:
     directory = Path(owner["stateDirectory"]) / "diagnostics" / owner["runId"]
     try:
         held = open_directory(Path(directory.anchor), directory, create=False)
@@ -529,6 +704,7 @@ def retain_artifacts(owner: dict, evidence: Path) -> None:
         return
     try:
         result = None
+        attachments_doc = None
         for filename in ARTIFACTS:
             try:
                 body = read_private_artifact(held, filename, FIXED_METADATA_BYTES)
@@ -538,26 +714,12 @@ def retain_artifacts(owner: dict, evidence: Path) -> None:
             write_evidence(evidence, filename, value)
             if filename == "test-result.json":
                 result = value
-        retained = []
-        for identity, filename, maximum, digest in declared_diagnostics(result or {}, owner):
-            body = read_private_artifact(held, filename, maximum)
-            if hashlib.sha256(body).hexdigest() != digest:
-                raise ValueError("declared diagnostic bytes differ from their content identity")
-            if identity == "executing-tool":
-                manifest = read_json(body.decode("utf-8"))
-                binaries = manifest.get("binaries")
-                tool = (result or {}).get("bindings", {}).get("tool", {})
-                if (set(manifest) != {"schema", "algorithm", "binaries"} or manifest.get("schema") != "hexalith.executing-tool-manifest.v1" or manifest.get("algorithm") != "sha256"
-                    or not isinstance(tool, dict) or tool.get("state") != "populated" or tool.get("name") != "hexalith-module" or tool.get("contentIdentity") != "sha256:" + digest
-                    or not isinstance(binaries, list) or len(binaries) != 2
-                    or [item.get("name") for item in binaries if isinstance(item, dict)] != ["Hexalith.Builds.Module.Cli.dll", "Hexalith.Builds.Tooling.dll"]
-                    or any(set(item) != {"name", "contentIdentity"} or not isinstance(item.get("contentIdentity"), str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", item.get("contentIdentity", ""), re.ASCII) for item in binaries)):
-                    raise ValueError("executing binary manifest differs from the owner's tool binding")
-            elif identity != "native-report" and read_json(body.decode("utf-8")).get("runId") != owner["runId"]:
-                raise ValueError("declared diagnostic bytes belong to another owner")
-            retained.append((filename, body, maximum))
-        for filename, body, maximum in retained:
-            write_diagnostic(evidence, filename, body, maximum)
+            elif filename == "attachments.json":
+                attachments_doc = value
+        retain_declared_diagnostics(held, result or {}, owner, evidence)
+        if attachments_doc is not None and (attached_evidence is not None or slot_evidence_root is not None):
+            retain_attached_artifacts(owner, attachments_doc, evidence, attached_evidence=attached_evidence,
+                                      slot_evidence_root=slot_evidence_root)
     finally:
         os.close(held)
 
@@ -582,10 +744,11 @@ def cleanup_verified(completed: subprocess.CompletedProcess, result: dict, owner
     )
 
 
-def retained_safely(owner: dict, evidence: Path) -> bool:
+def retained_safely(owner: dict, evidence: Path, *, attached_evidence: dict[str, Path] | None = None,
+                    slot_evidence_root: Path | None = None) -> bool:
     """Retain declared diagnostics after an exact down; a refusal is classified and never hides cleanup."""
     try:
-        retain_artifacts(owner, evidence)
+        retain_artifacts(owner, evidence, attached_evidence=attached_evidence, slot_evidence_root=slot_evidence_root)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
         print("run-module-integration: declared diagnostic retention refused after exact cleanup ("
               + type(error).__name__ + ")", file=sys.stderr)
@@ -682,21 +845,23 @@ def tool_processes(record: dict) -> dict[int, str]:
             if pid == record["session"] or identity["parent"] == record["session"]}
 
 
-def owned_process(pid: int, run_id: str) -> bool:
-    """A process started with the owner's run tag in its environment is an owned composed process."""
+def owned_process(pid: int, run_ids: str | set[str] | frozenset[str]) -> bool:
+    """A process started with the owner's or an accepted attached run tag in its environment is an owned composed process."""
+    ids = {run_ids} if isinstance(run_ids, str) else set(run_ids)
     try:
         environment = Path(f"/proc/{pid}/environ").read_bytes()
     except OSError:
         return False
-    return (OWNER_RUN_TAG + "=" + run_id).encode("ascii") in environment.split(b"\0")
+    entries = set(environment.split(b"\0"))
+    return any((OWNER_RUN_TAG + "=" + run_id).encode("ascii") in entries for run_id in ids)
 
 
-def unowned_survivors(record: dict, run_id: str) -> dict[int, str]:
+def unowned_survivors(record: dict, run_ids: str | set[str] | frozenset[str]) -> dict[int, str]:
     """Return the recorded-session processes that are neither owned composed processes nor their descendants."""
     # The exact down stops owned processes after it withdraws attachments; everything else (the tool, its orphans and
     # helpers that could allocate or hold provisioning.lock) must be gone before the finalizer decides.
     members = session_identities(record)
-    owned = {pid for pid in members if owned_process(pid, run_id)}
+    owned = {pid for pid in members if owned_process(pid, run_ids)}
 
     def protected(pid: int) -> bool:
         seen = set()
@@ -708,6 +873,35 @@ def unowned_survivors(record: dict, run_id: str) -> dict[int, str]:
         return False
 
     return {pid: identity["startTime"] for pid, identity in members.items() if not protected(pid)}
+
+
+def verified_attached_run_ids(owner: dict) -> set[str]:
+    """Read verified attachedRunIds from the owner's private attachments.json, returning an empty set if absent/unreadable."""
+    path = Path(owner["stateDirectory"]) / "diagnostics" / owner["runId"] / "attachments.json"
+    try:
+        body = read_owner_artifact(path)
+    except (FileNotFoundError, NotADirectoryError, OSError, ValueError):
+        return set()
+    try:
+        doc = read_json(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, TypeError, RecursionError):
+        return set()
+    if (not isinstance(doc, dict) or doc.get("schema") != ATTACHMENTS_SCHEMA
+            or doc.get("ownerRunId") != owner["runId"]
+            or not isinstance(doc.get("attachments"), list)):
+        return set()
+    run_ids: set[str] = set()
+    for entry in doc["attachments"]:
+        if not isinstance(entry, dict):
+            continue
+        attached_run_id = entry.get("attachedRunId")
+        if (entry.get("ownerRunId") == owner["runId"]
+                and entry.get("environmentId") == owner["environmentId"]
+                and isinstance(attached_run_id, str)
+                and IDENTITY.fullmatch(attached_run_id) is not None
+                and attached_run_id != owner["runId"]):
+            run_ids.add(attached_run_id)
+    return run_ids
 
 
 def signal_processes(processes: dict[int, str], session: int, number: int) -> None:
@@ -772,9 +966,11 @@ def stopped(record: dict | None, select, evidence: Path, context: dict, job_stat
     return False
 
 
-def finalize(root: Path, receipt: Path, evidence: Path, timeout: int = DOWN_TIMEOUT_SECONDS, job_status: str = "") -> int:
+def finalize(root: Path, receipt: Path, evidence: Path, timeout: int = DOWN_TIMEOUT_SECONDS, job_status: str = "",
+             *, attached_evidence: dict[str, Path] | None = None) -> int:
     context = ci_context()
     root, receipt, evidence = checked_paths(root, receipt, evidence)
+    slot_evidence_root = evidence.parent if is_owner_slot_receipt(receipt, job_root("RUNNER_TEMP")) else None
     if job_status not in ("", "success", "failure", "cancelled"):
         raise ValueError("unsupported CI finalizer job status")
     record = recorded_process(receipt, evidence, context, job_status)
@@ -791,8 +987,9 @@ def finalize(root: Path, receipt: Path, evidence: Path, timeout: int = DOWN_TIME
                                             "jobStatus": job_status, "verified": True})
             return 0
     owner = receipt_owner(receipt, context)
-    # Owned composed processes stay for the exact down, which withdraws attachments before it stops them.
-    if not stopped(record, lambda: unowned_survivors(record, owner["runId"]), evidence, context, job_status):
+    protected_run_ids = {owner["runId"], *verified_attached_run_ids(owner)}
+    # Owned composed and accepted attached processes stay for the exact down, which withdraws attachments before stopping them.
+    if not stopped(record, lambda: unowned_survivors(record, protected_run_ids), evidence, context, job_status):
         return 1
     try:
         verify_tool(root)
@@ -801,9 +998,92 @@ def finalize(root: Path, receipt: Path, evidence: Path, timeout: int = DOWN_TIME
         record_cleanup(evidence, {"schema": CLEANUP_SCHEMA, "status": "tool-unavailable", "reason": type(error).__name__,
                                   "runId": owner["runId"], "executionContext": context, "jobStatus": job_status,
                                   "verified": False})
-        retained_safely(owner, evidence)
+        retained_safely(owner, evidence, attached_evidence=attached_evidence, slot_evidence_root=slot_evidence_root)
         return 1
-    return exact_down(root, owner, evidence, context, job_status, timeout)
+    return exact_down(root, owner, evidence, context, job_status, timeout,
+                      attached_evidence=attached_evidence, slot_evidence_root=slot_evidence_root)
+
+
+def has_verified_cleanup(evidence: Path, context: dict) -> bool:
+    """Return True when evidence already contains a verified cleanup record for this job."""
+    try:
+        workspace = job_root("GITHUB_WORKSPACE")
+        directory = bounded_path(evidence, workspace)
+        if not directory.is_relative_to(workspace / "TestResults"):
+            return False
+        held = open_directory(workspace, directory, create=False)
+    except (FileNotFoundError, NotADirectoryError, OSError, ValueError):
+        return False
+    try:
+        for number in range(1, MAX_CLEANUP_RECORDS + 1):
+            candidate = CLEANUP_RECORD.format(number)
+            try:
+                body = read_private_artifact(held, candidate, FIXED_METADATA_BYTES)
+            except (FileNotFoundError, OSError, ValueError):
+                continue
+            try:
+                record = read_json(body.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError, TypeError, RecursionError):
+                continue
+            if (isinstance(record, dict)
+                    and record.get("schema") == CLEANUP_SCHEMA
+                    and record.get("executionContext") == context
+                    and record.get("verified") is True):
+                return True
+        return False
+    finally:
+        os.close(held)
+
+
+def finalize_all(root: Path, evidence_root: Path, timeout: int = DOWN_TIMEOUT_SECONDS, job_status: str = "") -> int:
+    """Finalize the legacy receipt and every created multi-profile owner slot within one shared deadline."""
+    if job_status not in ("", "success", "failure", "cancelled"):
+        raise ValueError("unsupported CI finalizer job status")
+    if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1:
+        raise ValueError("finalizer timeout must be a positive whole number of seconds")
+    temporary = job_root("RUNNER_TEMP")
+    deadline = time.monotonic() + timeout
+    failed = 0
+    targets: list[tuple[str, Path, Path]] = []
+    legacy = temporary / OWNER_RECEIPT
+    if any(path.exists() or path.is_symlink() for path in (legacy, process_record_path(legacy))):
+        targets.append(("legacy owner", legacy, evidence_root))
+    slots_root = temporary / OWNERS_DIRECTORY
+    if slots_root.is_symlink():
+        print("run-module-integration: owner slot directory cannot be a symlink", file=sys.stderr)
+        failed = 1
+    elif slots_root.is_dir():
+        for entry in sorted(slots_root.iterdir(), key=lambda item: item.name):
+            if (entry.is_symlink() or not entry.is_dir() or len(entry.name) > 63
+                    or PROFILE.fullmatch(entry.name) is None):
+                print(f"run-module-integration: unexpected owner slot entry refused ({entry.name!r})", file=sys.stderr)
+                failed = 1
+                continue
+            slot_receipt = entry / OWNER_RECEIPT
+            slot_evidence = evidence_root / entry.name
+            if not any(path.exists() or path.is_symlink() for path in (slot_receipt, process_record_path(slot_receipt))):
+                continue
+            targets.append((f"slot {entry.name!r}", slot_receipt, slot_evidence))
+    elif slots_root.exists():
+        print("run-module-integration: owner slot root must be a directory", file=sys.stderr)
+        failed = 1
+    if targets:
+        context = ci_context()
+        targets.sort(key=lambda item: 1 if has_verified_cleanup(item[2], context) else 0)
+    for label, target_receipt, target_evidence in targets:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            print(f"run-module-integration: {label} cleanup deadline exhausted", file=sys.stderr)
+            failed = 1
+            continue
+        slot_timeout = max(1, min(timeout, int(remaining)))
+        try:
+            if finalize(root, target_receipt, target_evidence, timeout=slot_timeout, job_status=job_status):
+                failed = 1
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, subprocess.SubprocessError) as error:
+            print(f"run-module-integration: {label} cleanup failed ({type(error).__name__})", file=sys.stderr)
+            failed = 1
+    return failed
 
 
 def record_cleanup(evidence: Path, value: dict, filename: str | None = None) -> str | None:
@@ -842,7 +1122,8 @@ def run_down(command: list[str], *, cwd: Path, env: dict, timeout: int) -> subpr
     return subprocess.CompletedProcess(command, child.returncode, output, errors)  # nosemgrep -- a record, nothing executes.
 
 
-def exact_down(root: Path, owner: dict, evidence: Path, context: dict, job_status: str, timeout: int) -> int:
+def exact_down(root: Path, owner: dict, evidence: Path, context: dict, job_status: str, timeout: int,
+               *, attached_evidence: dict[str, Path] | None = None, slot_evidence_root: Path | None = None) -> int:
     """Run one exact down for the receipt owner; its evidence is recorded around it but never gates it."""
     environment = os.environ.copy()
     environment["HEXALITH_CI_JOB_STATUS"] = job_status
@@ -857,12 +1138,12 @@ def exact_down(root: Path, owner: dict, evidence: Path, context: dict, job_statu
     except subprocess.TimeoutExpired as expired:
         record_cleanup(evidence, {**attempt, "status": "timed-out", "timeoutSeconds": timeout,
                                   "stderr": stderr_record(expired.stderr)}, record_name)
-        retained_safely(owner, evidence)
+        retained_safely(owner, evidence, attached_evidence=attached_evidence, slot_evidence_root=slot_evidence_root)
         return 1
     except OSError as error:
         # A missing or unexecutable tool is unverified cleanup; declared diagnostics are still retained.
         record_cleanup(evidence, {**attempt, "status": "tool-unavailable", "reason": type(error).__name__}, record_name)
-        retained_safely(owner, evidence)
+        retained_safely(owner, evidence, attached_evidence=attached_evidence, slot_evidence_root=slot_evidence_root)
         return 1
     observed = {**attempt, "status": "completed", "processExitCode": completed.returncode,
                 "stderr": stderr_record(completed.stderr)}
@@ -871,7 +1152,7 @@ def exact_down(root: Path, owner: dict, evidence: Path, context: dict, job_statu
     verified = result is not None and cleanup_verified(completed, result, owner)
     recorded = record_cleanup(evidence, {**observed, "outputParsed": result is not None, "result": result,
                                          "verified": verified}, record_name) is not None and recorded
-    if not retained_safely(owner, evidence):
+    if not retained_safely(owner, evidence, attached_evidence=attached_evidence, slot_evidence_root=slot_evidence_root):
         return 1
     return 0 if verified and recorded else 1
 
@@ -915,27 +1196,15 @@ def execution_outcome(returncode: int | None, result: dict | None, receipt: Path
     return 0 if returncode == 0 and receipt.exists() and isinstance(outcome, dict) and outcome.get("exitCode") == "Success" else 1
 
 
-def verify_shared_owner_result(result: dict, receipt: Path, context: dict, profile: str, minimum_tests: int) -> None:
-    """A tool exit alone cannot establish that the exact package owner ran native tests."""
-    owner = receipt_owner(receipt, context)
-    directory = Path(owner["stateDirectory"]) / "diagnostics" / owner["runId"]
-    path = directory / "test-result.json"
-    if result.get("runId") != owner["runId"] or result.get("testResultPath") != str(path):
-        raise ValueError("native result identity does not match the same-job owner receipt")
-    recorded = read_json(read_owner_artifact(directory / "owner.json").decode("utf-8"))
-    selection = recorded["selectedTest"]
-    if (any(recorded.get(key) != owner[key] for key in ("runId", "attemptId", "environmentId", "executionContext"))
-            or selection.get("name") != profile or selection.get("mode") != "package"
-            or selection.get("executor") not in ("mtp", "vstest")):
-        raise ValueError("durable owner does not match the requested package profile")
-    published = read_json(read_owner_artifact(path).decode("utf-8"))
-    validate_diagnostic_owner(published, owner)
+def verify_native_trx_report(directory: Path, published: dict, owner: dict, minimum_tests: int,
+                             *, attached_run_id: str | None = None, attempt_id: str | None = None) -> None:
     terminal = published["terminal"]
     if terminal.get("outcome") != "passed" or terminal.get("cause") != "tests-completed":
-        raise ValueError("package owner has no successful terminal native result")
-    selected = [item for item in declared_diagnostics(published, owner) if item[0] == "native-report"]
+        raise ValueError("package profile has no successful terminal native result")
+    selected = [item for item in declared_diagnostics(published, owner, attached_run_id=attached_run_id, attempt_id=attempt_id)
+                if item[0] == "native-report"]
     if len(selected) != 1:
-        raise ValueError("package owner has no native test report")
+        raise ValueError("package profile has no native test report")
     _, filename, maximum, digest = selected[0]
     held = open_directory(Path(directory.anchor), directory, create=False)
     try:
@@ -944,7 +1213,7 @@ def verify_shared_owner_result(result: dict, receipt: Path, context: dict, profi
         os.close(held)
     markup = body.replace(b"\0", b"").upper()
     if hashlib.sha256(body).hexdigest() != digest or b"<!DOCTYPE" in markup or b"<!ENTITY" in markup:
-        raise ValueError("native report does not match the owner's declared safe content")
+        raise ValueError("native report does not match the declared safe content")
     document = ET.fromstring(body)  # nosec B314 -- authenticated private bytes and explicit markup restrictions above.
     namespace = {"trx": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
     summaries = document.findall("./trx:ResultSummary", namespace)
@@ -960,6 +1229,113 @@ def verify_shared_owner_result(result: dict, receipt: Path, context: dict, profi
             or any(counters[0].get(key, "0") != "0" for key in ("error", "timeout", "aborted", "notExecuted"))
             or any(row.get("outcome") != "Passed" for row in rows)):
         raise ValueError("native report did not prove the required number of passing tests without skips")
+
+
+def verify_clean_termination(termination: object, label: str) -> None:
+    if not isinstance(termination, dict):
+        raise ValueError(f"{label} termination metadata is malformed")
+    if termination.get("leftoverWorkIds") != []:
+        raise ValueError(f"{label} termination reported leftover work")
+    if "failures" in termination and termination.get("failures") != []:
+        raise ValueError(f"{label} termination reported failures")
+    for key in ("ownedWork", "environmentAccess"):
+        if key in termination:
+            items = termination[key]
+            if not isinstance(items, list) or any(not isinstance(item, dict) or item.get("status") == "failed" for item in items):
+                raise ValueError(f"{label} termination reported failed {key}")
+
+
+def verify_shared_owner_result(result: dict, receipt: Path, context: dict, profile: str, minimum_tests: int,
+                               *, attached_profiles: list[str] | None = None,
+                               attached_minimum_tests: dict[str, int] | None = None) -> None:
+    """A tool exit alone cannot establish that the exact package owner and planned attached suites ran native tests."""
+    owner = receipt_owner(receipt, context)
+    directory = Path(owner["stateDirectory"]) / "diagnostics" / owner["runId"]
+    path = directory / "test-result.json"
+    if result.get("runId") != owner["runId"] or result.get("testResultPath") != str(path):
+        raise ValueError("native result identity does not match the same-job owner receipt")
+    recorded = read_json(read_owner_artifact(directory / "owner.json").decode("utf-8"))
+    selection = recorded["selectedTest"]
+    if (any(recorded.get(key) != owner[key] for key in ("runId", "attemptId", "environmentId", "executionContext"))
+            or selection.get("name") != profile or selection.get("mode") != "package"
+            or selection.get("executor") not in ("mtp", "vstest")):
+        raise ValueError("durable owner does not match the requested package profile")
+    published = read_json(read_owner_artifact(path).decode("utf-8"))
+    validate_diagnostic_owner(published, owner)
+    verify_native_trx_report(directory, published, owner, minimum_tests)
+    if not attached_profiles:
+        return
+    attached_results = result.get("attachedResults")
+    if not isinstance(attached_results, list) or len(attached_results) != len(attached_profiles):
+        raise ValueError("attached native results do not match the planned attached profiles")
+    attachments_doc = read_json(read_owner_artifact(directory / "attachments.json").decode("utf-8"))
+    if (not isinstance(attachments_doc, dict) or attachments_doc.get("schema") != ATTACHMENTS_SCHEMA
+            or attachments_doc.get("ownerRunId") != owner["runId"]
+            or not isinstance(attachments_doc.get("attachments"), list)):
+        raise ValueError("durable owner attachments cannot be verified")
+    attachments = attachments_doc["attachments"]
+    if len(attachments) != len(attached_profiles):
+        raise ValueError("durable owner attachments count does not match planned attached profiles")
+    durable_by_run: dict[str, dict] = {}
+    for entry in attachments:
+        if not isinstance(entry, dict):
+            raise ValueError("durable owner attachment entry is malformed")
+        entry_run_id = entry.get("attachedRunId")
+        if (not isinstance(entry_run_id, str) or not IDENTITY.fullmatch(entry_run_id)
+                or entry_run_id == owner["runId"] or entry_run_id in durable_by_run):
+            raise ValueError("durable owner attachment has an invalid or duplicated run identity")
+        durable_by_run[entry_run_id] = entry
+    seen_runs = set()
+    minimums = attached_minimum_tests or {}
+    for expected_profile, item in zip(attached_profiles, attached_results):
+        if not isinstance(item, dict) or item.get("profile") != expected_profile or item.get("status") != "completed":
+            raise ValueError("attached result profile or status does not match the planned attached profile")
+        outcome = item.get("outcome")
+        if not isinstance(outcome, dict) or outcome.get("exitCode") != "Success":
+            raise ValueError("attached result did not record a passing outcome")
+        attached_run_id = item.get("runId")
+        if (not isinstance(attached_run_id, str) or not IDENTITY.fullmatch(attached_run_id)
+                or attached_run_id == owner["runId"] or attached_run_id in seen_runs):
+            raise ValueError("attached result has an invalid or duplicated run identity")
+        seen_runs.add(attached_run_id)
+        attachment = item.get("attachment")
+        durable = durable_by_run.get(attached_run_id)
+        if not isinstance(attachment, dict) or not isinstance(durable, dict):
+            raise ValueError("attached result lacks durable owner attachment metadata")
+        execution = durable.get("execution")
+        relayed_execution = attachment.get("execution")
+        if (not isinstance(execution, dict) or not isinstance(relayed_execution, dict)
+                or durable.get("ownerRunId") != owner["runId"]
+                or durable.get("environmentId") != owner["environmentId"]
+                or attachment.get("ownerRunId") != owner["runId"]
+                or attachment.get("environmentId") != owner["environmentId"]
+                or attachment.get("attachedRunId") != attached_run_id
+                or attachment.get("outcome") != "passed"
+                or durable.get("outcome") != "passed"
+                or durable.get("endReason") != "terminal-outcome"
+                or execution.get("profile") != expected_profile or execution.get("mode") != "package"
+                or relayed_execution.get("profile") != expected_profile or relayed_execution.get("mode") != "package"):
+            raise ValueError("durable attachment metadata does not match the planned attached profile")
+        attempt_id = execution.get("attemptId")
+        if (not isinstance(attempt_id, str) or not IDENTITY.fullmatch(attempt_id)
+                or attempt_id == owner["attemptId"]
+                or relayed_execution.get("attemptId") != attempt_id):
+            raise ValueError("durable attachment metadata has an invalid or mismatched attempt identity")
+        if durable.get("termination") is not None:
+            verify_clean_termination(durable["termination"], "durable attachment")
+        if attachment.get("termination") is not None:
+            verify_clean_termination(attachment["termination"], "relayed attachment")
+        attached_dir = Path(owner["stateDirectory"]) / "diagnostics" / attached_run_id
+        attached_path = attached_dir / "test-result.json"
+        if item.get("testResultPath") != str(attached_path):
+            raise ValueError("attached result path does not match the durable attached diagnostics")
+        attached_published = read_json(read_owner_artifact(attached_path).decode("utf-8"))
+        validate_diagnostic_attached(attached_published, owner, attached_run_id, attempt_id)
+        published_termination = attached_published.get("termination")
+        if isinstance(published_termination, dict) and published_termination.get("state") == "populated":
+            verify_clean_termination(published_termination, "published attached result")
+        verify_native_trx_report(attached_dir, attached_published, owner, minimums.get(expected_profile, 1),
+                                 attached_run_id=attached_run_id, attempt_id=attempt_id)
 
 
 class ToolSession:
@@ -1069,7 +1445,10 @@ class ToolSession:
 
 
 def execute_integration(command: list[str], root: Path, receipt: Path, evidence: Path, timeout: int,
-                        context: dict | None = None, *, shared_profile: str | None = None, minimum_tests: int = 1) -> int:
+                        context: dict | None = None, *, shared_profile: str | None = None, minimum_tests: int = 1,
+                        attached_profiles: list[str] | None = None,
+                        attached_minimum_tests: dict[str, int] | None = None,
+                        attached_evidence: dict[str, Path] | None = None) -> int:
     """Run the tool in its own recorded session; cancellation stays inside the runner grace, timeouts finalize here."""
     context = context or ci_context()
     session = ToolSession()
@@ -1085,13 +1464,15 @@ def execute_integration(command: list[str], root: Path, receipt: Path, evidence:
         if session.signals:
             # Exact down after cancellation belongs to the always() finalizer; nothing here outlasts the runner grace.
             return 130
-        cleanup = finalize(root, receipt, evidence, job_status="")
+        cleanup = finalize(root, receipt, evidence, job_status="", attached_evidence=attached_evidence)
         if timed_out:
             return 124
         outcome = execution_outcome(session.child.returncode, result, receipt) or cleanup
         if outcome == 0 and shared_profile is not None:
             try:
-                verify_shared_owner_result(result, receipt, context, shared_profile, minimum_tests)
+                verify_shared_owner_result(result, receipt, context, shared_profile, minimum_tests,
+                                           attached_profiles=attached_profiles,
+                                           attached_minimum_tests=attached_minimum_tests)
             except (OSError, ValueError, KeyError, TypeError, AttributeError, ET.ParseError) as error:
                 print(f"run-module-integration: native owner result refused ({type(error).__name__})", file=sys.stderr)
                 return 1
@@ -1113,16 +1494,51 @@ def qualification_owners(owners: list[str]) -> list[str]:
 def run_integration(
     root: Path, manifest: str, profiles: list[str], receipt: Path, evidence: Path, timeout: int = DEFAULT_TIMEOUT_SECONDS,
     owners: list[str] | None = None, *, prepared_native_build: bool = False, minimum_tests: int = 1,
+    attached_profiles: list[str] | None = None,
+    attached_minimum_tests: dict[str, int] | None = None,
+    attached_evidence: dict[str, Path] | None = None,
 ) -> int:
     owners = qualification_owners(owners or [])
+    attached = list(attached_profiles or [])
     if (not isinstance(timeout, int) or isinstance(timeout, bool)
             or not MINIMUM_TIMEOUT_SECONDS <= timeout <= MAXIMUM_TIMEOUT_SECONDS):
         raise ValueError("integration timeout must be a whole number of seconds from 60 to 86400")
     context = ci_context()
     root, receipt, evidence = checked_paths(root, receipt, evidence)
-    manifest_path = selected_manifest(root, manifest, profiles)
+    if not profiles:
+        raise ValueError("integration requires at least one owner profile")
+    if attached and owners:
+        raise ValueError("attached profiles cannot be combined with qualification owners")
+    if attached and (len(set(attached)) != len(attached) or set(attached) & set(profiles)):
+        raise ValueError("attached profiles must be unique and distinct from owner profiles")
+    manifest_path = selected_manifest(root, manifest, profiles + attached)
     if prepared_native_build and (len(profiles) != 1 or type(minimum_tests) is not int or minimum_tests < 1):
         raise ValueError("shared runner-owned integration requires one native package suite and a positive test minimum")
+    checked_attached_minimums: dict[str, int] | None = None
+    if attached_minimum_tests is not None:
+        if not prepared_native_build:
+            raise ValueError("attached test minimums require prepared_native_build")
+        if not isinstance(attached_minimum_tests, dict) or set(attached_minimum_tests) - set(attached):
+            raise ValueError("attached test minimums must apply only to planned attached profiles")
+        for value in attached_minimum_tests.values():
+            if type(value) is not int or value < 1:
+                raise ValueError("attached test minimums must be positive integers")
+        checked_attached_minimums = dict(attached_minimum_tests)
+    checked_attached_evidence: dict[str, Path] | None = None
+    if attached_evidence is not None:
+        if not isinstance(attached_evidence, dict) or set(attached_evidence) - set(attached):
+            raise ValueError("attached evidence destinations must apply only to planned attached profiles")
+        workspace = job_root("GITHUB_WORKSPACE")
+        checked_attached_evidence = {}
+        seen_destinations: set[Path] = {evidence}
+        for name, destination in attached_evidence.items():
+            bounded = bounded_path(destination, workspace)
+            if not bounded.is_relative_to(workspace / "TestResults"):
+                raise ValueError("attached evidence must stay under workspace/TestResults")
+            if bounded in seen_destinations:
+                raise ValueError("attached evidence destinations must be distinct from owner and sibling evidence")
+            seen_destinations.add(bounded)
+            checked_attached_evidence[name] = bounded
     native_arguments = prepared_release_arguments() if prepared_native_build else []
     verify_tool(root)
     verify_preparation()
@@ -1134,6 +1550,7 @@ def run_integration(
         evidence,
         "invocation.json",
         {"executionContext": context, "profiles": profiles, "classification": "baseline-only", "timeoutSeconds": timeout,
+         **({"attachedProfiles": attached} if attached else {}),
          **({"qualificationOwners": owners} if owners else {})},
     )
     command = TOOL + [
@@ -1144,11 +1561,16 @@ def run_integration(
         "--output=json",
     ]
     command += ["--profile=" + profile for profile in profiles]
+    command += ["--attach-profile=" + name for name in attached]
     command += ["--with-owner=" + owner for owner in owners]
     if prepared_native_build:
         return execute_integration(command + native_arguments, root, receipt, evidence, timeout, context,
-                                   shared_profile=profiles[0], minimum_tests=minimum_tests)
-    return execute_integration(command, root, receipt, evidence, timeout, context)
+                                   shared_profile=profiles[0], minimum_tests=minimum_tests,
+                                   attached_profiles=attached or None,
+                                   attached_minimum_tests=checked_attached_minimums,
+                                   attached_evidence=checked_attached_evidence)
+    return execute_integration(command, root, receipt, evidence, timeout, context,
+                               attached_evidence=checked_attached_evidence)
 
 
 def derived_timeout(step_minutes: int, job_minutes: int, job_started: int, now: float | None = None) -> int:

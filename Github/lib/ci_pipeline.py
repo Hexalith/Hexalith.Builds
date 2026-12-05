@@ -23,7 +23,7 @@ from typing import Any
 
 # -I excludes the script directory. Only this workflow-owned directory is added.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ci_config import BUILDS_REPOSITORY, ConfigError, _read_json, load_config, validate_config
+from ci_config import BUILDS_REPOSITORY, ConfigError, PROFILE_NAME, _read_json, load_config, validate_config
 import ci_reports
 
 
@@ -59,6 +59,24 @@ class TestProjects:
     unit: tuple[str, ...]
     integration: tuple[str, ...]
     excluded: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RunnerOwnedProfile:
+    """One standalone runner-owned package profile and any attached profiles bound to its live owner."""
+
+    project: str
+    profile: str
+    attached: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class RunnerOwnedPlan:
+    """Ordered runner-owned integration plan covering all declared native package profiles."""
+
+    owners: tuple[RunnerOwnedProfile, ...]
+    projects: frozenset[str]
+    multi_profile: bool
 
 
 def build_flags(nuget_config: Path = NUGET_CONFIG) -> list[str]:
@@ -393,6 +411,11 @@ def seal_native_build(prepared: PreparedConfig, built_projects: set[str], flags:
                           "assets": selected["ProjectAssetsFile"], "project": str(contained_path(prepared.root, project, kind="native project"))})
     if not tests:
         raise PipelineError("the audited manifest declared no native package profiles")
+    declared_profiles = {item["role"].removeprefix("test.") for item in tests}
+    attached_map = prepared.document.get("nativeAttachedProfiles") or {}
+    for attached_profile, owner_profile in attached_map.items():
+        if attached_profile not in declared_profiles or owner_profile not in declared_profiles:
+            raise PipelineError("nativeAttachedProfiles must reference declared native package profiles")
 
     import shutil
     private = Path(mkdtemp(prefix="hexalith-native-build-", dir=scratch))
@@ -628,8 +651,8 @@ def stage_state(prepared: PreparedConfig, classified: TestProjects) -> dict[str,
     return result
 
 
-def runner_owned_project(prepared: PreparedConfig, classified: TestProjects) -> tuple[str, str] | None:
-    """Reserve a manifest-bound project for its package profile, never bare dotnet test."""
+def runner_owned_project(prepared: PreparedConfig, classified: TestProjects) -> RunnerOwnedPlan | None:
+    """Reserve manifest-bound projects for their package profiles, never bare dotnet test."""
     if not prepared.document.get("nativeBuildReuse", False):
         return None
 
@@ -640,20 +663,51 @@ def runner_owned_project(prepared: PreparedConfig, classified: TestProjects) -> 
     try:
         native = [test for module in document["modules"] for test in module.get("tests", [])
                   if test["executor"] in ("mtp", "vstest")]
+        if any(not isinstance(test["entry"], str) or not isinstance(test["name"], str) for test in native):
+            raise TypeError("native test entry and name must be strings")
         package = [(test["entry"], test["name"]) for test in native if test["mode"] == "package"]
     except (KeyError, TypeError, AttributeError) as error:
         raise PipelineError("runner-owned integration requires well-formed native test declarations") from error
-    # The same-job receipt and always() finalizer address exactly one owner.
-    # A source profile for the same project remains available outside shared CI.
-    if len(package) != 1 or any(test["entry"] in classified.integration and test["entry"] != package[0][0]
-                                for test in native):
-        raise PipelineError("shared runner-owned integration requires one native package profile with no unpaired source projects")
-    project, profile = package[0]
-    if project not in classified.integration or sum(test["name"] == profile for test in native) != 1:
-        raise PipelineError("runner-owned package profile must uniquely select a classified integration project")
+    package_projects = {project for project, _ in package}
+    if not package or any(test["entry"] in classified.integration and test["entry"] not in package_projects
+                          for test in native):
+        raise PipelineError("shared runner-owned integration requires at least one native package profile with no unpaired source projects")
+    seen_profiles: set[str] = set()
+    package_by_profile: dict[str, str] = {}
+    for project, profile in package:
+        if (not isinstance(profile, str) or len(profile) > 63
+                or PROFILE_NAME.fullmatch(profile) is None
+                or profile in seen_profiles
+                or sum(test["name"] == profile for test in native) != 1
+                or project not in classified.integration):
+            raise PipelineError("runner-owned package profile must uniquely select a classified integration project")
+        seen_profiles.add(profile)
+        package_by_profile[profile] = project
     if "reports" in prepared.document["tests"]:
         raise PipelineError("shared test report aggregation cannot include runner-owned integration reports")
-    return project, profile
+    attached_map = prepared.document.get("nativeAttachedProfiles") or {}
+    if not isinstance(attached_map, dict):
+        raise PipelineError("nativeAttachedProfiles must map attached profiles to owner profiles")
+    attached_by_owner: dict[str, list[tuple[str, str]]] = {}
+    for attached_profile, owner_profile in attached_map.items():
+        if attached_profile not in package_by_profile or owner_profile not in package_by_profile:
+            raise PipelineError("nativeAttachedProfiles must reference declared native package profiles")
+        if attached_profile == owner_profile or owner_profile in attached_map:
+            raise PipelineError("nativeAttachedProfiles cannot target itself or chain/cycle through another attached profile")
+        attached_by_owner.setdefault(owner_profile, []).append((package_by_profile[attached_profile], attached_profile))
+    standalone = [(project, profile) for project, profile in package if profile not in attached_map]
+    if not standalone:
+        raise PipelineError("runner-owned integration requires at least one standalone owner package profile")
+    owners = tuple(
+        RunnerOwnedProfile(
+            project=project,
+            profile=profile,
+            attached=tuple(sorted(attached_by_owner.get(profile, ()))),
+        )
+        for project, profile in sorted(standalone)
+    )
+    multi_profile = len(package) > 1 or bool(attached_map)
+    return RunnerOwnedPlan(owners=owners, projects=frozenset(package_projects), multi_profile=multi_profile)
 
 
 def integration_owner_helper():
@@ -664,21 +718,38 @@ def integration_owner_helper():
     return helper
 
 
-def owner_paths(workspace: Path, helper) -> tuple[Path, Path]:
-    return (helper.job_root("RUNNER_TEMP") / "hexalith-ci-owner.json",
-            workspace / "TestResults/shared-ci/runner-owned")
+def owner_paths(workspace: Path, helper, profile: str | None = None) -> tuple[Path, Path]:
+    evidence_root = workspace / "TestResults/shared-ci/runner-owned"
+    if profile is None:
+        return helper.job_root("RUNNER_TEMP") / "hexalith-ci-owner.json", evidence_root
+    return helper.owner_slot_receipt(helper.job_root("RUNNER_TEMP"), profile), evidence_root / profile
 
 
-def execute_runner_owned_project(prepared: PreparedConfig, project: str, profile: str) -> None:
+def execute_runner_owned_project(prepared: PreparedConfig, project: str, profile: str, *,
+                                 attached: tuple[tuple[str, str], ...] = (),
+                                 multi_profile: bool = False) -> None:
     helper = integration_owner_helper()
     try:
-        receipt, evidence = owner_paths(prepared.workspace, helper)
+        receipt, evidence = owner_paths(prepared.workspace, helper, profile if multi_profile else None)
         timeout = helper.derived_timeout(helper.DEFAULT_STEP_TIMEOUT_MINUTES,
                                         int(os.environ["CI_JOB_TIMEOUT_MINUTES"]),
                                         int(os.environ["CI_JOB_STARTED_EPOCH"]))
+        minimums = prepared.document["tests"]["minimumExpectedTests"]
+        extra: dict[str, Any] = {}
+        if attached:
+            evidence_root = prepared.workspace / "TestResults/shared-ci/runner-owned"
+            extra["attached_profiles"] = [attached_profile for _, attached_profile in attached]
+            extra["attached_minimum_tests"] = {
+                attached_profile: minimums.get(attached_project, 1)
+                for attached_project, attached_profile in attached
+            }
+            extra["attached_evidence"] = {
+                attached_profile: evidence_root / attached_profile
+                for _, attached_profile in attached
+            }
         result = helper.run_integration(
             prepared.root, prepared.document["moduleManifest"], [profile], receipt, evidence, timeout,
-            prepared_native_build=True, minimum_tests=prepared.document["tests"]["minimumExpectedTests"].get(project, 1))
+            prepared_native_build=True, minimum_tests=minimums.get(project, 1), **extra)
     except (OSError, ValueError, KeyError) as error:
         raise PipelineError(f"{project}: runner-owned package integration refused: {error}") from error
     if result:
@@ -692,14 +763,12 @@ def finalize_integration_owner(workspace: Path, repository: str, module_root: st
         if module_root and repository != BUILDS_REPOSITORY:
             raise PipelineError("module-root is a test-only Builds input")
         root = contained_path(workspace, module_root, kind="module-root") if module_root else workspace
-        receipt, evidence = owner_paths(workspace, helper)
-        if not any(path.exists() or path.is_symlink() for path in (receipt, helper.process_record_path(receipt))):
-            return
-        result = helper.finalize(root, receipt, evidence, job_status=os.environ.get("CI_JOB_STATUS", ""))
+        _, evidence_root = owner_paths(workspace, helper)
+        result = helper.finalize_all(root, evidence_root, job_status=os.environ.get("CI_JOB_STATUS", ""))
     except (OSError, ValueError, KeyError) as error:
         raise PipelineError(f"runner-owned package integration cleanup refused: {error}") from error
     if result:
-        raise PipelineError(f"runner-owned package integration cleanup failed ({result}); see {evidence}", result)
+        raise PipelineError(f"runner-owned package integration cleanup failed ({result}); see {evidence_root}", result)
 
 
 def run_integration_tests(prepared: PreparedConfig, *, repository: str, module_root: str = "",
@@ -720,12 +789,33 @@ def run_integration_tests(prepared: PreparedConfig, *, repository: str, module_r
                        **({"reports": prepared.document["tests"]["reports"]} if "reports" in prepared.document["tests"] else {}))
         if owned is None:
             execute_test_projects(prepared.root, classified.integration, **options)
-        else:
-            project, profile = owned
-            index = classified.integration.index(project)
+        elif not owned.multi_profile:
+            owner = owned.owners[0]
+            index = classified.integration.index(owner.project)
             execute_test_projects(prepared.root, classified.integration[:index], **options)
-            execute_runner_owned_project(prepared, project, profile)
+            execute_runner_owned_project(prepared, owner.project, owner.profile)
             execute_test_projects(prepared.root, classified.integration[index + 1:], **options)
+        else:
+            owners_by_project: dict[str, list[RunnerOwnedProfile]] = {}
+            for owner in owned.owners:
+                owners_by_project.setdefault(owner.project, []).append(owner)
+            direct_batch: list[str] = []
+            for project in classified.integration:
+                if project not in owned.projects:
+                    direct_batch.append(project)
+                    continue
+                project_owners = owners_by_project.get(project)
+                if not project_owners:
+                    continue
+                if direct_batch:
+                    execute_test_projects(prepared.root, tuple(direct_batch), **options)
+                    direct_batch.clear()
+                for owner in project_owners:
+                    execute_runner_owned_project(
+                        prepared, owner.project, owner.profile,
+                        attached=owner.attached, multi_profile=True)
+            if direct_batch:
+                execute_test_projects(prepared.root, tuple(direct_batch), **options)
         if "reports" in prepared.document["tests"]:
             ci_reports.aggregate_reports(prepared.root, prepared.document["tests"]["reports"],
                                          ("Unit", "Integration"), enforce=True)

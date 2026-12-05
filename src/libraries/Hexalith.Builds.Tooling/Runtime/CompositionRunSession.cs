@@ -62,6 +62,9 @@ public sealed class CompositionRunSession
     /// <summary>Gets or sets the live owner's supervisor of runner-owned attached suites, drained before any owner resource stops.</summary>
     internal AttachedSuiteSupervisor? AttachedSuites { get; set; }
 
+    /// <summary>Gets or sets an optional test-only release-declaration override for offline package-mode verification.</summary>
+    internal Func<CompositionDeclarationOptions, CompositionDeclarationOptions>? DeclarationOptionsOverride { get; set; }
+
     /// <summary>
     /// Gets the AppHost process.
     /// </summary>
