@@ -436,6 +436,10 @@ if os.environ.get("PREPARE_FAIL")==name+":"+args[0]:
 
 class EnvironmentTests(unittest.TestCase):
     def setUp(self):
+        # These tests run subprocess fixtures on hosted CI, not a real Dapr VM.
+        environment = mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false"})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.fixture = FIXTURE.SubprocessPipelineTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -717,6 +721,42 @@ else:
         self.assertIn("dedicated pull-only", result.stderr)
         self.assertEqual([], self.fixture.commands())
         self.assertFalse(self.effects.exists())
+
+    def test_hosted_dapr_ports_keep_existing_reservations_and_wait(self):
+        existing = "50005,58080-58081"
+        desired = existing + ",2379,6379,9411,50006,59090,59091"
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}), \
+                mock.patch.object(ENV.platform, "system", return_value="Linux"), \
+                mock.patch.object(ENV, "run_command", side_effect=[existing, "", desired]) as command, \
+                mock.patch.object(ENV, "busy_dapr_ports", side_effect=[[50006], []]), \
+                mock.patch.object(ENV.time, "sleep") as pause:
+            ENV.protect_hosted_dapr_ports(self.root)
+        read = ["sysctl", "-n", ENV.DAPR_RESERVED_PORTS]
+        self.assertEqual(command.call_args_list, [
+            mock.call(read, self.root, capture=True),
+            mock.call(["sudo", "-n", "sysctl", "-w", f"{ENV.DAPR_RESERVED_PORTS}={desired}"], self.root),
+            mock.call(read, self.root, capture=True),
+        ])
+        pause.assert_called_once_with(2)
+
+    def test_hosted_dapr_ports_refuse_occupied_ports_and_invalid_reservations(self):
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}), \
+                mock.patch.object(ENV.platform, "system", return_value="Linux"), \
+                mock.patch.object(ENV, "run_command", return_value="2000-60000") as command, \
+                mock.patch.object(ENV, "busy_dapr_ports", return_value=[59090]), \
+                mock.patch.object(ENV.time, "monotonic", side_effect=[0, 60]):
+            with self.assertRaisesRegex(ENV.PipelineError, "still occupied"):
+                ENV.protect_hosted_dapr_ports(self.root)
+        command.assert_called_once_with(["sysctl", "-n", ENV.DAPR_RESERVED_PORTS], self.root, capture=True)
+        for value in ("59091-59090", "text", "65536", "50005,"):
+            with self.subTest(value=value), self.assertRaises(ENV.PipelineError):
+                ENV.reserved_port_ranges(value)
+
+    def test_self_hosted_dapr_ports_remain_unchanged(self):
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "self-hosted"}), \
+                mock.patch.object(ENV, "run_command") as command:
+            ENV.protect_hosted_dapr_ports(self.root)
+        command.assert_not_called()
 
     def test_dapr_integrity_and_archive_paths_are_verified_before_execution(self):
         def archive(name="dapr", kind=tarfile.REGTYPE):

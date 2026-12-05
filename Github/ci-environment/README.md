@@ -21,6 +21,12 @@ pinned `dapr init`, with schema `hexalith.dapr-initialization.v1` and status
 `initializing`. Retained files, symlinks and a supplied receipt environment
 variable refuse another initialization without overwriting evidence.
 
+On disposable GitHub-hosted Linux workers, the same setup keeps Dapr's fixed
+host ports out of the kernel's automatic port allocation pool for the job,
+preserving preexisting reservations. It waits at most one minute for sockets
+already using those ports to drain. It does not kill listeners, retry Dapr
+init, or change network settings on local or self-hosted workers.
+
 The receipt records the UTC `startedAt`, runtime version, `preexistingVolumes`,
 `preexistingContainerIds`, and `identity` containing the actual
 `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` and `GITHUB_JOB` values.

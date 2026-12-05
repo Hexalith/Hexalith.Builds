@@ -18,11 +18,10 @@ import sys
 import tempfile
 import uuid
 
-from ci_environment import dapr_versions, download_dapr_cli
+from ci_environment import DAPR_HOST_PORTS as PORTS, dapr_versions, download_dapr_cli
 from ci_pipeline import PipelineError
 
 NAMES = ("dapr_placement", "dapr_scheduler", "dapr_redis", "dapr_zipkin")
-PORTS = (6379, 9411, 50005, 58080, 59090, 50006, 2379, 58081, 59091)
 LABEL = "com.hexalith.cicd.qualification"
 
 

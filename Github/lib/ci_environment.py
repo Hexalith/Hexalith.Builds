@@ -21,10 +21,12 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from urllib.error import URLError
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
@@ -42,6 +44,8 @@ EXACT_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-
 DAPR_CLI_DIGESTS = {"1.19.1": "6e9a339d261e430e5914909cc4443572573c197c174c3e14504c34116831de3b"}
 DAPR_RECEIPT_ENV = "HEXALITH_DAPR_INITIALIZATION_RECEIPT"
 DAPR_RECEIPT_NAME = "hexalith-dapr-initialization.json"
+DAPR_HOST_PORTS = (2379, 6379, 9411, 50005, 50006, 58080, 58081, 59090, 59091)
+DAPR_RESERVED_PORTS = "net.ipv4.ip_local_reserved_ports"
 
 
 def dapr_job_identity() -> dict[str, str]:
@@ -375,12 +379,61 @@ def download_dapr_cli(directory: Path) -> tuple[Path, str]:
     return install_dapr_cli(archive, digest, directory), runtime
 
 
+def reserved_port_ranges(value: str) -> list[tuple[int, int]]:
+    ranges = []
+    for item in value.split(",") if value else ():
+        if not re.fullmatch(r"[0-9]{1,5}(?:-[0-9]{1,5})?", item):
+            raise PipelineError("invalid Linux kernel reserved-port list")
+        low, _, high = item.partition("-")
+        start, end = int(low), int(high or low)
+        if not 1 <= start <= end <= 65535:
+            raise PipelineError("invalid Linux kernel reserved-port range")
+        ranges.append((start, end))
+    return ranges
+
+
+def busy_dapr_ports() -> list[int]:
+    busy = []
+    for port in DAPR_HOST_PORTS:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            try:
+                listener.bind(("0.0.0.0", port))
+            except OSError:
+                busy.append(port)
+    return busy
+
+
+def protect_hosted_dapr_ports(root: Path) -> None:
+    """Reserve fixed Dapr ports against ephemeral allocations on the job VM."""
+    if (platform.system() != "Linux" or os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
+        return
+    read = ["sysctl", "-n", DAPR_RESERVED_PORTS]
+    existing = run_command(read, root, capture=True).strip()
+    ranges = reserved_port_ranges(existing)
+    missing = [port for port in DAPR_HOST_PORTS if not any(low <= port <= high for low, high in ranges)]
+    if missing:
+        desired = ",".join(filter(None, (existing, *(str(port) for port in missing))))
+        # This VM belongs to one job. Preserve the runner's existing reservations
+        # and prevent later pulls in the same job from consuming these ports.
+        run_command(["sudo", "-n", "sysctl", "-w", f"{DAPR_RESERVED_PORTS}={desired}"], root)
+        ranges = reserved_port_ranges(run_command(read, root, capture=True).strip())
+        if not all(any(low <= port <= high for low, high in ranges) for port in DAPR_HOST_PORTS):
+            raise PipelineError("Dapr host port reservation did not take effect")
+    deadline = time.monotonic() + 60
+    while busy := busy_dapr_ports():
+        if time.monotonic() >= deadline:
+            raise PipelineError(f"Dapr host ports still occupied after 60s: {busy}")
+        time.sleep(2)
+
+
 def setup_dapr(root: Path, *, bind_cli: bool = False) -> None:
     """Install the verified pinned CLI and initialize its pinned runtime once."""
     directory = Path(tempfile.mkdtemp(prefix="hexalith-ci-dapr-", dir=os.environ.get("RUNNER_TEMP")))
     binary, runtime = download_dapr_cli(directory)
     # Subsequent hook actions and integration tests use this exact executable.
     export_path(directory)
+    protect_hosted_dapr_ports(root)
     initialize_dapr(binary, runtime, root)
     if bind_cli:
         from ci_rollout import DAPR_CLI_SHA, file_digest
