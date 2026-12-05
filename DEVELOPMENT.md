@@ -202,6 +202,14 @@ so those subjects fail `type-empty` and `subject-empty` and block CI. Squash wit
 conventional subject, or merge with a conventional header such as
 `build: merge the mcpcli release-status verification`.
 
+If a default merge commit has already landed and the sample guard rejects its
+message, keep the failed run as evidence. Make the corrective change on top
+of current `main` with a validated conventional message. Do not retry the same
+merge SHA or rewrite shared history. Before dispatching Builds Release, require
+a successful hosted Builds CI run for the exact successor SHA. For the next
+merge, use the validated PR title as the commit subject or supply an explicit
+conventional subject.
+
 ## Domain-Driven Design Architecture
 
 Hexalith modules use vertical-slice architecture. Each layer is a separate
