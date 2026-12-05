@@ -97,6 +97,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "8bff132b15500a47a8d655ca8df668efac6d80ed1e9136ec7bb8710effaf828d"
   },
+  "eventstore/6.0.0": {
+    "repository": "Hexalith.EventStore",
+    "version": "6.0.0",
+    "commit": "c1faa0bf14cf189b24453d50611c8613e58be545",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "8bff132b15500a47a8d655ca8df668efac6d80ed1e9136ec7bb8710effaf828d"
+  },
   "folders/2.1.0": {
     "repository": "Hexalith.Folders",
     "version": "2.1.0",
