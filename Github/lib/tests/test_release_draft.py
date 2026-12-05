@@ -760,13 +760,14 @@ class MemoriesPairTests(unittest.TestCase):
         normalized = b"".join(f"kind: Deployment\n        image: {image}\n---\n".encode()
                               for image in memories.image_arguments("0.0.0").values())
         self.deployment = normalized.replace(b":0.0.0\n", b":" + VERSION.encode() + b"\n")
+        companion = zip_bytes([(memories.DEPLOYMENT, self.deployment)])
         render_pin = patch.object(memories, "RENDER_SHA256", hashlib.sha256(normalized).hexdigest())
         render_pin.start()
         self.addCleanup(render_pin.stop)
         self.workflow = memories.REHEARSAL_WORKFLOW
         self.values = {"sha": self.sha, "version": VERSION, "artifact-run": "123", "artifact-attempt": "2",
                        "artifact-id": "456", "artifact-digest": digest(primary), "companion-id": "457",
-                       "companion-digest": digest(zip_bytes([(memories.DEPLOYMENT, self.deployment)]))}
+                       "companion-digest": digest(companion)}
         repo = {"id": 71, "full_name": memories.REPOSITORY}
         self.run = {"id": 123, "run_attempt": 2, "workflow_id": 34, "path": self.workflow,
                     "status": "in_progress", "conclusion": None, "event": "workflow_dispatch",
@@ -776,7 +777,7 @@ class MemoriesPairTests(unittest.TestCase):
                      "/actions/runs/123/attempts/2": self.run}
         self.payloads, self.read = {}, []
         self.artifact(456, 0, primary)
-        self.artifact(457, 1, zip_bytes([(memories.DEPLOYMENT, self.deployment)]))
+        self.artifact(457, 1, companion)
         test = self
         class Api:
             repository = memories.REPOSITORY
