@@ -58,6 +58,7 @@ ROLES = {
                   3 * MAX_JSON),
 }
 VALID_CONCLUSIONS = frozenset({"success", "failure", "cancelled", "skipped"})
+API_CONCLUSIONS = VALID_CONCLUSIONS | {"action_required", "neutral", "stale", "startup_failure", "timed_out"}
 _DATA_ERRORS = (ValueError, KeyError, TypeError, AttributeError, OSError, OverflowError, RecursionError, zlib.error, EOFError)
 
 
@@ -194,7 +195,7 @@ def verify_stage(reads: Reads, verification: Verification, release: Coordinate) 
             "builds_execution_sha": verification.builds_sha}, policy
 
 
-def _job_map(rows: list[dict], coordinate: Coordinate) -> tuple[dict[str, list[dict]], bool]:
+def _job_map(rows: list[dict], coordinate: Coordinate, *, recovery=False) -> tuple[dict[str, list[dict]], bool]:
     jobs = {}
     seen_ids = {}
     malformed = False
@@ -202,10 +203,11 @@ def _job_map(rows: list[dict], coordinate: Coordinate) -> tuple[dict[str, list[d
         try:
             job_id = expect_safe_integer(row["id"], "job ID", minimum=1)
             name = row["name"]
+            conclusions = API_CONCLUSIONS if recovery and name == PUBLISHER_JOB else VALID_CONCLUSIONS
             _require(isinstance(name, str) and expect_safe_integer(row["run_id"], "job run ID") == coordinate.run_id
                      and expect_safe_integer(row.get("run_attempt", coordinate.run_attempt),
                                              "job run attempt") == coordinate.run_attempt
-                     and row["status"] == "completed" and row["conclusion"] in VALID_CONCLUSIONS,
+                     and row["status"] == "completed" and row["conclusion"] in conclusions,
                      "job does not belong to selected completed attempt")
         except _DATA_ERRORS:
             malformed = True
@@ -254,18 +256,28 @@ def _artifact_name(prefix: str, run: Coordinate) -> str:
     return f"{prefix}-{run.run_id}-{run.run_attempt}"
 
 
-def _ci_archive(reads: Reads, coord: Coordinate, run: dict, *, required: bool = True) -> tuple[Artifact, bytes] | None:
+def _ci_archive(reads: Reads, coord: Coordinate, run: dict, *, required: bool = True,
+                originals=None) -> tuple[Artifact, bytes] | None:
     name = _artifact_name("dependency-release-handoff", coord)
     listing = reads.artifacts(coord)
+    if originals is not None:
+        originals.ci_artifacts = listing
     names = [expect_asset_name(item["name"], "CI artifact") for item in listing]
     _require(len(names) == len({item.lower() for item in names}), "duplicate CI artifacts")
     matches = [row for row in listing if row["name"].lower() == name.lower()]
-    if not matches and not required:
-        return None
+    if not matches:
+        if originals is not None:
+            originals.missing("ci_handoff", "not-produced", "complete-ci-artifact-list")
+        if not required:
+            return None
     _require(len(matches) == 1 and matches[0]["name"] == name, "original CI artifact missing or duplicated")
     start = expect_timestamp(run["run_started_at"], "CI attempt start")
     artifact = reads.artifact(matches[0], coord, run, start)
-    files = _archive_members(reads.archive(artifact, MAX_JSON), max_members=1)
+    if originals is not None:
+        raw = originals.fetch_ci(reads, artifact)
+    else:
+        raw = reads.archive(artifact, MAX_JSON)
+    files = _archive_members(raw, max_members=1)
     _require(set(files) == {fixed.CI_NAME}, "CI artifact has a different file inventory")
     return artifact, files[fixed.CI_NAME]
 
@@ -276,7 +288,7 @@ def _successful_ci(reads: Reads, coordinate: Coordinate) -> dict:
     return run
 
 
-def _deferred_ci(reads: Reads, release: Coordinate, release_start: str) -> None:
+def _deferred_ci(reads: Reads, release: Coordinate, release_start: str, originals=None) -> None:
     candidates = reads.rows(
         f"/repos/{SLUG}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha={release.head_sha}&per_page=100",
         "workflow_runs",
@@ -289,7 +301,7 @@ def _deferred_ci(reads: Reads, release: Coordinate, release_start: str) -> None:
     # originally unavailable coordinate become a later successful rerun.
     _require(coord.run_attempt == 1 and expect_timestamp(selected_run["updated_at"], "CI completion")
              <= release_start, "CI run cannot establish the historical deferred absence")
-    _require(_ci_archive(reads, coord, selected_run, required=False) is None,
+    _require(_ci_archive(reads, coord, selected_run, required=False, originals=originals) is None,
              "original CI artifact exists despite a deferred sentinel")
 
 
@@ -333,9 +345,8 @@ def _handoff(raw: bytes, release: Coordinate, jobs: dict, run: dict) -> tuple[di
     return checked, copy
 
 
-def _publisher(raw: bytes, release: fixed.ReleaseRun) -> tuple[dict, dict[str, bytes], dict]:
-    # Authenticate the whole ZIP layout before inflating individual entries.
-    # A bad auxiliary payload must not invalidate an independent result member.
+def _publisher_members(raw: bytes):
+    # Authenticate the whole layout before inflating independent members.
     entries = archive_scan._central_members(raw, 8, MAX_JSON)
     members = {}
     ranges = []
@@ -355,6 +366,11 @@ def _publisher(raw: bytes, release: fixed.ReleaseRun) -> tuple[dict, dict[str, b
         _require(zlib.crc32(payload) == entry["crc"], "publisher archive member CRC differs")
         return payload
 
+    return frozenset(members), inflate
+
+
+def _publisher(raw: bytes, release: fixed.ReleaseRun) -> tuple[dict, dict[str, bytes], dict]:
+    members, inflate = _publisher_members(raw)
     result_raw = inflate(fixed.RESULT_NAME)
     result = handoff.build_publisher_result(_document(result_raw))
     _same(result, _document(result_raw), "publisher result has unexpected members")
@@ -386,7 +402,7 @@ def _publisher(raw: bytes, release: fixed.ReleaseRun) -> tuple[dict, dict[str, b
         else:
             files[name] = payload
             auxiliary[kind] = fact(State.PRESENT, claimed=True, path=name, sha256=projection["sha256"])
-    return result, files, {"members": auxiliary, "unexpected_members": bool(members.keys() - expected)}
+    return result, files, {"members": auxiliary, "unexpected_members": bool(members - expected)}
 
 
 def _completed_by(run: dict, deadline: str) -> str:
@@ -416,7 +432,13 @@ def _called_workflow(run: dict, source: dict, *, required: bool = True) -> None:
              "authenticated run called a different reusable workflow or revision")
 
 
-def _read_ci(reads: Reads, release: Coordinate, projection: dict, deadline: str) -> tuple[dict, Artifact, bytes, str]:
+def _release_reusable(release: Coordinate) -> dict:
+    return {"repository": FRONTCOMPOSER_REPOSITORY, "workflow_path": descriptor.FRONTCOMPOSER_PUBLISH_WORKFLOW,
+            "commit": release.head_sha}
+
+
+def _read_ci(reads: Reads, release: Coordinate, projection: dict, deadline: str,
+             originals=None) -> tuple[dict, Artifact, bytes, str]:
     projection = expect_members(projection, {"repository", "workflow_path", "run_id", "run_attempt", "evidence_sha256"},
                                 "handoff CI binding")
     ci_coord = {key: value for key, value in projection.items() if key != "evidence_sha256"}
@@ -424,10 +446,15 @@ def _read_ci(reads: Reads, release: Coordinate, projection: dict, deadline: str)
     coordinate = Coordinate(ci_coord["run_id"], ci_coord["run_attempt"], release.head_sha)
     run = _successful_ci(reads, coordinate)
     completed = _completed_by(run, deadline)
-    artifact, raw = _ci_archive(reads, coordinate, run)
+    artifact, raw = _ci_archive(reads, coordinate, run, originals=originals)
     _require(artifact.created_at <= completed, "CI artifact was created after selected CI completion")
-    ci = handoff.authenticate_ci_handoff(raw, projection["evidence_sha256"], ci_coord, candidate=release.head_sha)
+    candidate = release.head_sha if originals is None else expect_commit(
+        _document(raw)["run"]["candidate"], "original CI candidate")
+    ci = handoff.authenticate_ci_handoff(raw, projection["evidence_sha256"], ci_coord, candidate=candidate)
     _called_workflow(run, ci["evaluator"]["reusable"])
+    if originals is not None:
+        originals.claims["ci"] = candidate
+        _require(candidate == release.head_sha, "original CI candidate differs from the original Release")
     return ci, artifact, raw, completed
 
 
@@ -444,24 +471,14 @@ def _fingerprints(reads: Reads, candidate: str) -> dict[str, str]:
     return result
 
 
-def _historical_evaluators(reads: Reads, ci: dict, evaluator: dict, policy: dict) -> tuple[str, dict, dict]:
-    base = ci["dependency_policy"]["commit"]
-    candidate = ci["run"]["candidate"]
-    reads.first_parent_base(FRONTCOMPOSER_REPOSITORY, base, candidate)
-    ci_evaluator = ci["evaluator"]
-    rows = policy["evaluator_authorizations"]
-    ci_row = _authorization(rows["ci"], "ci", ci_evaluator["caller"], ci_evaluator["reusable"],
-                            ci_evaluator["actions"])
-    release_row = _authorization(rows["release"], "release", evaluator["caller"], evaluator["reusable"],
+def _historical_release(reads: Reads, base: str, evaluator: dict, policy: dict) -> tuple[str, dict]:
+    release_row = _authorization(policy["evaluator_authorizations"]["release"], "release",
+                                 evaluator["caller"], evaluator["reusable"],
                                  evaluator["actions"])
     _require(evaluator["reusable"]["repository"] == FRONTCOMPOSER_REPOSITORY
              and evaluator["reusable"]["workflow_path"] == descriptor.FRONTCOMPOSER_PUBLISH_WORKFLOW,
              "historical Release does not use the fixed split topology")
-    for item in (ci_evaluator, evaluator):
-        for source in (item["caller"], item["reusable"]):
-            _require(reads.blob_sha256(source["repository"], source["commit"], source["workflow_path"])
-                     == source["blob_sha256"], "committed historical workflow blob differs")
-        _actions(reads, item["actions"])
+    _historical_blobs(reads, evaluator)
     review = release_row["reusable"]
     reads.compare(FRONTCOMPOSER_REPOSITORY, review["commit"], base)
     _require(reads.blob_sha256(review["repository"], review["commit"], review["workflow_path"])
@@ -472,6 +489,24 @@ def _historical_evaluators(reads: Reads, ci: dict, evaluator: dict, policy: dict
     )
     builds_sha = pins["builds_execution_sha"]
     reads.compare(BUILDS_REPOSITORY, LINEAGE, builds_sha)
+    return builds_sha, release_row
+
+
+def _historical_blobs(reads: Reads, evaluator: dict) -> None:
+    for source in (evaluator["caller"], evaluator["reusable"]):
+        _require(reads.blob_sha256(source["repository"], source["commit"], source["workflow_path"])
+                 == source["blob_sha256"], "committed historical workflow blob differs")
+    _actions(reads, evaluator["actions"])
+
+
+def _historical_evaluators(reads: Reads, ci: dict, evaluator: dict, policy: dict) -> tuple[str, dict, dict]:
+    base = ci["dependency_policy"]["commit"]
+    reads.first_parent_base(FRONTCOMPOSER_REPOSITORY, base, ci["run"]["candidate"])
+    ci_evaluator = ci["evaluator"]
+    ci_row = _authorization(policy["evaluator_authorizations"]["ci"], "ci", ci_evaluator["caller"],
+                            ci_evaluator["reusable"], ci_evaluator["actions"])
+    _historical_blobs(reads, ci_evaluator)
+    builds_sha, release_row = _historical_release(reads, base, evaluator, policy)
     reads.compare(BUILDS_REPOSITORY, LINEAGE, ci_evaluator["reusable"]["commit"])
     return builds_sha, release_row, ci_row
 
@@ -893,11 +928,12 @@ def _external(session, version: str, package_ids: list[str] | None, snapshot: fi
 
 
 class Observation:
-    def __init__(self, reads: Reads, verification: Verification, release: Coordinate):
+    def __init__(self, reads: Reads, verification: Verification | None, release: Coordinate, *, originals=None):
         self.reads, self.release = reads, release
+        self.originals = originals
         self.release_run = fixed.ReleaseRun(release.head_sha, release.run_id, release.run_attempt)
         self.facts = {
-            "verification": fact(run=verification.run.output(STAGE_WORKFLOW)),
+            "verification": fact(run=verification.run.output(STAGE_WORKFLOW)) if verification else fact(),
             "release": fact(run=release.output(FRONTCOMPOSER_RELEASE_WORKFLOW)),
             "historical_policy": fact(),
             "ci": fact(),
@@ -941,6 +977,8 @@ class Observation:
     def collect_artifacts(self, run: dict, jobs: dict) -> dict:
         reads, release, facts = self.reads, self.release, self.facts
         listing = self.capture("release-artifact-inventory", lambda: reads.artifacts(release))
+        if self.originals is not None:
+            self.originals.release_artifacts = listing
         if listing is None:
             return {}
         names = {role: _artifact_name(values[0], release) for role, values in ROLES.items()}
@@ -960,17 +998,28 @@ class Observation:
                 inventory_valid = False
         if not inventory_valid or any(len(rows) != 1 for rows in indexed.values()) or any(v != 1 for v in ids.values()):
             self.add("release-artifact-inventory-invalid")
+        complete = (sum(len(rows) for rows in indexed.values()) == len(listing)
+                    and not any(len(rows) != 1 for rows in indexed.values()) and not any(v != 1 for v in ids.values()))
         artifacts = {}
         for role, name in names.items():
             rows = indexed.get(name.lower(), [])
             if not rows:
                 if inventory_valid:
                     facts["artifacts"][role] = fact(State.ABSENT)
+                # Other exact run-attempt artifacts in the run-ID listing can
+                # break v3 compliance without preventing this absence check.
+                if self.originals is not None and complete:
+                    self.originals.missing_artifact(role, "not-produced", "complete-release-artifact-list")
                 continue
             def load():
                 _require(len(rows) == 1 and rows[0]["name"] == name and ids[rows[0]["id"]] == 1,
                          "artifact name or identity is not unique")
                 _, producer, step, limit = ROLES[role]
+                raw = None
+                if self.originals is not None:
+                    raw = self.originals.fetch(role, reads, rows[0], release, run, limit)
+                    if role in ("marker", "publisher"):
+                        _require(self.originals.publisher_source, "publisher reusable is not authenticated")
                 job = _unique_job(jobs, producer)
                 start = expect_timestamp(job["started_at"], "producer start")
                 if role in ("candidate", "handoff"):
@@ -978,7 +1027,13 @@ class Observation:
                 if step:
                     _upload_succeeded(job, step)
                 artifact = reads.artifact(rows[0], release, run, start)
-                raw = reads.archive(artifact, limit)
+                if self.originals is None:
+                    raw = reads.archive(artifact, limit)
+                else:
+                    end = expect_timestamp(job["completed_at"], "producer completion")
+                    _require(artifact.created_at <= end and sha256_bytes(raw) == artifact.digest,
+                             "archive time or digest differs from its producing attempt")
+                    self.originals.inspect(role, release, raw, jobs, run, artifact)
                 facts["artifacts"][role] = fact(State.PRESENT, **artifact.output())
                 return artifact, raw
             result = self.capture(role + "-artifact", load)
@@ -1004,30 +1059,42 @@ class Observation:
         stage = self.capture("verification-policy", lambda: verify_stage(reads, verification, release))
         if stage is None:
             return facts
-        stage_facts, self.stage_policy = stage
+        stage_facts, policy = stage
         facts["verification"] = fact(State.PRESENT, **stage_facts)
         run = self.capture("release-run", lambda: reads.run(release, FRONTCOMPOSER_RELEASE_WORKFLOW,
                                                             "workflow_dispatch", main=False))
-        if run is None:
-            return facts
+        return self.acquire(run, policy) if run is not None else facts
+
+    def acquire(self, run: dict, stage_policy: dict | None) -> dict:
+        """Observe an already authenticated original attempt, after the caller's own stage gate."""
+        facts, release, reads = self.facts, self.release, self.reads
+        self.stage_policy = stage_policy
         conclusion = run.get("conclusion")
-        if conclusion not in VALID_CONCLUSIONS - {"skipped"}:
+        conclusions = API_CONCLUSIONS if self.originals is not None else VALID_CONCLUSIONS
+        if conclusion not in conclusions - {"skipped"}:
             self.add("release-conclusion-invalid")
         facts["release"] = fact(State.PRESENT, run=release.output(FRONTCOMPOSER_RELEASE_WORKFLOW),
                                 on_main=run["head_branch"] == "main",
-                                conclusion=conclusion if conclusion in VALID_CONCLUSIONS else None)
+                                conclusion=conclusion if conclusion in conclusions else None)
         actors = self.capture("release-actors", lambda: _actor_facts(run))
         if actors is not None:
             facts["actors"] = actors
         if release.run_attempt != 1:
             self.add("release-rerun-ineligible")
-        jobs, malformed = self.capture("release-jobs", lambda: _job_map(reads.jobs(release), release)) or ({}, True)
+        jobs, malformed = self.capture("release-jobs", lambda: _job_map(
+            reads.jobs(release), release, recovery=self.originals is not None)) or ({}, True)
         if malformed or any(len(rows) != 1 for rows in jobs.values()) or (
                 run["head_branch"] == "main" and not set(jobs) <= {*JOB_NAMES.values(), EMITTER_JOB, "release"}):
             self.add("release-job-topology-invalid")
         # These individual job observations do not depend on the handoff.
         facts["release"]["jobs"] = {name: rows[0]["conclusion"] for name, rows in jobs.items()
                                     if len(rows) == 1 and name in {*JOB_NAMES.values(), EMITTER_JOB, "release"}}
+        if self.originals is not None and (run.get("referenced_workflows") or
+                facts["release"]["jobs"].get(PUBLISHER_JOB) not in (None, "skipped")):
+            def authenticate_publisher_source():
+                _called_workflow(run, _release_reusable(release))
+                return True
+            self.originals.publisher_source = bool(self.capture("release-reusable", authenticate_publisher_source))
         artifacts = self.collect_artifacts(run, jobs)
         marker, terminal, terminal_files, receipt, ci_copy = None, None, {}, None, None
         if "marker" in artifacts:
@@ -1041,6 +1108,8 @@ class Observation:
                 _require(start <= checked["started_at"] <= artifact.created_at, "marker is outside the producing job")
                 facts["marker"] = fact(State.PRESENT, **checked, sha256=sha256_bytes(marker_raw))
                 facts["publication_started"] = State.PRESENT
+                if self.originals is not None:
+                    self.originals.accept("marker")
                 return checked
 
             marker = self.capture("marker", read_marker)
@@ -1055,6 +1124,8 @@ class Observation:
                 facts["publisher"] = fact(State.PRESENT, **terminal, result_sha256=sha256_bytes(
                     terminal_files[fixed.RESULT_NAME]))
                 facts["publisher_auxiliary"] = fact(State.PRESENT, **auxiliary)
+                if self.originals is not None:
+                    self.originals.publisher(terminal, auxiliary)
                 if auxiliary["unexpected_members"]:
                     self.add("publisher-auxiliary-inventory-invalid")
                 for name, value in auxiliary["members"].items():
@@ -1070,6 +1141,13 @@ class Observation:
             observed = self.capture("handoff", lambda: _handoff(raw, release, jobs, run))
             if observed is not None:
                 receipt, ci_copy = observed
+                if self.originals is not None:
+                    self.originals.accept("handoff")
+                    if ci_copy is not None:
+                        if self.capture("ci-copy-binding", lambda: self.originals.check_copy(receipt, ci_copy, release)):
+                            self.originals.handoff_claim = receipt["release"]
+                        else:
+                            self.originals.quarantine("handoff")
                 gate = receipt.get("release", receipt).get("publish_gate_variable")
                 # Keep the actual Release literal without transporting an
                 # arbitrary-length or control-bearing provider field.
@@ -1091,6 +1169,10 @@ class Observation:
                 doc = descriptor.validate_descriptor(_document(files[fixed.DESCRIPTOR_NAME]), files)
                 _require(doc["release_run"] == self.release_run.coordinate() and doc["candidate"] == release.head_sha,
                          "candidate archive binds a different Release")
+                if self.originals is not None:
+                    self.originals.plan = doc["release_plan"] is not None
+                    self.originals.accept("candidate")
+                    self.originals.accept("descriptor")
                 return doc, sha256_bytes(files[fixed.DESCRIPTOR_NAME])
 
             independent_candidate = self.capture("candidate-descriptor", read_descriptor)
@@ -1124,8 +1206,7 @@ class Observation:
             facts["release"]["publisher_conclusion"] = "skipped"
         elif publisher_job is not None:
             facts["release"]["publisher_conclusion"] = publisher_job
-        selected_reusable = {"repository": FRONTCOMPOSER_REPOSITORY,
-                             "workflow_path": descriptor.FRONTCOMPOSER_PUBLISH_WORKFLOW, "commit": release.head_sha}
+        selected_reusable = _release_reusable(release)
         def prove_called_workflow():
             required = publisher_job not in (None, "skipped")
             _called_workflow(run, selected_reusable, required=required)
@@ -1133,6 +1214,10 @@ class Observation:
                 facts["release"]["called_workflow"] = selected_reusable
             return True
         called_workflow_ok = self.capture("release-reusable", prove_called_workflow)
+        if self.originals is not None and not self.originals.publisher_source:
+            publisher_job = None
+            facts["release"].pop("publisher_conclusion", None)
+            self.originals.handoff_claim = {}
         gate = facts["handoff"].get("publish_gate_variable")
         release_claim = receipt["release"] if receipt is not None and ci_copy is not None else None
         enabled_success = publisher_job == "success" and gate == "true" and (
@@ -1140,7 +1225,8 @@ class Observation:
         if enabled_success and marker is None:
             self.add("required-marker-artifact-missing")
             facts["publication_started"] = State.UNKNOWN
-        if enabled_success and (terminal is None or not terminal["published"] or not release_claim["published"]):
+        if enabled_success and (terminal is None or not terminal["published"] or release_claim is None
+                                or not release_claim["published"]):
             self.add("publisher-success-without-publication")
 
         if facts["publication_started"] == State.ABSENT and PUBLISHER_JOB in jobs:
@@ -1181,10 +1267,16 @@ class Observation:
             if "marker" in artifacts or "publisher" in artifacts or "candidate" in artifacts:
                 self.add("deferred-handoff-contradicts-release-artifacts")
             if deadline is not None and self.capture("deferred-ci-absence", lambda: (_deferred_ci(
-                    reads, release, deadline), True)[1]):
+                    reads, release, deadline, self.originals), True)[1]):
                 facts["ci"] = fact(State.ABSENT)
         elif receipt is not None:
             ci_binding, quality_selection, evaluator = receipt["ci_handoff"], receipt["quality_run"], receipt["evaluator"]
+            if self.originals is not None and descriptor_doc is not None:
+                candidate_ci = {**descriptor_doc["ci_run"], "evidence_sha256": descriptor_doc["ci_handoff_sha256"]}
+                if candidate_ci != ci_binding:
+                    self.add("handoff-ci-selection-mismatch")
+                    self.originals.quarantine("handoff")
+                    ci_binding, quality_selection = candidate_ci, descriptor_doc["quality_run"]
         elif descriptor_doc is not None:
             # A missing emitter archive remains a verification failure. The
             # candidate still supplies coordinates for independently reading CI.
@@ -1237,19 +1329,25 @@ class Observation:
             return True
 
         if receipt is not None and ci_copy is not None:
-            self.capture("handoff-bindings", compare_receipt)
+            handoff_bindings = self.capture("handoff-bindings", compare_receipt)
+            if self.originals is not None and not handoff_bindings:
+                self.originals.quarantine("handoff")
         ci, policy, builds_sha, original_snapshot = None, None, None, None
         ci_required = (receipt is not None and ci_copy is not None) or (receipt is None and descriptor_doc is not None)
-        ci_read = (self.capture("ci-handoff", lambda: _read_ci(reads, release, ci_binding, deadline))
+        ci_read = (self.capture("ci-handoff", lambda: _read_ci(reads, release, ci_binding, deadline, self.originals))
                    if ci_required and deadline is not None else None)
         if ci_read is not None:
             ci, ci_artifact, raw_ci, ci_completed_at = ci_read
+            if self.originals is not None:
+                self.originals.accept_ci(raw_ci, ci)
             facts["ci"] = fact(State.PRESENT, run={**ci["run"]}, evidence_sha256=ci["evidence_sha256"],
                                artifact=ci_artifact.output(), copy_matches=None, completed_at=ci_completed_at)
             if ci_copy is not None:
                 facts["ci"]["copy_matches"] = raw_ci == ci_copy
                 if raw_ci != ci_copy:
                     self.add("ci-normative-copy-mismatch")
+                    if self.originals is not None:
+                        self.originals.quarantine("handoff")
             def historical_policy():
                 projection, document, raw_policy = _policy(reads, ci["dependency_policy"]["commit"])
                 _same(projection, ci["dependency_policy"], "CI policy projection differs from committed bytes")
@@ -1271,6 +1369,39 @@ class Observation:
                             ci_evaluator=ci["evaluator"])
         elif ci_required:
             self.add("original-ci-not-verified")
+            if self.originals is not None and evaluator is not None and self.originals.publisher_source:
+                # A missing independent CI archive cannot authorize the
+                # historical closure. It also must not conceal a readily
+                # observable contradiction in the committed Release policy.
+                declared = (descriptor_doc or receipt)["dependency_policy"]
+                def check_historical_release():
+                    base = declared["commit"]
+                    reads.first_parent_base(FRONTCOMPOSER_REPOSITORY, base, release.head_sha)
+                    projection, prior_policy, _ = _policy(reads, base)
+                    _same(projection, declared, "declared historical policy differs from committed bytes")
+                    _historical_release(reads, base, evaluator, prior_policy)
+                self.capture("historical-release", check_historical_release)
+
+        if self.originals is not None and (
+            (evaluator is not None and any(evaluator["reusable"].get(key) != value
+                                            for key, value in selected_reusable.items()))
+            or (receipt is not None and ci_copy is not None and descriptor_doc is not None
+                and (receipt["evaluator"] != descriptor_doc["evaluator"]
+                     or receipt["dependency_policy"] != descriptor_doc["dependency_policy"]))
+            or any(problem in facts["problems"] for problem in (
+                "historical-policy-invalid", "historical-evaluators-invalid", "historical-release-invalid",
+                "handoff-policy-mismatch"))
+        ):
+            self.add("publisher-historical-closure-contradiction")
+            self.originals.reject_publisher()
+            facts["release"].pop("publisher_conclusion", None)
+            for role in ("marker", "publisher", "publisher_auxiliary"):
+                facts[role] = fact()
+            for role in ("marker", "publisher"):
+                if role in artifacts:
+                    facts["artifacts"][role] = fact()
+            facts["publication_started"] = State.UNKNOWN
+            marker, terminal, terminal_files, publisher_job, enabled_success = None, None, {}, None, False
 
         quality = None
         if quality_selection is not None:
@@ -1316,12 +1447,16 @@ class Observation:
             checked = self.capture("manifest", lambda: _manifest(
                 reads, self.release_run, artifact, original_snapshot, run, builds_sha, terminal, terminal_files))
             if checked is not None:
+                if self.originals is not None:
+                    self.originals.accept("manifest")
                 facts["manifest"] = fact(State.PRESENT, **terminal["manifest"])
                 auth = terminal["attestation"]
                 def inspect_provenance():
                     _provenance(checked, auth, original_snapshot, terminal_files, self.release_run, run,
                                 builds_sha, approvals, artifact)
                     facts["provenance"] = fact(State.PRESENT, **auth, workflow_provenance=checked["workflow_provenance"])
+                    if self.originals is not None:
+                        self.originals.accept("authorization")
                 self.capture("authorized-provenance", inspect_provenance)
         elif marker is not None or (terminal and terminal["published"]):
             self.add("original-manifest-not-verified")
@@ -1337,7 +1472,8 @@ class Observation:
                 _require(checked["run_id"] == release.run_id, "terminal manifest refers to another run")
                 return checked["tag"][1:]
             version = self.capture("publisher-version", terminal_version)
-        elif receipt is not None and ci_copy is not None and receipt["release"]["version"] is not None:
+        elif (receipt is not None and ci_copy is not None and receipt["release"]["version"] is not None
+              and (self.originals is None or self.originals.handoff_claim)):
             version = self.capture("handoff-version", lambda: expect_version(receipt["release"]["version"], "version"))
         expected_publication = enabled_success or (marker is not None and publisher_job == "success")
         possible_activity = (publisher_job != "skipped" or marker is not None

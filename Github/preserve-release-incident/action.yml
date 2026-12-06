@@ -1,0 +1,27 @@
+name: Preserve release incident
+description: Preserve the original FrontComposer Release evidence when the independently trusted clearance adapter is active.
+inputs:
+  release-coordinates:
+    description: Closed JSON object with the original Release run_id and run_attempt.
+    required: true
+  verification-coordinates:
+    description: Optional closed JSON object with the verification run_id and run_attempt.
+    required: false
+    default: ''
+outputs:
+  result:
+    description: Bounded incident operation result. This is not independent read-back or permission to retry.
+    value: ${{ steps.preserve.outputs.result }}
+runs:
+  using: composite
+  steps:
+    - name: Evaluate the fixed incident preservation request
+      id: preserve
+      shell: bash
+      env:
+        RECOVERY_RELEASE_COORDINATES: ${{ inputs.release-coordinates }}
+        RECOVERY_VERIFICATION_COORDINATES: ${{ inputs.verification-coordinates }}
+        RECOVERY_GITHUB_TOKEN: ${{ github.token }}
+        RECOVERY_ACTION_REF: ${{ github.action_ref }}
+        RECOVERY_ACTION_REPOSITORY: ${{ github.action_repository }}
+      run: python3 -IB "$GITHUB_ACTION_PATH/../split-publication/incident_recovery_action.py"

@@ -228,9 +228,9 @@ publication permission, or retry decision.
 
 The isolated worktree starts at candidate implementation base
 `aff101d6f16d60db1af2a7a770ed0a219d995dc7`, a verified descendant of the
-AD-16 lineage anchor `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a`. Identify
-the implementation by the commit containing this record. The SHA-256
-values below identify the implementation files. They are not an admitted
+AD-16 lineage anchor `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a`. The
+SHA-256 values below identify the historical verifier files at commit
+`efb3d9fab584525ff4c156a4a93891ae78723bea`. They are not an admitted
 verifier pin, FrontComposer authorization, or acceptance of EXT-BUILDS-1.
 
 | Action or helper blob | SHA-256 |
@@ -263,3 +263,100 @@ run-with-temp bash -eu -c 'python3 Tools/ci/lint_workflows.py --cache "$TMPDIR/p
 The pinned workflow check requires a read-only GitHub credential for its
 online composite audits. An offline composite scan is supplemental and
 does not satisfy that check.
+
+## Incident preservation and independent read-back
+
+`Hexalith/Hexalith.Builds/Github/preserve-release-incident@<full-builds-commit>`
+implements the candidate-free FrontComposer AD-12/15/18 recovery role. The
+caller is `.github/workflows/release-incident-preservation.yml` on current
+`main`, dispatched by a policy-authorized Release Owner and protected by the
+`production` environment. The caller must be separately admitted, with the
+exact action pin, in the recovery head's first-parent policy as one matching
+`incident_recovery` row with `reusable: null`. This is independent of the
+original Release's historical policy. A recovery job runs on GitHub-hosted
+`ubuntu-24.04`. Approval is rechecked just before the first write. Recovery
+reruns are refused because GitHub's review history is run-ID-scoped. A new
+owner dispatch has a different reservation. An original Release rerun can
+still qualify as an incident.
+
+| Composite input | Value |
+| --- | --- |
+| `release-coordinates` | Required closed JSON `{ "run_id": 40, "run_attempt": 1 }` bound to `release_run_id` and `release_run_attempt` in the authenticated dispatch. |
+| `verification-coordinates` | Optional closed JSON with the same two positive-integer members, bound to the paired `verification_run_id` and `verification_run_attempt` dispatch fields. Omit both when recovering directly from a crash. |
+
+No input supplies a candidate, destination, credentials, disposition,
+clearance, or write strategy. `result` reports a bounded status. This
+revision ships **without a hosted clearance adapter** and its composite
+reports `{"status":"incomplete"}` with a nonzero exit. The offline seam
+binds Security clearance to the repository identity and visibility, the
+reserved tag, the candidate and all asset names, lengths and SHA-256 values,
+including the incident document. Production approval is not Security
+clearance. Any future adapter and its authorization evidence, repository
+immutability and draft-list visibility qualifications, and hosted workflow
+wiring belong to the relevant Security, Release and workflow owners. If
+exact original bytes cannot be approved for that audience, keep them in
+owner-controlled restricted custody outside this action.
+
+The recovery evaluator observes the original completed attempt and uses only
+AD-15 Priority 1 to decide eligibility. It does not classify the other
+outcomes, make a ledger row, or authorize a retry. The mandatory
+`incident-evidence.json` binds 12 slots. The four original run ZIPs remain
+ZIPs, even if authentication fails. Exact JSON members include the original
+CI handoff and any selected machine observation. An optional `push` replay's
+ledger is preserved as quarantined when run metadata cannot prove its
+authenticated `event.before`. A selected verifier run is not an authenticated
+relationship without its exact ledger and successful run-bound producer
+proof. If a delivered CI or ledger ZIP cannot be read, the GitHub inventory
+captures its byte identity and the exact ZIP as bounded base64, or holds
+preservation if custody exceeds the bound. An expired archive or an
+unavailable API is not verified absence. Qualification distinguishes zero visible external bytes
+from verified absence of external effects.
+
+The writer inventories earlier recovery runs, drafts and orphan refs before
+clearance. It reserves only
+`release-evidence/incident/<release-id>-<attempt>/<recovery-id>-<attempt>`,
+creates one draft prerelease with `make_latest: "false"`, and compares all
+uploaded bytes before finalizing that draft's ID. It rereads the draft and
+exact tag before each upload and finalization. These separate HTTP calls
+are not atomic. A conflict or failed write stops the operation and leaves
+any partial state untouched. A later dispatch
+accounts for earlier attempts, including those with no visible release or
+ref. Unreadable, changing, or over-limit inventories stop preservation.
+There are no product writes, NuGet mutation credentials, OIDC requests, or
+candidate execution.
+
+`incident_recovery_store.read_back(reads, expected)` is a separate GET-only
+helper. Supply an independently trusted `Incident` expectation for the exact
+original and recovery coordinates, candidate and cleared assets, along with
+a separate read-scoped GitHub transport. It resolves the release by the
+expected tag without a writer-provided release ID. It requires the tag ref
+to point to the candidate, the release to be a non-draft immutable
+prerelease, and every asset name, metadata field used for byte identity,
+and raw byte to match. It independently validates the closed incident
+manifest and rejects missing or extra assets. A successful writer response
+alone establishes none of this. The in-memory GitHub replay exercises the
+helper with a distinct read-only port. It is not live immutability
+qualification or permission to retry.
+
+### Recovery implementation evidence
+
+The candidate implementation base is
+`efb3d9fab584525ff4c156a4a93891ae78723bea`, a verified descendant of the AD-16
+lineage anchor `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a`. Identify this
+implementation by the commit containing this record plus the SHA-256 values
+below. Neither the base nor these hashes are an admitted action pin or
+approval to activate the hosted writer.
+
+| Candidate action or helper blob | SHA-256 |
+| --- | --- |
+| `Github/preserve-release-incident/action.yml` | `c1956db2ceb85c0709f3436457727facc3d5cbfa5d1a9111d515c2729e7efeec` |
+| `Github/split-publication/incident_recovery_action.py` | `c4383dc812fc43440877739356a6889cd15cd92ac83492884544c2e5693b7099` |
+| `Github/split-publication/incident_recovery.py` | `72c6855b790f3d13611877007759abb78c8d3496b095989e752ac6b09209e2d9` |
+| `Github/split-publication/incident_recovery_store.py` | `f4f3c29a5fff1b553ade46fe5029af7675d59a39867ab3723f49819e5e3c94a1` |
+| `Github/split-publication/post_release.py` | `57244e4d71a5986ea08f8bd09d7c76721852e9d7b8bdb970364003efd591439c` |
+| `Github/split-publication/post_release_reads.py` | `ab4ecb001dca1f0b1d48c20499d64b67a2ca214bfd06b6a270def264290b427d` |
+
+```bash
+run-with-temp env PYTHONDONTWRITEBYTECODE=1 uv run --no-cache --python 3.12 --with PyYAML==6.0.3 python -m unittest discover -s Github/split-publication/tests -p 'test_incident_recovery*.py'
+run-with-temp env PYTHONDONTWRITEBYTECODE=1 uv run --no-cache --python 3.12 --with PyYAML==6.0.3 python -m unittest discover -s Github/split-publication/tests
+```
