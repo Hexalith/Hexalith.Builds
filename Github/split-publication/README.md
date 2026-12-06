@@ -163,3 +163,103 @@ runner. With that dependency available, run the focused or full suite.
 run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s Github/split-publication/tests -p 'test*publisher*.py' -v
 run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s Github/split-publication/tests -v
 ```
+
+## Read-only post-release verification
+
+`Hexalith/Hexalith.Builds/Github/verify-published-release@<full-builds-commit>`
+is the fixed FrontComposer role for `release-evidence.yml`. It is not wired
+into an existing workflow. The calling job on GitHub-hosted `ubuntu-24.04`
+grants only `actions: read` and `contents: read`. Provision the exact .NET SDK
+`11.0.100` and the platform Python and Node runtimes before the job. The
+action does not install a runtime, checkout a repository, execute a Git blob,
+request OIDC, or upload evidence. It takes no token, executable, source URL,
+working directory, or role input. It uses the job's scoped GitHub token for
+GitHub REST GETs only. A permitted redirect follows once without credentials.
+The NuGet read and the isolated SDK process do not receive the GitHub token.
+
+Supply the closed `release-coordinates` JSON object with `run_id`,
+`run_attempt`, and `head_sha`. The current run coordinate and literal Builds
+pin come from GitHub runner context, not that input. For a `workflow_run`
+event, the Release coordinate must match the completed upstream event. A
+`push` replay accepts only a committed `.github/release-evidence-recovery.json`
+selector for that same Release and a push changing only the selector. The
+verifier authorizes its own action through the unique `post_release` row
+with no reusable at its authenticated head's first parent, or at the push's
+`event.before`. The independently acquired CI handoff names the historical
+policy for the original CI and Release. The historical workflow and action
+blobs are read at their own pins and are not compared to the verifier's pin.
+Attempt-scoped GitHub metadata binds the actual reusable workflow path and
+resolved commit. CI and Quality must have completed by the original Release
+source-selection job's completion. The AD-13 evaluator definition digest
+and the prior-base policy closure digest are reported separately.
+
+The only output is `facts`, a bounded JSON object. A nonzero step status
+means at least one required evidence check failed. The output is still
+written for use in a caller's `if: always()` step.
+
+| Fact group | What it establishes |
+| --- | --- |
+| `verification`, `release`, `historical_policy`, `ci`, `quality` | Exact verified coordinates, attempt jobs and both policy/closure identities when established. |
+| `artifacts`, `handoff`, `marker`, `publisher`, `publisher_auxiliary`, `publication_started` | Original ZIP identities, the literal gate or null, a three-state start observation, and closed publisher claims. Missing or corrupt auxiliary payloads do not erase an authenticated result member. A publisher claim is not proof of external publication. |
+| `actors`, `environment_protection`, `production_reviews`, `approval`, `manifest`, `provenance` | Actor identities, sampled protection and observed reviewers even on a skip, historical-policy approval checks, reconstructed v4 seal, and authenticated Sigstore or fallback provenance. Reviews are attributed only while the run-ID endpoint still identifies its first attempt. Fallback replays the authenticated original observation time and independently reads the review. A new HTTP Date is not the historical Date. |
+| `github_release`, `github_draft`, `github_tag`, `assets`, `packages`, `visible_external_effects`, `external_effects` | Visible Release and tag facts, draft visibility, raw asset digests, original package-member comparisons, and the NuGet repository signer. |
+| `problems` | Fixed diagnostic codes without raw provider errors, archive data, credentials, or signed redirect URLs. |
+
+A verified absence is an observation from a complete, authenticated listing
+or an eligible destination's 404, never an expired archive, incomplete page,
+unavailable API, or missing destination coordinates. If the handoff or
+candidate archive is lost, the marker and terminal evidence are still
+independently read when available. External probes use the authenticated
+marker version when present and the exact Release-head package inventory
+when no historical policy is available. A read-only Release listing cannot
+rule out a draft. If publication may have run, zero visible Release, tag
+and package bytes leave draft and overall effect state inconclusive.
+A deferred sentinel is retained but cannot verify without independently
+bounded external probes and review evidence. Zero visible bytes never
+erase the start marker or prove nothing was ever written.
+
+FrontComposer owns the caller and least-privilege job, admission of exact
+closure blobs, classification and Priority 1 precedence, the existing
+append-only ledger, incident preservation, and any owner approvals. This
+action produces no disposition, ledger row, durable recovery record,
+publication permission, or retry decision.
+
+### Implementation evidence
+
+The isolated worktree starts at candidate implementation base
+`aff101d6f16d60db1af2a7a770ed0a219d995dc7`, a verified descendant of the
+AD-16 lineage anchor `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a`. Identify
+the implementation by the commit containing this record. The SHA-256
+values below identify the implementation files. They are not an admitted
+verifier pin, FrontComposer authorization, or acceptance of EXT-BUILDS-1.
+
+| Action or helper blob | SHA-256 |
+| --- | --- |
+| `Github/verify-published-release/action.yml` | `97ea263d3b575b012e1a698f33c863cc4c9039b3a5b6ebf9fd5cebbfbf256eb0` |
+| `Github/split-publication/post_release_action.py` | `839af9a7056e6c892e80da050d639200c1fd99c1ecfe0f3f1d967ff35963dfa5` |
+| `Github/split-publication/post_release.py` | `8c71175377bc88d5ef99405e03841ae2c8f466a3d98ad87bfe45f91660037054` |
+| `Github/split-publication/post_release_reads.py` | `16ec46cdd6caf55cb5dded7d794a86bf48aafe7f424293589f3307710cdf6619` |
+| `Github/split-publication/repository_signature.py` | `5c43b892576020454d7ec5e7d5e7f3d165af46ab52ac8f73bb726cd7562c8348` |
+| `Github/lib/package_archive.py` | `a7ca8e496a50536b023cf6acb389a819811444b52544e475ae3daef0436c8cb3` |
+| `Github/split-publication/sigstore-verifier/dist.cjs` | `19bda559a5f3e5f09241949872dc3fb5ff4ea0381c6e7ff67d55796c58596ed7` |
+| `Github/split-publication/sigstore-verifier/trusted-root.json` | `6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66` |
+| `NuGet.ci.Config` | `d90424cf33f8e77a224df872c88d0448e3b0a845f432fc268ba8596bba787a0f` |
+
+The positive SDK test replays the original NuGet.org-signed
+[`IsExternalInit` 1.0.3 package](https://www.nuget.org/packages/IsExternalInit/1.0.3)
+at SHA-256 `51fc86ae3fa101fb2f4bf47bb65ba04d3a03fff6b1f45cb409a99e8a7467d405`.
+The MIT notice accompanies the retained, byte-identical fixture. The
+payload is parsed and signature-checked only, never restored or compiled.
+A separate SDK negative keeps the signature member but alters a signed
+member. The fake GitHub/NuGet transport tests verify read behavior, not
+hosted qualification.
+
+```bash
+run-with-temp env PYTHONDONTWRITEBYTECODE=1 uv run --no-cache --python 3.12 --with PyYAML==6.0.3 python -m unittest discover -s Github/split-publication/tests -p 'test_post_release*.py'
+run-with-temp env PYTHONDONTWRITEBYTECODE=1 uv run --no-cache --python 3.12 --with PyYAML==6.0.3 python -m unittest discover -s Github/split-publication/tests
+run-with-temp bash -eu -c 'python3 Tools/ci/lint_workflows.py --cache "$TMPDIR/pinned"'
+```
+
+The pinned workflow check requires a read-only GitHub credential for its
+online composite audits. An offline composite scan is supplemental and
+does not satisfy that check.

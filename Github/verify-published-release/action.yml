@@ -1,0 +1,22 @@
+name: Verify published release
+description: Read original FrontComposer Release evidence and report independent verification facts.
+inputs:
+  release-coordinates:
+    description: Closed JSON object with the original Release run_id, run_attempt and head_sha.
+    required: true
+outputs:
+  facts:
+    description: Bounded local evidence facts, available on failure. Not a disposition or ledger row.
+    value: ${{ steps.verify.outputs.facts }}
+runs:
+  using: composite
+  steps:
+    - name: Verify the original Release with read-only requests
+      id: verify
+      shell: bash
+      env:
+        VERIFIER_RELEASE_COORDINATES: ${{ inputs.release-coordinates }}
+        VERIFIER_GITHUB_TOKEN: ${{ github.token }}
+        VERIFIER_ACTION_REF: ${{ github.action_ref }}
+        VERIFIER_ACTION_REPOSITORY: ${{ github.action_repository }}
+      run: python3 -IB "$GITHUB_ACTION_PATH/../split-publication/post_release_action.py"
