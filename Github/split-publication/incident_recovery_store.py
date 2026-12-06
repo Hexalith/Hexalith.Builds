@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from urllib.parse import quote
+from collections.abc import Callable
+from urllib.parse import quote, unquote, urlsplit
 
 from archive_scan import RAW_LIMIT
 from canonical import (ContractError, canonical_bytes, expect_asset_name, expect_commit, expect_safe_integer,
@@ -17,6 +18,8 @@ RUN_INDEX = ROOT + "/actions/workflows/release-incident-preservation.yml/runs"
 UPLOADS = "https://uploads.github.com" + RELEASES
 PAGE_LIMIT = 10
 ATTEMPT_LIMIT = 512
+TargetCheck = Callable[[], None]
+WriteGuard = Callable[[str | None, bytes, TargetCheck], None]
 
 
 def _pages(reads: Reads, path: str, member: str | None = None):
@@ -156,7 +159,11 @@ def _release(row, incident: Incident, *, draft: bool) -> int:
     return _identity(row)
 
 
-def _exact_assets(reads: Reads, release_id: int, incident: Incident) -> None:
+def _asset_identities(inventory: dict) -> dict:
+    return {name: (_identity(row), row["size"], row.get("digest")) for name, row in inventory.items()}
+
+
+def _exact_assets(reads: Reads, release_id: int, incident: Incident) -> dict:
     expected = dict(incident.assets)
     inventory = _asset_inventory(reads, release_id)
     require(set(inventory) == set(expected), "incident asset set differs")
@@ -169,6 +176,7 @@ def _exact_assets(reads: Reads, release_id: int, incident: Incident) -> None:
         require(response.body == raw, "incident release bytes differ")
         actual[name] = response.body
     validate_assets(incident, actual)
+    return inventory
 
 
 def read_back(reads: Reads, expected: Incident) -> None:
@@ -186,44 +194,63 @@ class Store:
         self._reads, self._transport, self._token = reads, transport, token
         self._used = False
 
-    def _send(self, method, url, payload, status, *, content_type=None):
+    def _send(self, method, url, payload, status, *, guard: WriteGuard, recheck_target: TargetCheck, content_type=None):
         headers = _github_headers(self._token)
         if content_type:
             headers["content-type"] = content_type
+        target = urlsplit(url)
+        require(target.scheme == "https" and target.netloc in ("api.github.com", "uploads.github.com"),
+                "unknown incident write destination")
+        name = None
+        if target.netloc == "uploads.github.com":
+            name = unquote(target.query.removeprefix("name="))
+            require(target.query == f"name={quote(name, safe='')}", "upload target has an ambiguous asset name")
+        guard(name, payload, recheck_target)
         response = self._transport.request(method, url, headers, payload)
         require(response.status == status, "reserved incident write failed; partial state retained")
         body = parse_json(response.body, "incident write response", max_bytes=MAX_JSON)
         require(isinstance(body, dict), "malformed reserved incident response")
         return body
 
-    def write(self, incident: Incident, *, before_first_write) -> None:
+    def write(self, incident: Incident, *, before_reserve: TargetCheck, guard: WriteGuard) -> None:
         require(not self._used, "incident writer is single-use")
         self._used = True
         tag = incident.tag
-        # All inventory is gathered before clearance. The caller rechecks it
-        # and re-authenticates live main and approval immediately before here.
-        before_first_write()
+        before_reserve()
+
+        def recheck_vacancy():
+            require(all(row["tag_name"].lower() != tag.lower() for row in _pages(self._reads, RELEASES)),
+                    "reserved release is already occupied")
+            require(self._reads.tag(tag) is None, "reserved ref is already occupied")
+
         # Reserve atomically; a stale/occupied ref can never be reused. A crash
         # at this point leaves an orphan ref for the next run to inventory.
         ref = f"refs/tags/{tag}"
         reserved = self._send("POST", f"{GITHUB_API}{ROOT}/git/refs",
-                              canonical_bytes({"ref": ref, "sha": incident.candidate}), 201)
+                              canonical_bytes({"ref": ref, "sha": incident.candidate}), 201, guard=guard,
+                              recheck_target=recheck_vacancy)
         require(reserved["ref"] == ref and reserved["object"]["sha"] == incident.candidate
                 and reserved["object"]["type"] == "commit", "provider did not reserve the exact incident ref")
+
         def recheck_ref():
             current = self._reads.obj(f"{ROOT}/git/ref/tags/{quote(tag, safe='')}")
             require(current["ref"] == ref and current["object"]["type"] == "commit"
                     and current["object"]["sha"] == incident.candidate, "reserved tag changed before mutation")
-        recheck_ref()
-        previous_releases = _pages(self._reads, RELEASES)
-        require(all(row["tag_name"].lower() != tag.lower() for row in previous_releases),
-                "a release occupied the reserved tag before draft creation")
-        previous_ids = {_identity(row) for row in previous_releases}
-        require(len(previous_ids) == len(previous_releases), "draft inventory has duplicate release IDs")
+
+        previous_ids = set()
+
+        def recheck_draft_creation():
+            previous_releases = _pages(self._reads, RELEASES)
+            require(all(row["tag_name"].lower() != tag.lower() for row in previous_releases),
+                    "a release occupied the reserved tag before draft creation")
+            previous_ids.update(_identity(row) for row in previous_releases)
+            require(len(previous_ids) == len(previous_releases), "draft inventory has duplicate release IDs")
+            recheck_ref()
+
         created = self._send("POST", GITHUB_API + RELEASES, canonical_bytes({
             "tag_name": tag, "name": tag, "target_commitish": incident.candidate,
             "draft": True, "prerelease": True, "make_latest": "false",
-        }), 201)
+        }), 201, guard=guard, recheck_target=recheck_draft_creation)
         release_id = _release(created, incident, draft=True)
         draft = f"{RELEASES}/{release_id}"
         require(release_id not in previous_ids and not _asset_inventory(self._reads, release_id),
@@ -237,13 +264,21 @@ class Store:
                     "reserved draft changed before mutation")
 
         for name, raw in sorted(incident.assets):
-            recheck_draft()
             result = self._send("POST", f"{UPLOADS}/{release_id}/assets?name={quote(name, safe='')}", raw, 201,
+                                guard=guard, recheck_target=recheck_draft,
                                 content_type=("application/zip" if name.endswith(".zip") else "application/json"))
             require(result["name"] == name and result["state"] == "uploaded"
                     and expect_safe_integer(result["size"], "created asset size") == len(raw)
                     and result.get("digest") in (None, "sha256:" + sha256_bytes(raw)), "created incident asset differs")
-        _exact_assets(self._reads, release_id, incident)
-        recheck_draft()
-        final = self._send("PATCH", f"{GITHUB_API}{draft}", canonical_bytes({"draft": False, "make_latest": "false"}), 200)
+        def recheck_finalization():
+            inventory = _exact_assets(self._reads, release_id, incident)
+            recheck_draft()
+            # Asset downloads can take time. Confirm the full inventory still
+            # names those verified assets before the last authority check.
+            live = _asset_inventory(self._reads, release_id)
+            require(_asset_identities(live) == _asset_identities(inventory),
+                    "incident asset inventory changed before finalization")
+
+        final = self._send("PATCH", f"{GITHUB_API}{draft}", canonical_bytes({"draft": False, "make_latest": "false"}), 200,
+                           guard=guard, recheck_target=recheck_finalization)
         require(_release(final, incident, draft=False) == release_id, "different incident release was finalized")

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -16,6 +18,7 @@ from test_post_release_verifier import (ACTIONS, CANDIDATE, CI, CREATED, FRONT, 
                                         Replay, data, digest, list_url, row, run_url, zip_bytes)
 import descriptor
 import handoff
+import incident_clearance as clearance
 import incident_recovery as recovery
 import incident_recovery_action as action
 import incident_recovery_store as store
@@ -33,6 +36,31 @@ LIST = GITHUB + "/releases?per_page=100&page=1"
 REFS = GITHUB + "/git/refs"
 RUN_INDEX = "https://api.github.com" + store.RUN_INDEX + "?per_page=100&page=1"
 REPO = "https://api.github.com" + recovery.ROOT
+SECURITY_REF = "https://api.github.com" + clearance.REF_PATH
+ISSUER = {"issuer": "fixture-security", "key_id": "ed25519-1"}
+# RFC 8032 test vector, never an operational signing key.
+FIXTURE_SEED = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+FIXTURE_PUBLIC = base64.b64encode(bytes.fromhex(
+    "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")).decode()
+TRUST = {"schema": clearance.TRUST_SCHEMA, "keys": [{**ISSUER, "public_key": FIXTURE_PUBLIC}]}
+LIVE = {"schema": clearance.REVOCATIONS_SCHEMA, "revoked_keys": []}
+
+
+def timestamp(value):
+    return value.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def sign(signed, seed=FIXTURE_SEED):
+    signer = """
+        const {createPrivateKey, sign} = require('node:crypto');
+        const {readFileSync} = require('node:fs');
+        const der = Buffer.from('302e020100300506032b657004220420' + process.argv[1], 'hex');
+        const key = createPrivateKey({key: der, type: 'pkcs8', format: 'der'});
+        process.stdout.write(sign(null, readFileSync(0), key).toString('base64'));
+    """
+    signature = subprocess.run(["node", "-e", signer, seed], input=data(signed), check=True,
+                               capture_output=True, timeout=10).stdout.decode("ascii")
+    return {"signed": signed, "signature": signature}
 
 
 def tag(selected=RECOVERY, release=RELEASE):
@@ -58,6 +86,7 @@ class GitHub:
         self.assets = {}
         self.bodies = {}
         self.calls = []
+        self.back_reads = []
         self.failure = None
         self.mutable = False
         self.corrupt_draft_bytes = False
@@ -161,26 +190,18 @@ class GitHub:
                 assert headers["authorization"] == "Bearer " + BACK_TOKEN
                 response = github.get(url, drafts=False)
                 assert url.startswith(GITHUB + "/") and response is not None
+                github.back_reads.append(url)
                 return response
         return SeparateRead()
-
-
-class Authority:
-    def __init__(self, transform=lambda scope: scope):
-        self.transform = transform
-        self.seen = []
-
-    def clearance_for(self, scope):
-        self.seen.append(scope)
-        cleared = self.transform(scope)
-        return cleared if cleared is True else action.Clearance(cleared) if cleared is not None else None
 
 
 class IncidentReplay(Replay):
     def __init__(self):
         super().__init__()
         self.github = GitHub()
-        self.authority = Authority()
+        self.now = datetime(2026, 12, 6, 12, 30, tzinfo=timezone.utc)
+        self.before_read = lambda url: None
+        self.security_version = 0
         self.selected = RECOVERY
         action_raw = (ROOT.parent / "preserve-release-incident/action.yml").read_bytes()
         caller = (f"jobs:\n  recover:\n    environment: production\n    steps:\n"
@@ -192,6 +213,7 @@ class IncidentReplay(Replay):
         self.stage_policy["evaluator_authorizations"]["incident_recovery"] = [self.active]
         self.stage_policy.update(release_owner_logins=["dispatcher", "release-owner"],
                                  release_owner_user_ids={"dispatcher": 32, "release-owner": 21})
+        self.stage_policy[clearance.TRUST_MEMBER] = TRUST
         self.object(FRONT, self.selected.head_sha, recovery.WORKFLOW, caller)
         self.object(descriptor.BUILDS_REPOSITORY, PIN, action.ACTION_PATH, action_raw)
         self.compare(descriptor.BUILDS_REPOSITORY, action.LINEAGE, PIN)
@@ -256,26 +278,63 @@ class IncidentReplay(Replay):
         self.port.set(run_url(VERIFY) + "/jobs?per_page=100", {"jobs": jobs, "total_count": len(jobs)})
         return verify_attempt, raw
 
-    def preserve(self, *, authority="default", verification=None, overrides=None, transport=None):
-        self.object(FRONT, VERIFIER_BASE, verifier.POLICY_PATH, data(self.stage_policy))
-        self._render_objects()
-        action_read = self.port
-        provider = self.github
+    def clock(self):
+        return self.now
+
+    def reads(self):
+        replay = self
         class EvidenceRead:
             def get(self, url, headers, limit):
-                dynamic = provider.get(url, drafts=True)
+                replay.before_read(url)
+                dynamic = replay.github.get(url, drafts=True)
                 if dynamic is not None:
                     assert headers["authorization"] == "Bearer " + TOKEN
                     return dynamic
-                return action_read.get(url, headers, limit)
-        reads = Reads(EvidenceRead(), TOKEN, resolve_host=lambda _: ["8.8.8.8"])
-        selected = self.selected
-        context = action.Recovery(selected, PIN, 101, 111, "dispatcher", 32, "dispatcher")
+                return replay.port.get(url, headers, limit)
+        return Reads(EvidenceRead(), TOKEN, resolve_host=lambda _: ["8.8.8.8"])
+
+    def prepare(self, *, verification=None, overrides=None):
+        self.object(FRONT, VERIFIER_BASE, verifier.POLICY_PATH, data(self.stage_policy))
+        self._render_objects()
+        context = action.Recovery(self.selected, PIN, 101, 111, "dispatcher", 32, "dispatcher")
         if overrides:
             context = dataclasses.replace(context, **overrides)
-        backend = store.Store(reads, transport or provider.mutation_port(tag(selected, self.release)), WRITE_TOKEN)
-        return action.preserve(reads, context, recovery.Attempt.of(self.release), verification,
-                               authority=self.authority if authority == "default" else authority, store=backend)
+        self.prepared = action.prepare(self.reads(), context, recovery.Attempt.of(self.release), verification,
+                                       clock=self.clock)
+        return self.prepared
+
+    def signed(self, scope=None):
+        doc = (scope or self.prepared.scope).document()
+        return {"schema": clearance.RECEIPT_SCHEMA, **ISSUER, "decision": "approve", "scope": doc,
+                "scope_sha256": digest(data(doc)), "issued_at": self.prepared.scope.prepared_at,
+                "expires_at": timestamp(self.now + timedelta(minutes=10))}
+
+    def security_branch(self, files):
+        self.security_version += 1
+        tip = f"{self.security_version:040x}"
+        for path, raw in files.items():
+            self.object(FRONT, tip, path, raw)
+        # An empty branch still has an authenticated regular Git tree.
+        self._objects.setdefault((FRONT, tip), {})
+        self._render_objects()
+        self.port.set(SECURITY_REF, {"ref": clearance.CLEARANCE_REF, "object": {"type": "commit", "sha": tip}})
+        return tip
+
+    def approve(self, receipt=None):
+        raw = data(sign(self.signed())) if receipt is None else receipt
+        self.security_branch({self.prepared.scope.path: raw, clearance.REVOCATIONS_PATH: data(LIVE)})
+        return raw
+
+    def write(self, *, transport=None):
+        reads = self.reads()
+        backend = store.Store(reads, transport or self.github.mutation_port(tag(self.selected, self.release)), WRITE_TOKEN)
+        return action.preserve(reads, self.prepared, store=backend, clock=self.clock,
+                               readback_reads=Reads(self.github.back_port(), BACK_TOKEN))
+
+    def preserve(self, *, verification=None, overrides=None, transport=None):
+        self.prepare(verification=verification, overrides=overrides)
+        self.approve()
+        return self.write(transport=transport)
 
     def readback(self, incident):
         return store.read_back(Reads(self.github.back_port(), BACK_TOKEN), incident)
@@ -309,9 +368,9 @@ class IncidentRecoveryTests(unittest.TestCase):
         self.assertEqual(inventory["visible_external_effects"], "verified-absent")
         self.assertNotIn(TOKEN, str(inventory))
         self.assertNotIn(STORAGE, str(inventory))
-        self.assertEqual(replay.authority.seen[0].assets, incident.digests)
-        self.assertEqual(replay.authority.seen[0].tag, tag())
-        self.assertEqual(replay.authority.seen[0].visibility, "public")
+        self.assertEqual(replay.prepared.scope.assets, incident.digests)
+        self.assertEqual(replay.prepared.scope.tag, tag())
+        self.assertEqual(replay.prepared.scope.visibility, "public")
         self.assertEqual(replay.github.create, 1)
         replay.readback(incident)
 
@@ -411,11 +470,11 @@ class IncidentRecoveryTests(unittest.TestCase):
 
     def test_wrong_workflow_pin_actor_main_stage_and_optional_clearance_hold_before_writes(self):
         for variant in ("workflow", "pin", "unauthorized", "main", "rows", "reusable", "stale-review",
-                        "duplicate-review", "rerun", "no-adapter", "other-audience", "other-digests", "boolean"):
+                        "duplicate-review", "rerun"):
             with self.subTest(variant=variant):
                 replay = IncidentReplay()
                 replay.crash()
-                overrides, authority = None, "default"
+                overrides = None
                 if variant == "workflow":
                     url = f"{ACTIONS}/runs/{RECOVERY.run_id}"
                     doc = replay.port.json(url)
@@ -444,16 +503,8 @@ class IncidentRecoveryTests(unittest.TestCase):
                     replay.port.set(url, reviews)
                 if variant == "rerun":
                     overrides = {"run": Coordinate(RECOVERY.run_id, 2, RECOVERY.head_sha)}
-                if variant == "no-adapter":
-                    authority = None
-                if variant == "other-audience":
-                    authority = Authority(lambda scope: dataclasses.replace(scope, visibility="private"))
-                if variant == "other-digests":
-                    authority = Authority(lambda scope: dataclasses.replace(scope, assets=()))
-                if variant == "boolean":
-                    authority = Authority(lambda _: True)
                 with self.assertRaises((ValueError, KeyError)):
-                    replay.preserve(authority=authority, overrides=overrides)
+                    replay.preserve(overrides=overrides)
                 self.assertEqual(replay.github.calls, [])
 
     def test_live_main_and_approval_rechecked_immediately_before_reservation(self):
@@ -461,7 +512,11 @@ class IncidentRecoveryTests(unittest.TestCase):
             with self.subTest(variant=variant):
                 replay = IncidentReplay()
                 replay.crash()
-                def change(scope):
+                replay.prepare()
+                replay.approve()
+                def change(url):
+                    if url != RUN_INDEX:
+                        return
                     if variant == "main":
                         replay.port.set(GITHUB + "/git/ref/heads/main", {"ref": "refs/heads/main", "object": {
                             "type": "commit", "sha": OTHER}})
@@ -470,9 +525,9 @@ class IncidentRecoveryTests(unittest.TestCase):
                     else:
                         replay.port.set(REPO, {"id": 101, "full_name": action.SLUG, "owner": {"id": 111},
                                                "private": True, "visibility": "private"})
-                    return scope
+                replay.before_read = change
                 with self.assertRaises(ValueError):
-                    replay.preserve(authority=Authority(change))
+                    replay.write()
                 self.assertFalse(replay.github.calls)
 
     def test_missing_artifact_alone_and_full_compliance_cannot_be_preserved(self):
@@ -650,20 +705,35 @@ class IncidentRecoveryTests(unittest.TestCase):
                     self.assertEqual(sum(call[0] == "PATCH" for call in replay.github.calls), 1)
                     self.assertTrue(replay.github.releases[5001]["draft"])
                     continue
-                incident = replay.preserve()
-                release = replay.github.releases[5001]
-                if change == "extra":
-                    replay.github.assets[5001].append({"id": 9999, "name": "extra.json", "size": 1, "state": "uploaded"})
-                if change == "altered":
-                    replay.github.bodies[6000] = b"x" * len(replay.github.bodies[6000])
-                if change == "mutable":
-                    release["immutable"] = False
-                if change == "draft":
-                    release["draft"] = True
-                if change == "tag":
-                    replay.github.refs["refs/tags/" + tag()]["object"]["sha"] = OTHER
+                port = replay.github.mutation_port(tag())
+                acknowledgments = []
+
+                class DriftAfterFinalize:
+                    def request(self, method, url, headers, body):
+                        response = port.request(method, url, headers, body)
+                        if method != "PATCH":
+                            return response
+                        acknowledgments.append(response.status)
+                        release = replay.github.releases[5001]
+                        if change == "extra":
+                            replay.github.assets[5001].append({"id": 9999, "name": "extra.json",
+                                                               "size": 1, "state": "uploaded"})
+                        if change == "altered":
+                            replay.github.bodies[6000] = b"x" * len(replay.github.bodies[6000])
+                        if change == "mutable":
+                            release["immutable"] = False
+                        if change == "draft":
+                            release["draft"] = True
+                        if change == "tag":
+                            replay.github.refs["refs/tags/" + tag()]["object"]["sha"] = OTHER
+                        return response
+
                 with self.assertRaises(ValueError):
-                    replay.readback(incident)
+                    replay.preserve(transport=DriftAfterFinalize())
+                self.assertEqual(acknowledgments, [200])
+                self.assertEqual(replay.github.calls[-1][:2], ("PATCH", GITHUB + "/releases/5001"))
+                self.assertEqual(len(replay.github.calls), len(replay.prepared.incident.assets) + 3)
+                self.assertEqual(replay.github.back_reads[0], incident_read_url())
 
     def test_draft_or_tag_drift_after_first_upload_prevents_any_further_write(self):
         for variant in ("draft-became-immutable", "tag-moved", "tag-replaced-with-annotation"):
@@ -715,7 +785,10 @@ class IncidentRecoveryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 action.contexts({**environment, "GITHUB_EVENT_NAME": "push"})
             with mock.patch.dict(action.os.environ, environment, clear=True), mock.patch.object(
-                    action, "preserve", side_effect=ValueError("private response")) as call:
+                    action, "prepare") as prepare, mock.patch.object(action, "preserve") as preserve, mock.patch.object(
+                    action, "Store") as writer:
                 self.assertEqual(action.main(), 1)
-                self.assertEqual(call.call_args.kwargs, {"authority": None, "store": None})
+                prepare.assert_not_called()
+                preserve.assert_not_called()
+                writer.assert_not_called()
             self.assertEqual(output.read_text(), 'result={"status":"incomplete"}\n')

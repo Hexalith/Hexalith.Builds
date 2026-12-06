@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from dataclasses import dataclass, field
 
 from archive_scan import scan_archive
 from canonical import (ContractError, canonical_bytes, expect_asset_name, expect_bool, expect_commit, expect_login, expect_members,
@@ -548,11 +547,14 @@ class Incident:
     recovery: Attempt
     candidate: str
     assets: tuple[tuple[str, bytes], ...]
+    observed_at: str = field(init=False)
 
     def __post_init__(self):
         expect_commit(self.candidate, "preserved candidate")
-        validate_assets(self, dict(self.assets))
+        require(type(self.assets) is tuple and all(type(item) is tuple and len(item) == 2
+                and type(item[1]) is bytes for item in self.assets), "incident assets must be immutable byte buffers")
         require(len(self.assets) == len(dict(self.assets)), "duplicate incident assets")
+        object.__setattr__(self, "observed_at", validate_assets(self, dict(self.assets)))
 
     @property
     def tag(self) -> str:
@@ -563,7 +565,7 @@ class Incident:
         return tuple(sorted((name, len(raw), sha256_bytes(raw)) for name, raw in self.assets))
 
 
-def validate_assets(incident: Incident, assets: dict[str, bytes]) -> None:
+def validate_assets(incident: Incident, assets: dict[str, bytes]) -> str:
     require(DOCUMENT in assets and len(assets) <= len(SLOTS) + 1, "invalid required incident assets")
     names = [expect_asset_name(name, "incident asset") for name in assets]
     require(len(names) == len({name.lower() for name in names}), "incident asset names collide by case")
@@ -575,7 +577,7 @@ def validate_assets(incident: Incident, assets: dict[str, bytes]) -> None:
     require(canonical_bytes(doc["release_run"]) == canonical_bytes(incident.release.projection(RELEASE_WORKFLOW))
             and canonical_bytes(doc["recovery_run"]) == canonical_bytes(incident.recovery.projection(WORKFLOW)),
             "incorrect incident coordinates")
-    expect_timestamp(doc["observed_at"], "incident observation time")
+    observed_at = expect_timestamp(doc["observed_at"], "incident observation time")
     expected = expect_members(doc["slots"], {slot for slot, _ in SLOTS.values()}, "incident slots")
     referenced = {DOCUMENT}
     for key, name in SLOTS.values():
@@ -596,6 +598,7 @@ def validate_assets(incident: Incident, assets: dict[str, bytes]) -> None:
                 or (key not in INVENTORIES and slot["status"] == "quarantined"
                     and slot["reason"] == "authentication-failed"), "invalid incident slot state")
     require(referenced == set(assets), "unexpected incident assets")
+    return observed_at
 
 
 def collect(reads, release: Coordinate, run: dict, verification: Attempt | None):
@@ -617,7 +620,8 @@ def collect(reads, release: Coordinate, run: dict, verification: Attempt | None)
     return originals, facts
 
 
-def build(release: Coordinate, recovery: Coordinate, originals: Originals, facts: dict, prior: dict) -> Incident:
+def build(release: Coordinate, recovery: Coordinate, originals: Originals, facts: dict, prior: dict, *,
+          observed_at: str) -> Incident:
     original_id, recovery_id = Attempt.of(release), Attempt.of(recovery)
     priority = ("ci", "ci_copy", "handoff", "marker")
     source_slots = {"ci": "ci_handoff", "ci_copy": "handoff", "handoff": "handoff", "marker": "marker"}
@@ -663,6 +667,5 @@ def build(release: Coordinate, recovery: Coordinate, originals: Originals, facts
                            "reason": originals.absence(role, facts)}
     assets[DOCUMENT] = canonical_bytes({"schema": SCHEMA, "release_run": original_id.projection(RELEASE_WORKFLOW),
                                        "recovery_run": recovery_id.projection(WORKFLOW), "candidate": candidate,
-                                       "disposition": DISPOSITION, "observed_at": datetime.now(timezone.utc).strftime(
-                                           "%Y-%m-%dT%H:%M:%SZ"), "slots": slots})
+                                       "disposition": DISPOSITION, "observed_at": observed_at, "slots": slots})
     return Incident(original_id, recovery_id, candidate, tuple(assets.items()))

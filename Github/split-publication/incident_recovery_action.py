@@ -1,12 +1,13 @@
-"""Candidate-free, protected incident-recovery action. No hosted clearance adapter."""
+"""Candidate-free incident preparation and offline preservation. Hosted writes are disabled."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import sys
-from typing import Protocol
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -15,10 +16,11 @@ from attestation import validate_release_owner_logins
 from canonical import (ContractError, canonical_bytes, expect_commit, expect_login,
                        expect_safe_integer, parse_json, sha256_bytes)
 from descriptor import BUILDS_REPOSITORY
-from incident_recovery import Attempt, ROOT, REPOSITORY, RUNS, WORKFLOW, authenticate_original, build, collect, require
-from incident_recovery_store import Store, prior_inventory
+import incident_clearance as clearance
+from incident_recovery import Attempt, Incident, ROOT, REPOSITORY, RUNS, WORKFLOW, authenticate_original, build, collect, require
+from incident_recovery_store import Store, prior_inventory, read_back
 import post_release as observation
-from post_release_reads import Coordinate, NetworkReads, Reads
+from post_release_reads import Coordinate, Reads
 
 
 ACTION_PATH = "Github/preserve-release-incident/action.yml"
@@ -49,26 +51,21 @@ class Recovery:
 
 
 @dataclass(frozen=True)
-class ClearanceScope:
-    """The trusted adapter must approve this exact immutable audience and byte inventory."""
-
-    repository: str
-    repository_id: int
-    visibility: str
-    tag: str
-    candidate: str
-    assets: tuple[tuple[str, int, str], ...]
+class Authorization:
+    prior_base: str
+    closure_digest: str
 
 
 @dataclass(frozen=True)
-class Clearance:
-    """An in-process result from the owner-delivered trusted adapter, never a dispatch field."""
+class PreparedIncident:
+    """Local, immutable review packet. No caller-dispatched or serialized input."""
 
-    approved_scope: ClearanceScope
-
-
-class ClearanceAuthority(Protocol):
-    def clearance_for(self, scope: ClearanceScope) -> Clearance | None: ...
+    recovery: Recovery
+    authorization: Authorization
+    approval: tuple[bytes, tuple[tuple[str, int], ...]]
+    prior_inventory: bytes
+    incident: Incident
+    scope: clearance.Scope
 
 
 def _decimal(value: str) -> int:
@@ -133,7 +130,7 @@ def _current(reads: Reads, recovery: Recovery) -> dict:
     return item
 
 
-def _authorization(reads: Reads, recovery: Recovery) -> dict:
+def _authorization(reads: Reads, recovery: Recovery) -> tuple[Authorization, dict]:
     _live_main(reads, recovery)
     _current(reads, recovery)
     head = recovery.run.head_sha
@@ -152,7 +149,7 @@ def _authorization(reads: Reads, recovery: Recovery) -> dict:
         item["repository"] == BUILDS_REPOSITORY and item["path"] == ACTION_PATH for item in selected["actions"]
     ) == 1, "recovery action is not the unique policy-authorized literal pin")
     reads.compare(BUILDS_REPOSITORY, LINEAGE, recovery.builds_sha)
-    return policy
+    return Authorization(base, selected["closure_digest"]), policy
 
 
 def _production(reads: Reads, recovery: Recovery, policy: dict):
@@ -198,53 +195,82 @@ def _production(reads: Reads, recovery: Recovery, policy: dict):
     return (canonical_bytes({k: v for k, v in environment_fact.items() if k != "observed_at"}), tuple(sorted(production)))
 
 
-def _scope(reads: Reads, recovery: Recovery, incident) -> ClearanceScope:
+def _visibility(reads: Reads, recovery: Recovery) -> str:
     row = reads.obj(ROOT)
     require(expect_safe_integer(row["id"], "destination repository ID", minimum=1) == recovery.repository_id
-            and row["full_name"] == SLUG and row["owner"]["id"] == recovery.owner_id
+            and row["full_name"] == SLUG
+            and expect_safe_integer(row["owner"]["id"], "destination owner ID", minimum=1) == recovery.owner_id
             and row["visibility"] in ("public", "private", "internal")
             and row["private"] is (row["visibility"] != "public"), "unknown destination audience")
-    return ClearanceScope(REPOSITORY, recovery.repository_id, row["visibility"], incident.tag,
-                          incident.candidate, incident.digests)
+    return row["visibility"]
 
 
-def preserve(reads: Reads, recovery: Recovery, release: Attempt, verification: Attempt | None, *,
-             authority: ClearanceAuthority | None, store: Store | None):
+def _scope(reads: Reads, recovery: Recovery, incident: Incident, authority: Authorization) -> clearance.Scope:
+    return clearance.Scope(SLUG, recovery.repository_id, recovery.owner_id, _visibility(reads, recovery),
+                           incident.release, incident.recovery, recovery.run.head_sha, authority.closure_digest,
+                           incident.candidate, incident.tag, incident.observed_at, incident.digests)
+
+
+def prepare(reads: Reads, recovery: Recovery, release: Attempt, verification: Attempt | None, *,
+            clock=clearance.utc_now) -> PreparedIncident:
+    """Collect and freeze all prospective bytes once, without sending or uploading the packet."""
     require(recovery.run.run_id != release.run_id and (verification is None or verification.run_id not in (
         recovery.run.run_id, release.run_id)), "selected workflow run identities overlap")
-    policy = _authorization(reads, recovery)
+    authority, policy = _authorization(reads, recovery)
     approval = _production(reads, recovery, policy)
     coord, original_run = authenticate_original(reads, release)
     require(original_run["repository"]["id"] == recovery.repository_id
             and original_run["repository"]["owner"]["id"] == recovery.owner_id, "original repository does not match")
-    if authority is None or store is None:
-        raise ContractError("hosted Security clearance adapter has not been activated")
     originals, facts = collect(reads, coord, original_run, verification)
     prior = prior_inventory(reads, release, recovery.run)
-    incident = build(coord, recovery.run, originals, facts, prior)
-    scope = _scope(reads, recovery, incident)
-    receipt = authority.clearance_for(scope)
-    require(type(receipt) is Clearance and receipt.approved_scope == scope, "clearance does not cover these exact bytes and audience")
+    observed = clock()
+    require(isinstance(observed, datetime) and observed.utcoffset() == timedelta(0), "invalid observation clock")
+    incident = build(coord, recovery.run, originals, facts, prior,
+                     observed_at=observed.isoformat(timespec="seconds").replace("+00:00", "Z"))
+    scope = _scope(reads, recovery, incident, authority)
+    return PreparedIncident(recovery, authority, approval, canonical_bytes(prior), incident, scope)
 
-    def before_first_write():
-        require(prior_inventory(reads, release, recovery.run) == prior, "prior recovery inventory changed")
-        require(_scope(reads, recovery, incident) == scope, "incident destination audience changed")
-        require(_production(reads, recovery, policy) == approval, "production approval changed while preparing evidence")
-        _live_main(reads, recovery)
 
-    store.write(incident, before_first_write=before_first_write)
+def preserve(reads: Reads, prepared: PreparedIncident, *, store: Store, readback_reads: Reads,
+             clock=clearance.utc_now) -> Incident:
+    """Write the prepared packet while both approvals remain valid and prove it via independent GETs."""
+    require(isinstance(readback_reads, Reads) and readback_reads is not reads,
+            "incident preservation requires a separate read-only verifier")
+    recovery, incident, scope = prepared.recovery, prepared.incident, prepared.scope
+    authority, policy = _authorization(reads, recovery)
+    require(authority == prepared.authorization and incident.recovery == Attempt.of(recovery.run)
+            and _scope(reads, recovery, incident, authority) == scope, "prepared recovery authorization or scope changed")
+    roots = clearance.trust_roots(policy)
+    receipt = clearance.verify(reads, roots, scope, clock)
+
+    def before_reserve():
+        prior = prior_inventory(reads, incident.release, recovery.run)
+        require(canonical_bytes(prior) == prepared.prior_inventory, "prior recovery inventory changed")
+
+    def guard(name: str | None, payload: bytes, recheck_target: Callable[[], None]) -> None:
+        if name is not None:
+            scope.check_upload(name, payload)
+
+        def recheck_live():
+            require(_production(reads, recovery, policy) == prepared.approval, "production approval changed")
+            recheck_target()
+            _live_main(reads, recovery)
+            require(_visibility(reads, recovery) == scope.visibility, "incident destination audience changed")
+
+        clearance.verify(reads, roots, scope, clock, expected_receipt=receipt, before_confirmation=recheck_live)
+
+    store.write(incident, before_reserve=before_reserve, guard=guard)
+    read_back(readback_reads, incident)
     return incident
 
 
 def main() -> int:
     result = {"status": "incomplete"}
     try:
-        recovery, release, verification = contexts(dict(os.environ))
-        token = os.environ["RECOVERY_GITHUB_TOKEN"]
-        require(token and token.isascii() and token.isprintable(), "invalid GitHub token")
-        # Deliberately no hosted receipt parser, credential source or writer
-        # construction. Activation requires a new owner-approved adapter.
-        preserve(Reads(NetworkReads(), token), recovery, release, verification, authority=None, store=None)
+        contexts(dict(os.environ))
+        # Deliberately disconnected from offline packet preparation, clearance
+        # reads and the writer. Activation needs separate owner approval.
+        raise ContractError("hosted incident preservation is not active")
     except (ValueError, KeyError, TypeError, OSError, AttributeError, OverflowError, RecursionError):
         print("::error::Incident preservation was held or could not establish completion.")
     try:
