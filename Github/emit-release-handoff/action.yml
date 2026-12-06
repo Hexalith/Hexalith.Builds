@@ -1,0 +1,49 @@
+name: Emit release handoff
+description: Bind the exact authenticated CI bytes and Release evidence or emit only the verified-absence sentinel.
+inputs:
+  handoff:
+    description: Owner-controlled v3 or deferred handoff projection.
+    required: true
+  ci-coordinates:
+    description: Authenticated CI run and raw JSON digest or exact-run absence listing.
+    required: true
+  release-artifacts:
+    description: Complete authenticated artifact listing for this Release attempt.
+    required: true
+  ci-handoff:
+    description: Exact authenticated CI JSON. Omit only with a verified absence listing.
+    default: ''
+  publisher-result:
+    description: Exact authenticated terminal publisher result JSON when available.
+    default: ''
+  publication-started:
+    description: Exact authenticated publication-started artifact ZIP when available.
+    default: ''
+outputs:
+  handoff-id:
+    description: Uploaded handoff artifact ID.
+    value: ${{ steps.upload.outputs.artifact-id }}
+  handoff-digest:
+    description: SHA-256 reported by the handoff upload.
+    value: ${{ steps.upload.outputs.artifact-digest }}
+runs:
+  using: composite
+  steps:
+    - name: Bind and emit mutually exclusive handoff evidence
+      id: emit
+      shell: bash
+      env:
+        FIXED_HANDOFF: ${{ inputs.handoff }}
+        FIXED_CI_COORDINATES: ${{ inputs.ci-coordinates }}
+        FIXED_RELEASE_ARTIFACTS: ${{ inputs.release-artifacts }}
+        FIXED_CI: ${{ inputs.ci-handoff }}
+        FIXED_PUBLISHER_RESULT: ${{ inputs.publisher-result }}
+        FIXED_MARKER: ${{ inputs.publication-started }}
+      run: python3 -IB "$GITHUB_ACTION_PATH/../split-publication/protected_action.py" emit
+    - name: Upload the run-bound release handoff
+      id: upload
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.emit.outputs.artifact-name }}
+        path: ${{ steps.emit.outputs.artifact-path }}
+        if-no-files-found: error

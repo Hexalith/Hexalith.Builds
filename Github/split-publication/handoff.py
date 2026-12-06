@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from archive_scan import scan_archive
 from canonical import (
     ContractError,
+    canonical_bytes,
     expect_bool,
     expect_commit,
     expect_identity,
@@ -16,11 +18,13 @@ from canonical import (
     expect_string,
     expect_timestamp,
     expect_version,
+    parse_json,
     sha256_bytes,
 )
 from descriptor import (
     FRONTCOMPOSER_RELEASE_WORKFLOW,
     FRONTCOMPOSER_REPOSITORY,
+    validate_ci_run_coordinate,
     validate_evaluator,
     validate_policy_projection,
     validate_quality_run,
@@ -116,6 +120,20 @@ def validate_ci_handoff(value: Any, raw: bytes) -> dict[str, Any]:
         "dependency_graph": graph,
         "evidence_sha256": sha256_bytes(raw),
     }
+
+
+def authenticate_ci_handoff(
+    raw: bytes, digest: str, run: dict[str, Any], *, candidate: str
+) -> dict[str, Any]:
+    """Verify exact raw CI bytes against independently authenticated coordinates."""
+
+    if sha256_bytes(raw) != expect_sha256(digest, "authenticated raw CI digest"):
+        raise ContractError("CI handoff does not match the authenticated raw digest")
+    selected = validate_ci_run_coordinate(run)
+    ci = validate_ci_handoff(parse_json(raw, "authenticated CI handoff", max_bytes=16 * 1024 * 1024), raw)
+    if any(ci["run"][key] != value for key, value in selected.items()) or ci["run"]["candidate"] != candidate:
+        raise ContractError("CI handoff does not match the authenticated CI run and candidate")
+    return ci
 
 
 def _validate_release_run_coordinate(value: Any, context: str) -> dict[str, Any]:
@@ -409,3 +427,131 @@ def durable_asset_names(run_id: int, run_attempt: int, descriptor_names: list[st
     if len(lowered) != len(set(lowered)):
         raise ContractError("destination asset names collide before publication")
     return sorted(names)
+
+
+def emit_authenticated_handoff(
+    value: dict[str, Any],
+    *,
+    release_run: dict[str, Any],
+    candidate: str,
+    ci_run: dict[str, Any],
+    ci_raw: bytes | None,
+    ci_sha256: str | None,
+    ci_absence: dict[str, Any] | None,
+    publisher_raw: bytes | None = None,
+    marker_archive: bytes | None = None,
+) -> dict[str, bytes]:
+    """Emit the fixed AD-15 pair, or one sentinel after exact-run absence."""
+
+    release_run = _validate_release_run_coordinate(release_run, "authenticated Release")
+    candidate = expect_commit(candidate, "authenticated Release candidate")
+    if (
+        release_run["repository"] != FRONTCOMPOSER_REPOSITORY
+        or value.get("release_run") != release_run
+        or value.get("candidate") != candidate
+    ):
+        raise ContractError("handoff does not bind the authenticated Release run and candidate")
+    selected_ci = validate_ci_run_coordinate(ci_run)
+    if selected_ci["repository"] != release_run["repository"]:
+        raise ContractError("authenticated CI and Release repositories differ")
+    if ci_raw is None and ci_sha256 is None:
+        absence = expect_members(ci_absence, {"run", "head_sha", "artifact_names"}, "authenticated CI absence")
+        names = absence["artifact_names"]
+        expected_name = f"dependency-release-handoff-{selected_ci['run_id']}-{selected_ci['run_attempt']}"
+        if (
+            validate_ci_run_coordinate(absence["run"]) != selected_ci
+            or expect_commit(absence["head_sha"], "CI absence run head") != candidate
+            or not isinstance(names, list)
+            or any(not isinstance(name, str) or not name for name in names)
+            or any(name.lower() == expected_name for name in names)
+        ):
+            raise ContractError("CI absence is not established by the authenticated run artifact listing")
+        if publisher_raw is not None or marker_archive is not None:
+            raise ContractError("deferred handoff cannot carry publisher or start-marker evidence")
+        sentinel = build_deferred_handoff(expect_members(
+            value, {"release_run", "candidate", "job_results", "publish_gate_variable", "error"}, "fixed deferred handoff"
+        ))
+        jobs = sentinel["release_run"]["job_results"]
+        if jobs["verify-source"] == "success" or jobs["release"] != "skipped":
+            raise ContractError("deferred handoff requires failed or unavailable CI authentication and a skipped publisher")
+        return {"release-verification-handoff.deferred.json": canonical_bytes(sentinel)}
+    if ci_raw is None or ci_sha256 is None or ci_absence is not None:
+        raise ContractError("expected exactly one authenticated CI evidence source")
+    ci = authenticate_ci_handoff(ci_raw, ci_sha256, selected_ci, candidate=candidate)
+    doc = build_verification_handoff(value)
+    builder_succeeded = doc["release_run"]["job_results"]["build-publication-candidate"] == "success"
+    if builder_succeeded != (doc["publication_candidate"] is not None):
+        raise ContractError("v3 publication_candidate is required exactly when the candidate builder succeeds")
+    if doc["ci_handoff"] != {**selected_ci, "evidence_sha256": ci["evidence_sha256"]}:
+        raise ContractError("v3 CI projection does not match the exact authenticated raw CI handoff")
+    if doc["dependency_policy"] != ci["dependency_policy"]:
+        raise ContractError("v3 prior-base policy does not match the authenticated CI handoff")
+    caller = doc["evaluator"]["caller"]
+    if caller["repository"] != release_run["repository"] or caller["workflow_path"] != release_run["workflow_path"]:
+        raise ContractError("v3 evaluator does not match the authenticated Release run")
+    if doc["quality_run"] is not None and doc["quality_run"]["repository"] != release_run["repository"]:
+        raise ContractError("v3 quality run belongs to a different repository")
+    run_suffix = f"{release_run['run_id']}-{release_run['run_attempt']}"
+    for field, prefix in (
+        ("publication_candidate", "publication-candidate"),
+        ("publication_started_artifact", "publication-started"),
+        ("publisher_evidence", "release-publisher-evidence"),
+    ):
+        coordinate = doc[field]
+        if coordinate is not None and (
+            coordinate["artifact_name"] != f"{prefix}-{run_suffix}"
+            or coordinate.get("run_id", release_run["run_id"]) != release_run["run_id"]
+            or coordinate.get("run_attempt", release_run["run_attempt"]) != release_run["run_attempt"]
+        ):
+            raise ContractError(f"v3 {field} belongs to a different Release attempt")
+    release = doc["release"]
+    if release["version"] is None:
+        if release["tag"] is not None or release["publication_started"]:
+            raise ContractError("v3 publication requires a release version and tag")
+    elif release["tag"] != "v" + expect_version(release["version"], "v3 release version"):
+        raise ContractError("v3 release tag does not match the release version")
+    if release["publication_started"] and release["publish_gate_variable"] != "true":
+        raise ContractError("v3 cannot report a publication start without the exact enabled gate")
+    marker_coordinate = doc["publication_started_artifact"]
+    if release["publication_started"] != (marker_coordinate is not None and marker_archive is not None):
+        raise ContractError("v3 publication-started claim does not match its marker evidence")
+    if (marker_coordinate is None) != (marker_archive is None):
+        raise ContractError("v3 publication-started artifact and exact marker must be paired")
+    if marker_archive is not None:
+        if sha256_bytes(marker_archive) != marker_coordinate["archive_sha256"]:
+            raise ContractError("v3 publication-started archive does not match its authenticated digest")
+        members = scan_archive(marker_archive)
+        if len(members) != 1 or members[0].name != "publication-started.json":
+            raise ContractError("v3 marker archive must contain only publication-started.json")
+        marker = build_publication_started(parse_json(members[0].payload, "publication-started", max_bytes=16 * 1024))
+        if (
+            marker["release_run"] != release_run
+            or marker["candidate"] != candidate
+            or marker["version"] != release["version"]
+            or marker["tag"] != release["tag"]
+        ):
+            raise ContractError("v3 marker does not match the Release run, candidate, and version")
+    publisher = doc["publisher_evidence"]
+    if (publisher is None) != (publisher_raw is None):
+        raise ContractError("v3 publisher result and its authenticated artifact must be paired")
+    if publisher_raw is not None:
+        if sha256_bytes(publisher_raw) != publisher["result_sha256"]:
+            raise ContractError("v3 publisher result bytes do not match the authenticated digest")
+        terminal = build_publisher_result(parse_json(publisher_raw, "publisher result", max_bytes=16 * 1024 * 1024))
+        if (
+            terminal["release_run"] != release_run
+            or terminal["candidate"] != candidate
+            or any(terminal[field] != release[field] for field in ("publication_started", "published", "github_release_id"))
+            or any(terminal[field] != doc[field] for field in ("prepublication_denial", "manifest", "attestation", "assets"))
+        ):
+            raise ContractError("v3 publisher result does not match the authenticated Release or terminal projection")
+    elif (
+        any(doc[field] for field in ("manifest", "attestation", "assets", "prepublication_denial"))
+        or release["github_release_id"] is not None
+        or release["published"]
+    ):
+        raise ContractError("v3 cannot report publisher evidence without an authenticated publisher result")
+    return {
+        "release-verification-handoff.json": canonical_bytes(doc),
+        "dependency-release-handoff.json": ci_raw,
+    }

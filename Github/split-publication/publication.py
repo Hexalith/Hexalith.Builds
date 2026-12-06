@@ -408,6 +408,7 @@ def execute_publication(
     packages: list[tuple[str, str, bytes]],
     assets: list[tuple[str, bytes]],
     mark_started: Callable[[], None],
+    fixed_release_record: Callable[[int], None] | None = None,
 ) -> dict[str, Any]:
     """Publish exact bytes after the caller has set the publication-started marker."""
 
@@ -449,8 +450,18 @@ def execute_publication(
     if created.status not in (200, 201):
         raise ContractError("GitHub draft release was not created")
     release = json.loads(created.body)
-    release_id = release["id"]
-    upload_url = str(release["upload_url"]).split("{", 1)[0]
+    if fixed_release_record is None:
+        release_id = release["id"]
+        upload_url = str(release["upload_url"]).split("{", 1)[0]
+    else:
+        if not isinstance(release, dict):
+            raise ContractError("created GitHub release response must be an object")
+        release_id = expect_safe_integer(release.get("id"), "created GitHub release ID", minimum=1)
+        fixed_release_record(release_id)
+        upload_url = expect_string(release.get("upload_url"), "created GitHub release upload URL").split("{", 1)[0]
+        expected_upload = f"https://uploads.github.com/repos/{owner}/{repository}/releases/{release_id}/assets"
+        if upload_url != expected_upload:
+            raise ContractError("GitHub draft returned an upload URL outside the created Release")
     for name, payload in assets:
         uploaded = transport.request(
             "POST",

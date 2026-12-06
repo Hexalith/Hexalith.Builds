@@ -1,0 +1,66 @@
+name: Publish domain release
+description: Run the fixed protected publisher and retain terminal evidence. The offline candidate cannot exchange hosted credentials or publish.
+inputs:
+  archive:
+    description: Raw publication candidate ZIP.
+    required: true
+  ci-handoff:
+    description: Exact raw CI handoff JSON.
+    required: true
+  candidate-coordinates:
+    description: Authenticated Release acquisition coordinates, independent of the archive.
+    required: true
+  object-store:
+    description: Owner-controlled local Git object stores keyed by repository identity.
+    required: true
+  publication-gate:
+    description: Deny-only repository variable. Only literal true permits evaluation.
+    required: true
+  builds-execution-sha:
+    description: Full Builds source SHA independently selected by the protected caller.
+    required: true
+  approval-evidence:
+    description: Authenticated production environment and approval responses for the Release attempt.
+    required: true
+  release-artifacts:
+    description: Complete authenticated artifact listing for this Release attempt.
+    required: true
+  attestation-bundle:
+    description: Exact original Sigstore attestation bundle.
+    default: ''
+  fallback-evidence:
+    description: Owner-controlled unsupported-capability request and authenticated response date.
+    default: ''
+outputs:
+  evidence-id:
+    description: Uploaded terminal evidence artifact ID.
+    value: ${{ steps.evidence.outputs.artifact-id }}
+  evidence-digest:
+    description: SHA-256 reported by the terminal evidence upload.
+    value: ${{ steps.evidence.outputs.artifact-digest }}
+runs:
+  using: composite
+  steps:
+    - name: Run the protected publication boundary
+      id: publish
+      shell: bash
+      env:
+        FIXED_ARCHIVE: ${{ inputs.archive }}
+        FIXED_CI: ${{ inputs.ci-handoff }}
+        FIXED_CANDIDATE_COORDINATES: ${{ inputs.candidate-coordinates }}
+        FIXED_OBJECT_STORE: ${{ inputs.object-store }}
+        FIXED_PUBLICATION_GATE: ${{ inputs.publication-gate }}
+        FIXED_BUILDS_SHA: ${{ inputs.builds-execution-sha }}
+        FIXED_APPROVALS: ${{ inputs.approval-evidence }}
+        FIXED_RELEASE_ARTIFACTS: ${{ inputs.release-artifacts }}
+        FIXED_BUNDLE: ${{ inputs.attestation-bundle }}
+        FIXED_FALLBACK: ${{ inputs.fallback-evidence }}
+      run: python3 -IB "$GITHUB_ACTION_PATH/../split-publication/protected_action.py" publish
+    - name: Upload the sole terminal publisher evidence
+      if: always() && steps.publish.outputs.artifact-path != ''
+      id: evidence
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.publish.outputs.artifact-name }}
+        path: ${{ steps.publish.outputs.artifact-path }}
+        if-no-files-found: error

@@ -1,0 +1,34 @@
+name: Verify publication candidate
+description: Verify the raw candidate archive, exact package inventory and authenticated CI and prior-base policy bindings.
+inputs:
+  archive:
+    description: Raw publication candidate ZIP.
+    required: true
+  ci-handoff:
+    description: Exact raw CI handoff JSON.
+    required: true
+  candidate-coordinates:
+    description: Authenticated Release acquisition coordinates, independent of the archive.
+    required: true
+  object-store:
+    description: Owner-controlled local Git object stores keyed by repository identity.
+    required: true
+outputs:
+  subject-checksums:
+    description: Absolute path to the exact package subject checksum file.
+    value: ${{ steps.verify.outputs.subject-checksums }}
+  descriptor-sha256:
+    description: SHA-256 of the exact archived descriptor.
+    value: ${{ steps.verify.outputs.descriptor-sha256 }}
+runs:
+  using: composite
+  steps:
+    - name: Verify the original publication candidate
+      id: verify
+      shell: bash
+      env:
+        FIXED_ARCHIVE: ${{ inputs.archive }}
+        FIXED_CI: ${{ inputs.ci-handoff }}
+        FIXED_CANDIDATE_COORDINATES: ${{ inputs.candidate-coordinates }}
+        FIXED_OBJECT_STORE: ${{ inputs.object-store }}
+      run: python3 -IB "$GITHUB_ACTION_PATH/../split-publication/protected_action.py" verify

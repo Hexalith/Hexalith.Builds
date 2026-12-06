@@ -78,3 +78,63 @@ run-with-temp bash -euc '
 '
 run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s Github/split-publication/tests
 ```
+
+## Fixed offline qualification roles
+
+The opt-in action directories are `Github/verify-publication-candidate`,
+`Github/publish-domain-release`, and `Github/emit-release-handoff`. Each
+runs one isolated entry point from its own pinned Builds tree. No action
+input can select a command, callback, or executable. These roles are not
+wired into an existing workflow.
+
+- The verifier uses the bounded raw ZIP scanner and the original inner
+  package bytes. It binds the archive to independent Release, CI, quality,
+  and prior-base policy coordinates. Its only outputs are diagnostics for
+  the verified snapshot, including the package subject checksum file.
+- The protected publisher verifies approvals, the authorized workflow
+  closure and live graph, then verifies a pinned offline Sigstore bundle or
+  the prior-base policy's approved unsupported-capability fallback. Only a
+  freshly sealed and verified v4 manifest can proceed to credential exchange.
+  After exchange, fresh destination probes must succeed. The marker adapter
+  must create the run-bound artifact without overwrite and return a receipt
+  with the exact marker digest and run coordinates before a writer can run.
+  Terminal evidence carries the closed result plus available manifest and
+  attestation bytes. The start marker is a separate artifact.
+- The handoff emitter verifies the raw CI digest and run coordinate
+  independently of the v3 projection and copies the original CI bytes
+  unchanged. A deferred sentinel is the sole output only when an authenticated
+  listing verifies the artifact's absence for the selected CI attempt and
+  candidate head. Before uploading either output, the emitter rejects an
+  existing target, duplicate, or unexpected Release artifact. Malformed or
+  mismatched CI bytes fail without emitting a sentinel.
+
+The protected caller must acquire the inputs independently of the candidate.
+The runner supplies the exact FrontComposer Release identity. The
+`candidate-coordinates` JSON has `archive_sha256`, `ci_sha256`, `ci_run`,
+`quality_run`, and `policy_projection` fields. The object store contains
+local Git repositories keyed by `github.com/owner/repository`; the action
+reads policy bytes from the nominated CI base and fingerprint inputs from
+the candidate's exact Git objects, never from an extracted directory. The
+publisher expects an authenticated `release_run` in its approval evidence.
+Both publisher and emitter take a `release-artifacts` JSON with the
+authenticated `release_run` and complete `artifacts` list. The handoff
+input projection does not supply its own CI authority. The separate `ci-coordinates` JSON has
+`ci_run`, `ci_sha256`, and `ci_absence` fields. Use a raw digest and null
+absence for a verified CI copy. For verified absence, use a null digest and
+pass the independently acquired `run`, `head_sha`, and `artifact_names` under
+`ci_absence`.
+
+This candidate deliberately has no hosted credential exchange or start-marker
+receipt adapter. The hosted publisher action fails closed and uploads terminal
+evidence if its sink is available. Tests bind only offline service doubles
+to the protected publisher, and exercise the real writer's transport contract
+without any external writes. They do not establish AD-16 policy admission,
+G-8 approval, or hosted platform qualification. The AD-17 helper identity is
+the canonical filename-to-SHA-256 mapping for the fixed publisher action
+directory. The shared runtime and pinned Sigstore verifier are distinct blobs
+in the same Builds revision.
+
+```bash
+run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s Github/split-publication/tests -p test_protected_publisher.py -v
+run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s Github/split-publication/tests -v
+```
