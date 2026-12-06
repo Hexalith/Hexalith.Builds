@@ -100,7 +100,9 @@ def _zip64_extra(extra: bytes, compressed: int, uncompressed: int, offset: int) 
     return compressed, uncompressed, offset
 
 
-def _central_members(payload: bytes) -> list[dict[str, object]]:
+def _central_members(
+    payload: bytes, max_members: int, max_member_uncompressed: int,
+) -> list[dict[str, object]]:
     eocd = _find_eocd(payload)
     if _u16(payload, eocd + 4) != 0 or _u16(payload, eocd + 6) != 0:
         raise ContractError("publication archive spans multiple disks")
@@ -129,8 +131,8 @@ def _central_members(payload: bytes) -> list[dict[str, object]]:
         directory_offset = _u64(payload, zip64_offset + 48)
     if member_count != declared_count:
         raise ContractError("publication archive central-directory count is inconsistent")
-    if member_count > MAX_MEMBERS:
-        raise ContractError(f"publication archive contains {member_count} members, exceeding {MAX_MEMBERS}")
+    if member_count > max_members:
+        raise ContractError(f"publication archive contains {member_count} members, exceeding {max_members}")
     if directory_offset + directory_size > len(payload):
         raise ContractError("publication archive central directory exceeds the raw archive")
     members: list[dict[str, object]] = []
@@ -173,7 +175,7 @@ def _central_members(payload: bytes) -> list[dict[str, object]]:
         if name.endswith("/") or file_type not in (0, stat.S_IFREG):
             raise ContractError(f"publication archive member {name!r} is not a regular file")
         expect_path(name, f"publication archive member {name!r}", max_bytes=MAX_PATH_BYTES, max_depth=MAX_PATH_DEPTH)
-        if uncompressed > MAX_MEMBER_UNCOMPRESSED or _ratio_exceeds(uncompressed, compressed):
+        if uncompressed > max_member_uncompressed or _ratio_exceeds(uncompressed, compressed):
             raise ContractError(f"publication archive member {name!r} exceeds the size or compression ceiling")
         members.append(
             {
@@ -200,7 +202,6 @@ def _inflate(member: dict[str, object], compressed: bytes) -> bytes:
     inflater = zlib.decompressobj(-15)
     try:
         payload = inflater.decompress(compressed, expected + 1)
-        payload += inflater.flush()
     except zlib.error as error:
         raise ContractError(f"publication archive member {member['name']!r} could not be inflated") from error
     if len(payload) != expected or inflater.unused_data or not inflater.eof:
@@ -230,8 +231,11 @@ def _read_member(payload: bytes, member: dict[str, object]) -> tuple[int, int, b
         data_start = header_end
         data_end = data_start + int(member["compressed"])
         descriptor = data_end
-        descriptor_crc = _u32(payload, descriptor + 4) if payload[descriptor:descriptor + 4] == _DESCRIPTOR else _u32(payload, descriptor)
-        descriptor_start = descriptor + (4 if payload[descriptor:descriptor + 4] == _DESCRIPTOR else 0)
+        signed = payload[descriptor:descriptor + 4] == _DESCRIPTOR
+        if descriptor + (16 if signed else 12) > len(payload):
+            raise ContractError("publication archive member data descriptor is truncated")
+        descriptor_crc = _u32(payload, descriptor + 4) if signed else _u32(payload, descriptor)
+        descriptor_start = descriptor + (4 if signed else 0)
         if int(member["compressed"]) > 0xFFFFFFFF or int(member["uncompressed"]) > 0xFFFFFFFF:
             raise ContractError(f"publication archive member {member['name']!r} ZIP64 data descriptor is inconsistent")
         described_crc = _u32(payload, descriptor_start)
@@ -258,12 +262,14 @@ def _read_member(payload: bytes, member: dict[str, object]) -> tuple[int, int, b
     return data_start, data_end_with_descriptor, payload[data_start:data_end]
 
 
-def scan_archive(payload: bytes) -> list[ArchiveMember]:
+def scan_archive(
+    payload: bytes, *, max_members: int = MAX_MEMBERS, max_member_uncompressed: int = MAX_MEMBER_UNCOMPRESSED,
+) -> list[ArchiveMember]:
     """Authenticate one raw ZIP and return its regular members without executing them."""
 
     if len(payload) > RAW_LIMIT:
         raise ContractError(f"publication archive is {len(payload)} bytes, exceeding the {RAW_LIMIT}-byte ceiling")
-    members = _central_members(payload)
+    members = _central_members(payload, max_members, max_member_uncompressed)
     names = [str(member["name"]) for member in members]
     if len(names) != len(set(names)):
         raise ContractError("publication archive contains duplicate member names")

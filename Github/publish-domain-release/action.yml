@@ -1,5 +1,5 @@
 name: Publish domain release
-description: Run the fixed protected publisher and retain terminal evidence. The offline candidate cannot exchange hosted credentials or publish.
+description: Verify and publish a protected domain release, then retain terminal evidence.
 inputs:
   archive:
     description: Raw publication candidate ZIP.
@@ -41,10 +41,11 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Run the protected publication boundary
-      id: publish
+    - name: Verify, seal, and authorize the exact release bytes
+      id: prepare
       shell: bash
       env:
+        GITHUB_TOKEN: ${{ github.token }}
         FIXED_ARCHIVE: ${{ inputs.archive }}
         FIXED_CI: ${{ inputs.ci-handoff }}
         FIXED_CANDIDATE_COORDINATES: ${{ inputs.candidate-coordinates }}
@@ -55,12 +56,58 @@ runs:
         FIXED_RELEASE_ARTIFACTS: ${{ inputs.release-artifacts }}
         FIXED_BUNDLE: ${{ inputs.attestation-bundle }}
         FIXED_FALLBACK: ${{ inputs.fallback-evidence }}
+      run: python3 -IB "$GITHUB_ACTION_PATH/../split-publication/protected_action.py" prepare
+    - name: Exchange approved NuGet user OIDC identity for a temporary key
+      if: steps.prepare.outcome == 'success' && steps.prepare.outputs.prepared-sha256 != '' && steps.prepare.outputs.nuget-user != ''
+      id: login
+      uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+      with:
+        user: ${{ steps.prepare.outputs.nuget-user }}
+    - name: Probe fresh destinations and prepare the run-bound marker
+      if: steps.login.outcome == 'success'
+      id: probe
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        FIXED_STATE: ${{ steps.prepare.outputs.state }}
+        FIXED_PREPARED_SHA: ${{ steps.prepare.outputs.prepared-sha256 }}
+        FIXED_NUGET_KEY_AVAILABLE: ${{ steps.login.outputs.NUGET_API_KEY != '' }}
+      run: python3 -IB "$GITHUB_ACTION_PATH/../split-publication/protected_action.py" probe
+    - name: Create the sole run-bound publication-started artifact
+      if: steps.probe.outcome == 'success' && steps.probe.outputs.probed-sha256 != ''
+      id: marker
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.probe.outputs.marker-name }}
+        path: ${{ steps.probe.outputs.marker-path }}
+        if-no-files-found: error
+        overwrite: 'false'
+    - name: Authenticate the uploaded marker and publish only authorized bytes
+      if: steps.marker.outcome == 'success'
+      id: publish
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        FIXED_STATE: ${{ steps.prepare.outputs.state }}
+        FIXED_PREPARED_SHA: ${{ steps.prepare.outputs.prepared-sha256 }}
+        FIXED_PROBED_SHA: ${{ steps.probe.outputs.probed-sha256 }}
+        FIXED_MARKER_ID: ${{ steps.marker.outputs.artifact-id }}
+        FIXED_MARKER_DIGEST: ${{ steps.marker.outputs.artifact-digest }}
+        FIXED_NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
       run: python3 -IB "$GITHUB_ACTION_PATH/../split-publication/protected_action.py" publish
+    - name: Prepare the sole terminal publisher evidence
+      if: always()
+      id: terminal
+      shell: bash
+      env:
+        FIXED_STATE: ${{ steps.prepare.outputs.state }}
+      run: python3 -IB "$GITHUB_ACTION_PATH/../split-publication/protected_action.py" terminal
     - name: Upload the sole terminal publisher evidence
-      if: always() && steps.publish.outputs.artifact-path != ''
+      if: always() && steps.terminal.outputs.artifact-path != ''
       id: evidence
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: ${{ steps.publish.outputs.artifact-name }}
-        path: ${{ steps.publish.outputs.artifact-path }}
+        name: ${{ steps.terminal.outputs.artifact-name }}
+        path: ${{ steps.terminal.outputs.artifact-path }}
         if-no-files-found: error
+        overwrite: 'false'

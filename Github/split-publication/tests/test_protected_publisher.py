@@ -32,7 +32,7 @@ import publication
 
 NOW = "2026-12-06T12:00:00Z"
 GOLDEN = Path(__file__).parent / "fixtures" / "protected-publisher-v4.json"
-GOLDEN_SEAL = "ccf25fb90938bd213354fcfc03322d9dffe13ac5bbf425b86cabfe777bf1a56d"
+GOLDEN_SEAL = "ee5d08d5d70e5972fd8af4c7fc610da3faa4e423a8e53bd3a8a9a4f114f36360"
 SLUG = cryptographic_attestation.FRONTCOMPOSER_SLUG
 GITHUB = f"https://api.github.com/repos/{SLUG}"
 UPLOAD = f"https://uploads.github.com/repos/{SLUG}/releases/77/assets"
@@ -92,6 +92,9 @@ class ProductTransport(publication.Transport):
         elif url == f"{GITHUB}/releases/tags/v1.2.3":
             self.trace.append("check release")
             status = 200 if self.collision == "release" else 404
+        elif url == f"{GITHUB}/releases?per_page=100&page=1":
+            self.trace.append("check draft releases")
+            response = canonical.canonical_bytes([{"tag_name": "v1.2.3", "draft": True}] if self.collision == "draft" else [])
         elif url == publication.NUGET_INDEX:
             self.trace.append("get NuGet index")
             response = canonical.canonical_bytes({"resources": [
@@ -431,15 +434,13 @@ class ProtectedPublisherTests(unittest.TestCase):
         values = dict(line.split("=", 1) for line in output.read_text().splitlines()) if output.exists() else {}
         return call, values
 
-    def test_fixed_publisher_entry_point_retains_gate_denial_without_any_credentials(self):
+    def test_fixed_publisher_entry_point_refuses_gate_before_any_credentials(self):
         scenario = Scenario()
-        call, values = self.run_fixed_entry_point(scenario, "publish", {}, {"FIXED_PUBLICATION_GATE": "TRUE"})
+        call, values = self.run_fixed_entry_point(scenario, "prepare", {}, {"FIXED_PUBLICATION_GATE": "TRUE"})
         self.assertEqual(1, call.returncode)
         self.assertIn("gate is not exactly true", call.stderr)
-        self.assertEqual("release-publisher-evidence-40-1", values["artifact-name"])
-        directory = Path(values["artifact-path"])
-        self.assertEqual([fixed.RESULT_NAME], sorted(path.name for path in directory.iterdir()))
-        result = json.loads((directory / fixed.RESULT_NAME).read_bytes())
+        self.assertEqual({"state"}, set(values))
+        result = json.loads((Path(values["state"]) / fixed.RESULT_NAME).read_bytes())
         self.assertFalse(result["publication_started"])
         self.assertFalse(result["published"])
 
@@ -500,7 +501,7 @@ class ProtectedPublisherTests(unittest.TestCase):
         self.assertEqual([
             "read exact inputs", "read definition", "read approvals", "check run artifacts", "reconstruct graph",
             "read attestation", "verify exact attestation", "seal v4", "verify v4", "verify v4", "authorize", "exchange",
-            "check tag", "check release", "get NuGet index", "check NuGet",
+            "check tag", "check release", "check draft releases", "get NuGet index", "check NuGet",
             "upload run-bound marker", "receive marker acknowledgment", "create GitHub draft",
             *(f"upload {name}" for name in sorted(assets)),
             "push exact NuGet package", "verify NuGet", "publish GitHub draft", "verify tag", "retain terminal evidence",

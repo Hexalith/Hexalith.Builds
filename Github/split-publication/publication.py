@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import secrets
 import socket
+import time
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
@@ -37,6 +39,7 @@ from handoff import durable_asset_names
 
 
 NUGET_INDEX = "https://api.nuget.org/v3/index.json"
+NUGET_PUSH = "https://www.nuget.org/api/v2/package"
 NUGET_HOSTS = frozenset({"api.nuget.org", "www.nuget.org", "globalcdn.nuget.org"})
 GITHUB_API = "https://api.github.com"
 ARTIFACT_REDIRECT_EXACT_HOSTS = frozenset(
@@ -70,6 +73,9 @@ class Transport:
 class UrllibTransport(Transport):
     """Platform HTTP client that does not follow redirects."""
 
+    def __init__(self, limit: int = 512 * 1024 * 1024) -> None:
+        self.limit = limit
+
     def request(self, method: str, url: str, headers: dict[str, str], body: bytes | None) -> Response:
         import urllib.error
         import urllib.request
@@ -82,9 +88,10 @@ class UrllibTransport(Transport):
         request = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
             with opener.open(request, timeout=60) as response:
-                return Response(response.status, dict(response.headers), response.read())
+                return Response(response.status, dict(response.headers), _read_limited(response, self.limit))
         except urllib.error.HTTPError as error:
-            return Response(error.code, dict(error.headers), error.read())
+            with error:
+                return Response(error.code, dict(error.headers), _read_limited(error, self.limit))
 
 
 def gate_allows(value: str | None) -> bool:
@@ -410,27 +417,119 @@ def execute_publication(
     mark_started: Callable[[], None],
     fixed_release_record: Callable[[int], None] | None = None,
 ) -> dict[str, Any]:
-    """Publish exact bytes after the caller has set the publication-started marker."""
+    """Run the legacy in-process probe, acknowledgment and writer contract."""
+
+    destinations = probe_publication(
+        transport=transport, token=token, repository_slug=repository_slug, plan=plan, packages=packages,
+    )
+    mark_started()
+    return write_publication(
+        transport=transport, token=token, nuget_api_key=nuget_api_key, repository_slug=repository_slug,
+        candidate=candidate, plan=plan, notes=notes, packages=packages, assets=assets, destinations=destinations,
+        fixed_release_record=fixed_release_record,
+    )
+
+
+def probe_publication(
+    *,
+    transport: Transport,
+    token: str,
+    repository_slug: str,
+    plan: dict[str, Any],
+    packages: list[tuple[str, str, bytes]],
+    include_drafts: bool = False,
+) -> dict[str, str]:
+    """Read fresh destinations without giving any service the NuGet key."""
 
     owner, repository = repository_slug.split("/", 1)
-    tag_probe = transport.request("GET", f"{GITHUB_API}/repos/{owner}/{repository}/git/ref/tags/{plan['tag']}", _github_headers(token), None)
+    github_headers = _github_headers(token)
+    fresh = {"cache-control": "no-cache"} if include_drafts else {}
+    github_headers.update(fresh)
+    tag_probe = transport.request("GET", f"{GITHUB_API}/repos/{owner}/{repository}/git/ref/tags/{plan['tag']}", github_headers, None)
     if tag_probe.status != 404:
         raise ContractError("publication tag already exists")
-    release_probe = transport.request("GET", f"{GITHUB_API}/repos/{owner}/{repository}/releases/tags/{plan['tag']}", _github_headers(token), None)
+    release_probe = transport.request("GET", f"{GITHUB_API}/repos/{owner}/{repository}/releases/tags/{plan['tag']}", github_headers, None)
     if release_probe.status != 404:
         raise ContractError("publication release already exists")
-    index = transport.request("GET", NUGET_INDEX, {"accept": "application/json"}, None)
+    if include_drafts:
+        _verify_no_draft_release(transport, token, repository_slug, plan["tag"])
+    index = transport.request("GET", NUGET_INDEX, {"accept": "application/json", **fresh}, None)
     if index.status != 200:
         raise ContractError("NuGet v3 index is unavailable")
     resources = nuget_resources(index.body)
-    for package_id, package_name, _payload in packages:
-        version = plan["version"].lower()
-        content = resources["content"].rstrip("/") + f"/{package_id.lower()}/{version}/{package_id.lower()}.{version}.nupkg"
+    for package_id, _package_name, _payload in packages:
+        content = _package_content(resources["content"], package_id, plan["version"])
         _nuget_url(content)
-        existing = transport.request("GET", content, {}, None)
+        existing = transport.request("GET", content, fresh, None)
         if existing.status != 404:
             raise ContractError(f"NuGet version {plan['version']} already exists for {package_id}")
-    mark_started()
+    return resources
+
+
+def _verify_no_draft_release(transport: Transport, token: str, slug: str, tag: str) -> None:
+    # Releases by tag omits drafts. Only the authenticated push-capable
+    # caller can see them in this list. Build each page URL ourselves.
+    for page in range(1, 101):
+        response = transport.request(
+            "GET", f"{GITHUB_API}/repos/{slug}/releases?per_page=100&page={page}",
+            {**_github_headers(token), "cache-control": "no-cache"}, None,
+        )
+        if response.status != 200:
+            raise ContractError("GitHub draft release collision probe failed")
+        rows = json.loads(response.body)
+        if not isinstance(rows, list) or len(rows) > 100:
+            raise ContractError("GitHub release list page is malformed")
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("tag_name"), str) or type(row.get("draft")) is not bool:
+                raise ContractError("GitHub release list entry is malformed")
+            if row["tag_name"] == tag:
+                raise ContractError("publication release or draft already exists")
+        if len(rows) < 100:
+            return
+    raise ContractError("GitHub draft release collision probe exceeded the page ceiling")
+
+
+def _package_multipart(payload: bytes) -> tuple[str, bytes]:
+    """Wrap the original .nupkg as the first and only multipart item."""
+
+    while True:
+        boundary = secrets.token_hex(24)
+        if boundary.encode("ascii") not in payload:
+            break
+    header = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="package"; filename="package.nupkg"\r\n'
+        'Content-Type: application/octet-stream\r\n\r\n'
+    ).encode("ascii")
+    return f"multipart/form-data; boundary={boundary}", header + payload + f"\r\n--{boundary}--\r\n".encode("ascii")
+
+
+def validate_hosted_destinations(resources: dict[str, str]) -> dict[str, str]:
+    destinations = expect_members(resources, {"publish", "content"}, "hosted NuGet destinations")
+    if expect_string(destinations["publish"], "NuGet publish resource") not in {NUGET_PUSH, NUGET_PUSH + "/"}:
+        raise ContractError("NuGet published an unexpected package push endpoint")
+    _nuget_url(expect_string(destinations["content"], "NuGet content resource"))
+    return destinations
+
+
+def write_publication(
+    *,
+    transport: Transport,
+    token: str,
+    nuget_api_key: str,
+    repository_slug: str,
+    candidate: str,
+    plan: dict[str, Any],
+    notes: str,
+    packages: list[tuple[str, str, bytes]],
+    assets: list[tuple[str, bytes]],
+    destinations: dict[str, str],
+    fixed_release_record: Callable[[int], None] | None = None,
+    multipart_nuget: bool = False,
+) -> dict[str, Any]:
+    """Write exact bytes to the destinations already probed and acknowledged."""
+
+    resources = validate_hosted_destinations(destinations) if multipart_nuget else destinations
+    owner, repository = repository_slug.split("/", 1)
     release_name = plan.get("release_name") or plan["version"]
     created = transport.request(
         "POST",
@@ -472,19 +571,26 @@ def execute_publication(
         if uploaded.status not in (200, 201):
             raise ContractError(f"GitHub Release asset {name} was not uploaded")
     for package_id, package_name, payload in packages:
+        content_type, body = _package_multipart(payload) if multipart_nuget else ("application/octet-stream", payload)
+        push_headers = {"X-NuGet-ApiKey": nuget_api_key, "content-type": content_type}
+        if multipart_nuget:
+            push_headers["X-NuGet-Protocol-Version"] = "4.1.0"
         pushed = transport.request(
             "PUT",
             resources["publish"],
-            {"X-NuGet-ApiKey": nuget_api_key, "content-type": "application/octet-stream"},
-            payload,
+            push_headers,
+            body,
         )
         if pushed.status not in (200, 201, 202):
             raise ContractError(f"NuGet package {package_name} was not accepted")
-        content = resources["content"].rstrip("/") + f"/{package_id.lower()}/{plan['version'].lower()}/{package_id.lower()}.{plan['version'].lower()}.nupkg"
-        verified = transport.request("GET", content, {}, None)
-        if verified.status != 200:
-            raise ContractError(f"published NuGet package {package_name} could not be read back")
-        compare_repository_signed_package(payload, verified.body)
+        if not multipart_nuget:
+            content = _package_content(resources["content"], package_id, plan["version"])
+            verified = transport.request("GET", content, {}, None)
+            if verified.status != 200:
+                raise ContractError(f"published NuGet package {package_name} could not be read back")
+            compare_repository_signed_package(payload, verified.body)
+    if multipart_nuget:
+        _verify_hosted_packages(transport, resources["content"], plan["version"], packages)
     published = transport.request(
         "PATCH",
         f"{GITHUB_API}/repos/{owner}/{repository}/releases/{release_id}",
@@ -500,6 +606,39 @@ def execute_publication(
     if tag_document.get("object", {}).get("sha") != candidate:
         raise ContractError("published tag does not resolve to the authenticated candidate")
     return {"github_release_id": release_id, "published": True}
+
+
+def _package_content(base: str, package_id: str, version: str) -> str:
+    name = package_id.lower()
+    version = version.lower()
+    return base.rstrip("/") + f"/{name}/{version}/{name}.{version}.nupkg"
+
+
+def _verify_hosted_packages(
+    transport: Transport, content_base: str, version: str, packages: list[tuple[str, str, bytes]],
+) -> None:
+    """Allow NuGet indexing to catch up without retrying any product write."""
+
+    pending = packages
+    deadline = time.monotonic() + 15 * 60
+    for attempt in range(91):
+        missing = []
+        for package_id, name, payload in pending:
+            content = _package_content(content_base, package_id, version)
+            response = transport.request("GET", content, {"cache-control": "no-cache"}, None)
+            if response.status == 404:
+                missing.append((package_id, name, payload))
+            elif response.status == 200:
+                compare_repository_signed_package(payload, response.body)
+            else:
+                raise ContractError(f"published NuGet package {name} could not be read back")
+        if not missing:
+            return
+        remaining = deadline - time.monotonic()
+        if attempt == 90 or remaining <= 0:
+            raise ContractError("published NuGet packages did not become readable before the indexing deadline")
+        pending = missing
+        time.sleep(min(10, remaining))
 
 
 def _github_headers(token: str) -> dict[str, str]:
@@ -532,34 +671,28 @@ def _assert_public_ips(ips: list[str], host: str) -> None:
             raise ContractError(f"artifact redirect host {host!r} resolved to non-public IP {raw_ip}")
 
 
-def download_archive(url: str, token: str, limit: int = 512 * 1024 * 1024) -> bytes:
-    """Download one raw archive, following at most one credential-free HTTP 302 redirect."""
+def download_archive(
+    url: str,
+    token: str,
+    limit: int = 512 * 1024 * 1024,
+    *,
+    transport: Transport | None = None,
+    resolve_host: Callable[[str], list[str]] = _resolve_public_ips,
+) -> bytes:
+    """Download one bounded archive, stripping credentials from the storage hop."""
 
-    import urllib.error
-    import urllib.request
-
-    class _NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, request, file_pointer, code, message, headers, new_url):
-            return None
-
-    opener = urllib.request.build_opener(_NoRedirect)
-    primary = urllib.request.Request(url, headers=artifact_request_headers(token), method="GET")
-    try:
-        with opener.open(primary, timeout=60) as response:
-            return _read_limited(response, limit)
-    except urllib.error.HTTPError as error:
-        if error.code != 302:
-            raise ContractError(f"artifact download failed with HTTP {error.code}") from error
-        redirected, headers = redirected_artifact_request(
-            error.headers.get("Location", ""),
-            resolve_host=_resolve_public_ips,
-        )
-        secondary = urllib.request.Request(redirected, headers=headers, method="GET")
-        try:
-            with opener.open(secondary, timeout=60) as response:
-                return _read_limited(response, limit)
-        except urllib.error.HTTPError as redirected_error:
-            raise ContractError("artifact redirect did not return the archive") from redirected_error
+    client = transport if transport is not None else UrllibTransport(limit)
+    response = client.request("GET", url, artifact_request_headers(token), None)
+    if response.status == 302:
+        redirected, headers = redirected_artifact_request(response.headers.get("location", ""), resolve_host=resolve_host)
+        response = client.request("GET", redirected, headers, None)
+        if response.status != 200:
+            raise ContractError("artifact redirect did not return the archive")
+    if response.status != 200:
+        raise ContractError(f"artifact download failed with HTTP {response.status}")
+    if len(response.body) > limit:
+        raise ContractError(f"artifact download exceeded the {limit}-byte ceiling")
+    return response.body
 
 
 def _read_limited(response, limit: int) -> bytes:

@@ -124,17 +124,42 @@ absence for a verified CI copy. For verified absence, use a null digest and
 pass the independently acquired `run`, `head_sha`, and `artifact_names` under
 `ci_absence`.
 
-This candidate deliberately has no hosted credential exchange or start-marker
-receipt adapter. The hosted publisher action fails closed and uploads terminal
-evidence if its sink is available. Tests bind only offline service doubles
-to the protected publisher, and exercise the real writer's transport contract
-without any external writes. They do not establish AD-16 policy admission,
-G-8 approval, or hosted platform qualification. The AD-17 helper identity is
-the canonical filename-to-SHA-256 mapping for the fixed publisher action
+Run the protected publisher on a GitHub-hosted Linux runner in the
+caller-selected protected production job. Grant that job `actions: read`
+for authenticated marker readback, `contents: write` for draft visibility
+and publication, and `id-token: write` for NuGet Trusted Publishing. The
+NuGet account is authorized by the prior-base policy, not by a mutable
+variable. Keep the candidate as data and acquire the archive digest, raw CI
+handoff, Git objects, approval responses and complete artifact inventory
+through caller-controlled steps. The action refreshes the artifact listing
+before requesting OIDC so stale caller data cannot authorize a replay.
+
+The pinned NuGet login runs only after exact-byte verification, sealing and
+authorization. It passes the temporary key through the runner's protected
+step-output mechanism. The publisher keeps the key out of its state, logs,
+and evidence and sends it only with the NuGet package push. After login it
+checks tags, releases (including drafts), and NuGet package destinations.
+A concurrent external push may not be visible to the probe until NuGet
+indexes it. A push conflict still fails publication. The action uploads
+`publication-started.json` as a separate, create-only artifact. The writer
+requires the exact upload's authenticated metadata, run and candidate
+binding, ZIP digest and marker bytes. Artifact storage redirects are
+credential-free. Terminal evidence is uploaded separately even when a step
+fails, if the runner and artifact service are still available.
+
+The offline proof runs the real composite mappings and shell entry points
+with fake login, artifact upload, metadata and archive readback, and product
+transport. It exercises the successful path and verifies that unacknowledged
+starts never write. It does not establish AD-16 policy admission, G-8 approval,
+or hosted platform qualification. The AD-17 helper identity is the
+canonical filename-to-SHA-256 mapping for the fixed publisher action
 directory. The shared runtime and pinned Sigstore verifier are distinct blobs
 in the same Builds revision.
 
+The composite proof uses the same PyYAML dependency as the Builds CI test
+runner. With that dependency available, run the focused or full suite.
+
 ```bash
-run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s Github/split-publication/tests -p test_protected_publisher.py -v
+run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s Github/split-publication/tests -p 'test*publisher*.py' -v
 run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s Github/split-publication/tests -v
 ```

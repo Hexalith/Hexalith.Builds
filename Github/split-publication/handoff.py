@@ -37,6 +37,9 @@ CI_HANDOFF_SCHEMA = "hexalith.dependency-release-handoff.v1"
 VERIFICATION_HANDOFF_SCHEMA = "hexalith.release-verification-handoff.v3"
 DEFERRED_HANDOFF_SCHEMA = "hexalith.release-verification-handoff-deferred.v1"
 PUBLICATION_STARTED_SCHEMA = "hexalith.publication-started.v1"
+PUBLICATION_STARTED_NAME = "publication-started.json"
+MARKER_ARCHIVE_LIMIT = 128 * 1024
+MARKER_LIMIT = 16 * 1024
 PUBLISHER_RESULT_SCHEMA = "hexalith.publisher-result.v1"
 RELEASE_DIRECT_JOBS = (
     "verify-source",
@@ -205,6 +208,20 @@ def build_publication_started(value: dict[str, Any]) -> dict[str, Any]:
         "tag": tag,
         "started_at": expect_timestamp(doc["started_at"], "publication-started started_at"),
     }
+
+
+def authenticate_marker_archive(archive: bytes, expected_sha256: str) -> tuple[bytes, dict[str, Any]]:
+    """Authenticate and decode the sole permissible member of a marker upload."""
+
+    if len(archive) > MARKER_ARCHIVE_LIMIT:
+        raise ContractError("publication-started archive exceeds its size ceiling")
+    if sha256_bytes(archive) != expect_sha256(expected_sha256, "authenticated marker archive digest"):
+        raise ContractError("publication-started archive does not match its authenticated digest")
+    members = scan_archive(archive, max_members=1, max_member_uncompressed=MARKER_LIMIT)
+    if len(members) != 1 or members[0].name != PUBLICATION_STARTED_NAME:
+        raise ContractError("marker archive must contain only publication-started.json")
+    raw = members[0].payload
+    return raw, build_publication_started(parse_json(raw, "publication-started", max_bytes=MARKER_LIMIT))
 
 
 def build_publisher_result(value: dict[str, Any]) -> dict[str, Any]:
@@ -518,12 +535,7 @@ def emit_authenticated_handoff(
     if (marker_coordinate is None) != (marker_archive is None):
         raise ContractError("v3 publication-started artifact and exact marker must be paired")
     if marker_archive is not None:
-        if sha256_bytes(marker_archive) != marker_coordinate["archive_sha256"]:
-            raise ContractError("v3 publication-started archive does not match its authenticated digest")
-        members = scan_archive(marker_archive)
-        if len(members) != 1 or members[0].name != "publication-started.json":
-            raise ContractError("v3 marker archive must contain only publication-started.json")
-        marker = build_publication_started(parse_json(members[0].payload, "publication-started", max_bytes=16 * 1024))
+        _, marker = authenticate_marker_archive(marker_archive, marker_coordinate["archive_sha256"])
         if (
             marker["release_run"] != release_run
             or marker["candidate"] != candidate
