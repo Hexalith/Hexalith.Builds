@@ -11,7 +11,7 @@ workflows in consuming repositories (e.g. `Hexalith.Tenants`).
 | Input             | Required | Default  | Description |
 |-------------------|----------|----------|-------------|
 | `version`         | No       | `1.19.1` | Dapr CLI version to install and the legacy runtime fallback. |
-| `runtime-version` | No       | `1.19.2` | Dapr runtime version used by `dapr init`. An explicit `version` alone still selects both. |
+| `runtime-version` | No       | `1.19.3` | Dapr runtime version used by `dapr init`. An explicit `version` alone still selects both. |
 
 ## Behavior
 

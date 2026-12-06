@@ -38,7 +38,7 @@
     <HexalithProjectsVersion Condition="'$(HexalithProjectsVersion)' == ''">2.2.0</HexalithProjectsVersion>
     <HexalithAspireHostingDaprVersion>17.0.0-preview.1.261120-0454</HexalithAspireHostingDaprVersion>
     <HexalithAspireAppHostSdkVersion>17.0.1</HexalithAspireAppHostSdkVersion>
-    <HexalithDaprRuntimeVersion>1.19.2</HexalithDaprRuntimeVersion>
+    <HexalithDaprRuntimeVersion>1.19.3</HexalithDaprRuntimeVersion>
     <HexalithDaprCliVersion>1.19.1</HexalithDaprCliVersion>
     <HexalithRedisImage>docker.io/library/redis</HexalithRedisImage>
     <HexalithRedisImageTag>7.4-alpine</HexalithRedisImageTag>

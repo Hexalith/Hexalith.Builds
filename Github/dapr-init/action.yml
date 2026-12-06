@@ -24,7 +24,7 @@ runs:
       uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
       env:
         DAPR_DEFAULT_IMAGE_REGISTRY: ghcr
-        DAPR_RUNTIME_VERSION: ${{ inputs.runtime-version || inputs.version || '1.19.2' }}
+        DAPR_RUNTIME_VERSION: ${{ inputs.runtime-version || inputs.version || '1.19.3' }}
         GITHUB_TOKEN: ${{ github.token }}
       with:
         timeout_minutes: 5

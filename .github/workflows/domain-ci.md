@@ -6,7 +6,7 @@ modules. It factors the common skeleton: checkout with submodules, .NET SDK from
 consumer validation, Dapr bootstrap, multi-tier tests, optional coverage gate,
 and artifact upload.
 
-`dapr-version` and `dapr-runtime-version` default to CLI `1.19.1` and runtime `1.19.2`.
+`dapr-version` and `dapr-runtime-version` default to CLI `1.19.1` and runtime `1.19.3`.
 Both values are passed to every Dapr bootstrap tier. The catalog selects the Dapr .NET packages separately.
 
 The [1.19.2 runtime qualification](../../docs/dapr-runtime-1.19.2.md) records the native services and EventStore tests exercised on Linux x64.
