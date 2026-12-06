@@ -202,6 +202,69 @@ class PreparedInputTests(unittest.TestCase):
             with self.assertRaisesRegex(PipelineError, "no source-selected project reference"):
                 debug.prove_source_selection(self.workspace, test, source_graph, dependencies, has_source_only=True)
 
+    def test_dapr_cli_version_allows_trailing_whitespace_only(self):
+        manifest = []
+        settings = {
+            "nodeImage": "docker.io/library/node@sha256:" + "a" * 64,
+            "sqlImage": "docker.io/library/sql@sha256:" + "b" * 64,
+            "runtimeImages": ["docker.io/library/runtime@sha256:" + "c" * 64],
+        }
+        out_dir = self.root / "out"
+        out_dir.mkdir()
+        tools_dir = out_dir / "tools"
+        tools_dir.mkdir()
+        dapr_bin = tools_dir / "dapr"
+        dapr_bin.write_bytes(b"#!/bin/sh\n")
+        dapr_bin.chmod(0o700)
+        with (
+            patch.object(rollout, "require_native_tools"),
+            patch("qualification_tools.read_manifest", return_value=manifest),
+            patch("qualification_tools.stage", return_value={"directory": str(tools_dir)}),
+            patch("ci_environment.dapr_versions", return_value=("1.19.3", "1.19.1")),
+            patch("ci_environment.download_dapr_cli", return_value=(dapr_bin, "1.19.3")),
+            patch.object(rollout, "docker_image", return_value={"id": "sha256:" + "d" * 64}),
+        ):
+            def fake_native(_root, args, _timeout=20):
+                if args[-1] == "--version":
+                    return "CLI version: 1.19.1 \nRuntime version: 1.19.3"
+                return ""
+            with patch.object(rollout, "native", side_effect=fake_native):
+                result = rollout.build_rollout(self.workspace, settings, out_dir, shared_dapr=False)
+                self.assertIn("dapr", result["tools"])
+            def wrong_native(_root, args, _timeout=20):
+                if args[-1] == "--version":
+                    return "CLI version: 1.19.10 \nRuntime version: 1.19.3"
+                return ""
+            with patch.object(rollout, "native", side_effect=wrong_native):
+                with self.assertRaisesRegex(PipelineError, "Dapr CLI reported a different version"):
+                    rollout.build_rollout(self.workspace, settings, out_dir, shared_dapr=False)
+
+    def test_prepare_inputs_accepts_crlf_checkout_of_committed_ci_declaration(self):
+        import ci_environment
+        repo = self.root / "crlf-repo"
+        repo.mkdir()
+        subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.invalid"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
+        (repo / ".github").mkdir()
+        cfg = repo / ".github/hexalith-ci.json"
+        lf_bytes = b"{\n  \"solution\": \"App.slnx\"\n}\n"
+        cfg.write_bytes(lf_bytes)
+        subprocess.run(["git", "-C", str(repo), "add", ".github/hexalith-ci.json"], check=True)
+        subprocess.run(["git", "-C", str(repo), "commit", "-qm", "chore: initial"], check=True)
+        cfg.write_bytes(lf_bytes.replace(b"\n", b"\r\n"))
+        fake_prepared = type("P", (), {"solution": "App.slnx", "document": {}})()
+        with (
+            patch.object(sys, "argv", ["ci_environment.py", "--workspace", str(repo), "--phase", "prepare-inputs", "--solution", "App.slnx"]),
+            patch("ci_pipeline.prepare_config", return_value=fake_prepared),
+            patch("ci_rollout.prepare") as mock_prepare,
+        ):
+            self.assertEqual(0, ci_environment.main())
+            mock_prepare.assert_called_once()
+        cfg.write_bytes(lf_bytes.replace(b"App.slnx", b"Other.slnx"))
+        with patch.object(sys, "argv", ["ci_environment.py", "--workspace", str(repo), "--phase", "prepare-inputs", "--solution", "App.slnx"]):
+            self.assertEqual(1, ci_environment.main())
+
 
 if __name__ == "__main__":
     unittest.main()

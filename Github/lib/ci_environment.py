@@ -828,7 +828,15 @@ def main() -> int:
                 config = root / ".github/hexalith-ci.json"
                 relative = config.relative_to(workspace).as_posix()
                 expected = git(workspace, "rev-parse", f"HEAD:{relative}")
-                if config.resolve() != config or git(workspace, "hash-object", "--no-filters", "--", relative) != expected:
+                committed = subprocess.run(
+                    ["git", "-C", str(workspace), "cat-file", "blob", expected],
+                    capture_output=True, check=True,
+                ).stdout
+                try:
+                    raw = config.read_bytes()
+                except OSError as error:
+                    raise PipelineError("prepared inputs require the exact committed CI declaration") from error
+                if config.resolve() != config or (raw != committed and raw.replace(b"\r\n", b"\n") != committed):
                     raise PipelineError("prepared inputs require the exact committed CI declaration")
                 prepared = prepare_config(workspace, repository=os.environ.get("GITHUB_REPOSITORY", ""),
                                           module_root=args.module_root)

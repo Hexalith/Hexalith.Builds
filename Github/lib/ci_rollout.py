@@ -157,7 +157,7 @@ def build_rollout(root: Path, settings: dict, directory: Path, *, shared_dapr: b
         if installed != runtime:
             raise PipelineError("Dapr catalog runtime identity changed")
         binary.chmod(0o500)
-    if f"CLI version: {cli}" not in native(root, [str(binary), "--version"]).splitlines():
+    if f"CLI version: {cli}" not in [line.strip() for line in native(root, [str(binary), "--version"]).splitlines()]:
         raise PipelineError("Dapr CLI reported a different version")
     tools["dapr"] = {"path": binary.relative_to(directory).as_posix(), "sha256": file_digest(binary)}
     images = {}
