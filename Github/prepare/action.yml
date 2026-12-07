@@ -154,13 +154,13 @@ runs:
         CI_PREPARE_ADDITIONAL_TEST_PROJECTS: ${{ inputs.additional-test-projects }}
       run: '& "$env:GITHUB_ACTION_PATH/prepare_windows.ps1" -Phase Validate'
 
-    - name: Validate additional .NET 11 SDK
+    - name: Validate additional .NET SDK
       if: inputs.additional-sdk-version != ''
       shell: bash
       env:
         ADDITIONAL_SDK: ${{ inputs.additional-sdk-version }}
       run: |
-        [[ "$ADDITIONAL_SDK" =~ ^11\.0\.[0-9]{3}$ ]] || { echo 'Select an exact .NET 11 SDK.' >&2; exit 1; }
+        [[ "$ADDITIONAL_SDK" =~ ^(10|11)\.0\.[0-9]{3}$ ]] || { echo 'Select an exact .NET 10 or .NET 11 SDK.' >&2; exit 1; }
 
     - name: Set up Linux module SDK
       if: runner.os == 'Linux' && steps.linux.outputs.solution != 'none'

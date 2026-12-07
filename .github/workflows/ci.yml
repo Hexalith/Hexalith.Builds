@@ -12,7 +12,7 @@ on:
         type: string
         default: ''
       additional-sdk-version:
-        description: Optional additional stable .NET 11 SDK.
+        description: Optional additional stable .NET 10 or .NET 11 SDK.
         type: string
         default: ''
       job-timeout-minutes:
@@ -106,13 +106,13 @@ jobs:
         id: prepare
         uses: $/Github/ci-prepare
 
-      - name: Validate additional .NET 11 SDK
+      - name: Validate additional .NET SDK
         if: inputs.additional-sdk-version != ''
         shell: bash
         env:
           ADDITIONAL_SDK: ${{ inputs.additional-sdk-version }}
         run: |
-          [[ "$ADDITIONAL_SDK" =~ ^11\.0\.[0-9]{3}$ ]] || { echo 'Select an exact .NET 11 SDK.' >&2; exit 1; }
+          [[ "$ADDITIONAL_SDK" =~ ^(10|11)\.0\.[0-9]{3}$ ]] || { echo 'Select an exact .NET 10 or .NET 11 SDK.' >&2; exit 1; }
 
       - name: Setup module SDK
         if: steps.prepare.outputs.solution != 'none'
