@@ -224,7 +224,9 @@ def authenticate(git, api, values, directory, workflow_ref, *, registry=Registry
                  environment=os.environ):
     validate_source(git, values)
     files, policies, package_paths = {}, {}, {}
-    is_memories = api.repository == memories.REPOSITORY
+    has_companion = any(values.get(key) for key in
+                        ("artifact-attempt", "companion-id", "companion-digest", "receipt-id", "receipt-digest"))
+    is_memories = api.repository == memories.REPOSITORY and has_companion
     recovery = is_memories and bool(values.get("receipt-id"))
     if is_memories:
         if not recovery and values["sha"] != environment.get("GITHUB_SHA"):
@@ -604,18 +606,19 @@ def main():
             values = handoff(os.environ)
             api = PublishApi(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", ""),
                              os.environ.get("GITHUB_API_URL", "https://api.github.com"))
-            if api.repository == memories.REPOSITORY:
+            has_companion = any(os.environ.get("RELEASE_" + key) for key in
+                                ("ARTIFACT_ATTEMPT", "COMPANION_ID", "COMPANION_DIGEST", "RECEIPT_ID", "RECEIPT_DIGEST"))
+            if has_companion:
+                if api.repository != memories.REPOSITORY:
+                    raise ReleaseError("Memories companion contract is repository-scoped")
                 values.update(pair_input(os.environ))
                 memories.identity(values)
                 receipt_input(values)
-            elif any(os.environ.get("RELEASE_" + key) for key in
-                     ("ARTIFACT_ATTEMPT", "COMPANION_ID", "COMPANION_DIGEST", "RECEIPT_ID", "RECEIPT_DIGEST")):
-                raise ReleaseError("Memories companion contract is repository-scoped")
             (directory / "git").mkdir()
             git = Git.fetch(directory / "git", api.repository)
             def authenticated(identity):
                 state["document"] = outcome_document(identity["sha"], "failed", identity["version"])
-                if api.repository == memories.REPOSITORY and not identity.get("receipt-id"):
+                if api.repository == memories.REPOSITORY and identity.get("companion-id") and not identity.get("receipt-id"):
                     state["failure-receipt"] = memories.identity(identity)
                 write_state(directory, state)
             authenticate(git, api, values, directory, os.environ.get("GITHUB_WORKFLOW_REF", ""), authenticated=authenticated)

@@ -478,11 +478,11 @@ def create_draft(git, api, *, sha, version, artifact_id, digest, run_id, notes,
     last_tag = strict_successor(git, sha, version)
     if not git.ancestor(sha, "refs/heads/main"):
         raise ReleaseError("release source is not an ancestor of main")
-    from memories_release import (REPOSITORY, PRODUCTION_WORKFLOW, destination_preflight, production_protection,
-                                  prove_current_source, verify_pair)
-    if api.repository == REPOSITORY:
-        if pair is None:
-            raise ReleaseError("Memories draft requires both authenticated artifacts")
+    if pair is not None:
+        from memories_release import (REPOSITORY, PRODUCTION_WORKFLOW, destination_preflight, production_protection,
+                                      prove_current_source, verify_pair)
+        if api.repository != REPOSITORY:
+            raise ReleaseError("Memories companion contract is repository-scoped")
         pair = {**pair, "artifact-id": str(artifact_id), "artifact-digest": digest, "artifact-run": str(run_id),
                 "sha": sha, "version": version}
         inventory = verify_pair(git, api, pair, workflow=PRODUCTION_WORKFLOW,
@@ -491,8 +491,6 @@ def create_draft(git, api, *, sha, version, artifact_id, digest, run_id, notes,
         production_protection(api)
         destination_preflight(api, {**pair, "inventory": inventory}, username=registry_username, password=registry_password)
     else:
-        if pair is not None:
-            raise ReleaseError("Memories companion contract is repository-scoped")
         metadata = api.get(f"/repos/{api.repository}/actions/artifacts/{artifact_id}", deadline=api.clock() + 120)
         artifact_metadata(metadata, artifact_id=artifact_id, run_id=run_id, digest=digest, sha=sha)
         inventory = artifact_inventory(api.artifact_bytes(artifact_id), sha=sha, version=version,

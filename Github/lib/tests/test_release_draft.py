@@ -935,6 +935,52 @@ class MemoriesPairTests(unittest.TestCase):
                     digest=self.values["artifact-digest"], run_id=123, notes="No write", pair=self.values, run_attempt="1")
         self.assertEqual(self.read, [])
 
+    def test_adopted_memories_without_companion_uses_standard_draft_and_publish(self):
+        import release_publish as pub
+        created = []
+        bot = {"login": "github-actions[bot]"}
+        def post_draft(payload):
+            created.append(payload)
+            return {"id": 901, "draft": True, "prerelease": False, "author": bot,
+                    "tag_name": payload["tag_name"], "target_commitish": payload["target_commitish"],
+                    "body": payload["body"]}
+        self.api.post_draft = post_draft
+        self.api.pages = lambda path, **_k: []
+        self.api.get = lambda path, **_k: (
+            {"id": 456, "name": "release", "digest": self.values["artifact-digest"], "expired": False,
+             "expires_at": "2099-01-01T00:00:00Z", "workflow_run": {"id": 123, "head_sha": self.sha}}
+            if path == f"/repos/{self.memories.REPOSITORY}/actions/artifacts/456"
+            else {"id": 123, "status": "in_progress", "conclusion": None, "event": "workflow_dispatch",
+                  "head_branch": "main", "head_sha": self.sha, "path": self.memories.PRODUCTION_WORKFLOW}
+            if path == f"/repos/{self.memories.REPOSITORY}/actions/runs/123"
+            else {"id": 901, "draft": True, "prerelease": False, "author": bot, "tag_name": "v" + VERSION,
+                  "target_commitish": self.sha, "body": created[0]["body"]}
+            if path == f"/repos/{self.memories.REPOSITORY}/releases/901"
+            else []
+            if path == f"/repos/{self.memories.REPOSITORY}/git/matching-refs/tags/v{VERSION}"
+            else (_ for _ in ()).throw(AssertionError(f"unexpected GET {path}")))
+        self.api.artifact_bytes = lambda artifact_id: self.payloads[456] if artifact_id == 456 else self.fail(str(artifact_id))
+        self.api.status = lambda path, **_k: 404
+        self.git.ancestor = lambda *_: True
+        self.git.run = lambda *args: type("R", (), {"stdout": b"v2.3.4\n"})()
+        emitted = []
+        with patch.object(draft, "strict_successor", return_value="v2.3.4"):
+            handoff = draft.create_draft(self.git, self.api, sha=self.sha, version=VERSION, artifact_id=456,
+                digest=self.values["artifact-digest"], run_id=123, notes="Adopted Memories release",
+                refresh=lambda *_a: None, emit=emitted.append, pair=None)
+        self.assertEqual(handoff["draft-id"], "901")
+        self.assertNotIn("companion-id", handoff)
+        self.assertNotIn(draft.COMPANION_MARKER, created[0]["body"])
+        with tempfile.TemporaryDirectory() as staging, patch.object(pub, "validate_source"):
+            class FakeRegistry:
+                def __init__(self, *_a): pass
+                def preflight(self, *_a): pass
+            values = pub.authenticate(self.git, self.api, {**handoff, "last-tag": "v2.3.4"}, Path(staging),
+                f"{self.memories.REPOSITORY}/{self.memories.PRODUCTION_WORKFLOW}@refs/heads/main",
+                registry=FakeRegistry)
+        self.assertEqual(len(values["packages"]), 10)
+        self.assertEqual(len(values["containers"]), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

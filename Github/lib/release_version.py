@@ -184,7 +184,7 @@ def main():
             git_directory, plugin_directory = Path(directory) / "git", Path(directory) / "tools"
             git_directory.mkdir()
             plugin_directory.mkdir()
-            git = Git.fetch(git_directory, repository)
+            git = Git.fetch(git_directory, repository, history_only=True)
             result = compute_version(git, Plugins(plugin_directory), repository=repository, sha=sha,
                                      selection=selection, module_root=module_root)
             write_outputs(result)

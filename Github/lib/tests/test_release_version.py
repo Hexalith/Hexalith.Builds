@@ -228,6 +228,11 @@ class ReleaseVersionTests(unittest.TestCase):
         self.assertEqual("2.3.5", parsed["version"])
 
     def test_actual_composite_uses_frozen_objects_and_isolated_npm(self):
+        (self.source / "historical.txt").write_text("content unnecessary for release notes")
+        self.git("add", "historical.txt")
+        self.commit("docs: add historical file")
+        historical_blob = self.git("rev-parse", "HEAD:historical.txt")
+        self.git("config", "uploadpack.allowFilter", "true")
         self.git("tag", "v2.3.4")
         self.commit("fix: adapter frozen capability")
         sha = self.commit("refactor!: adapter breaking rework")
@@ -243,6 +248,11 @@ arguments=sys.argv[1:]
 if 'fetch' in arguments:
     arguments=[os.environ['TEST_REMOTE'] if arg.startswith('https://github.com/') else arg for arg in arguments]
     arguments=[arg.replace('protocol.file.allow=never','protocol.file.allow=always') for arg in arguments]
+    subprocess.run([{REAL_GIT!r},*arguments],check=True)
+    directory=arguments[arguments.index('-C')+1]
+    objects=subprocess.check_output([{REAL_GIT!r},'-C',directory,'rev-list','--objects','--all','--missing=print'])
+    assert ('?'+os.environ['TEST_HISTORICAL_BLOB']).encode() in objects.splitlines()
+    raise SystemExit(0)
 raise SystemExit(subprocess.call([{REAL_GIT!r},*arguments]))
 ''')
         wrapper.chmod(0o755)
@@ -258,7 +268,7 @@ raise SystemExit(subprocess.call([{REAL_GIT!r},*arguments]))
             output.write_text("")
             environment = dict(os.environ, PATH=str(bin_directory) + os.pathsep + os.environ["PATH"],
                 GITHUB_REPOSITORY=BUILDS, GITHUB_TOKEN="adapter-secret-marker", GITHUB_SHA="f" * 40,
-                GITHUB_OUTPUT=str(output), TEST_REMOTE=str(self.source))
+                GITHUB_OUTPUT=str(output), TEST_REMOTE=self.source.as_uri(), TEST_HISTORICAL_BLOB=historical_blob)
             for name in ("RELEASE_SHA", "RELEASE_RULES", "RELEASE_MODULE_ROOT"):
                 environment.pop(name, None)
             inputs = {"sha": sha, **({"release-rules": rules} if rules else {})}

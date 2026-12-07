@@ -198,10 +198,11 @@ class Git:
         return self.run("cat-file", "blob", sha + ":" + path).stdout
 
     @classmethod
-    def fetch(cls, directory, repository):
+    def fetch(cls, directory, repository, *, history_only=False):
         git = cls(directory)
         git.run("init", "--bare", "--template=")
         git.run("fetch", "--no-recurse-submodules", "--no-write-fetch-head",
+                *(["--filter=blob:none"] if history_only else []),
                 "https://github.com/" + repository + ".git",
                 "+refs/heads/main:refs/heads/main", "+refs/tags/*:refs/tags/*")
         return git
