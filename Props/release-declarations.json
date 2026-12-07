@@ -55,6 +55,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "e9c7fe584232f623b08729492f8f0ca9ea6722283e097abdcb81b3bec39d3496"
   },
+  "conversations/2.4.5": {
+    "repository": "Hexalith.Conversations",
+    "version": "2.4.5",
+    "commit": "08cf8cd4e80403e8486ff30b39e30fcc8864c4eb",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "e9c7fe584232f623b08729492f8f0ca9ea6722283e097abdcb81b3bec39d3496"
+  },
   "eventstore/5.4.0": {
     "repository": "Hexalith.EventStore",
     "version": "5.4.0",
@@ -164,6 +171,13 @@
     "repository": "Hexalith.Folders",
     "version": "2.6.1",
     "commit": "16a73a080c64ea6d72bd1e07e8003ab51907e4c9",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "bd3c5a501e95813c8fef795c6fd1e6d3bc12f9326b50012a0b2e22ce2008efbe"
+  },
+  "folders/2.6.2": {
+    "repository": "Hexalith.Folders",
+    "version": "2.6.2",
+    "commit": "17e4b2b3eba173933c0b536032a308233a825023",
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "bd3c5a501e95813c8fef795c6fd1e6d3bc12f9326b50012a0b2e22ce2008efbe"
   },
