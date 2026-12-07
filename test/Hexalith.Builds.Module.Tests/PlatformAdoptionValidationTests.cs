@@ -587,14 +587,8 @@ public sealed class PlatformAdoptionValidationTests
     [InlineData("await dapr.GetStateAsync<Order>(key: business.Create(storeName: \"BusinessStore\"), storeName: configuredName);", true)]
     [InlineData("await dapr.PublishEventAsync(@$\"pubsub\", topic, data);", false)]
     [InlineData("await dapr.PublishEventAsync(@$\"{componentName}\", topic, data);", true)]
-    public async Task DaprAuditUsesExecutableSyntaxAsync(string source, bool passes)
-    {
-        using PlatformAdoptionTestWorkspace workspace = await PlatformAdoptionTestWorkspace.CreateAsync().ConfigureAwait(true);
-        workspace.Write("src/Consumer.cs", source);
-        await workspace.TrackAsync().ConfigureAwait(true);
-        PlatformAdoptionValidationResult report = await workspace.ValidateAsync().ConfigureAwait(true);
-        report.Rows.Single(row => row.Requirement == "dapr-subscriptions").Passed.ShouldBe(passes);
-    }
+    public Task DaprAuditUsesExecutableSyntaxAsync(string source, bool passes)
+        => AssertSourceAuditAsync("src/Consumer.cs", source, "dapr-subscriptions", passes);
 
     /// <summary>Verifies declared Dapr configuration keys reject physical defaults in each supported format.</summary>
     /// <param name="format">The configuration format.</param>
@@ -943,13 +937,8 @@ public sealed class PlatformAdoptionValidationTests
     [InlineData("eng/check.cs", "var path = Path.Combine(repoRoot, \"../artifacts/Hexalith.Other\");", true)]
     [InlineData("eng/check.cs", "var path = Path.Combine(repoRoot, \"src/Hexalith.Sample\");", true)]
     [InlineData("eng/check.cs", "var text = \"Path.Join(root, \\\"../Hexalith.Builds\\\")\";", true)]
-    public async Task DependencyProbesRequireDependencyTargetsAsync(string path, string source, bool passes)
-    {
-        using PlatformAdoptionTestWorkspace workspace = await PlatformAdoptionTestWorkspace.CreateAsync().ConfigureAwait(true);
-        workspace.Write(path, source);
-        await workspace.TrackAsync().ConfigureAwait(true);
-        (await workspace.ValidateAsync().ConfigureAwait(true)).Rows.Single(row => row.Requirement == "dependency-selectors").Passed.ShouldBe(passes);
-    }
+    public Task DependencyProbesRequireDependencyTargetsAsync(string path, string source, bool passes)
+        => AssertSourceAuditAsync(path, source, "dependency-selectors", passes);
 
     /// <summary>Verifies imports cannot discover parent build files outside the active module.</summary>
     /// <param name="path">The importing build file.</param>
@@ -1320,6 +1309,31 @@ public sealed class PlatformAdoptionValidationTests
         PlatformAdoptionRow row = report.Rows.Single(row => row.Requirement == "declaration");
         row.File.ShouldBe("module/" + filename);
         row.Passed.ShouldBe(!missing);
+    }
+
+    private static async Task AssertSourceAuditAsync(string path, string source, string requirement, bool passes)
+    {
+        string root = CompositionTestFiles.CreateDirectory();
+        try
+        {
+            string file = Path.Combine(root, path);
+            _ = Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllTextAsync(file, source, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            IReadOnlyList<PlatformAdoptionRow> findings = PlatformAdoptionSourceAudit.Scan(
+                root, [path], [], [], requirement, TestContext.Current.CancellationToken);
+            if (passes)
+            {
+                findings.ShouldBeEmpty();
+            }
+            else
+            {
+                findings.ShouldContain(row => !row.Passed && row.Requirement == requirement && row.File == path);
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     private static JsonObject HostingRecord(string project) => new()
