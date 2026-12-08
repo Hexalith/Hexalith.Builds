@@ -273,6 +273,20 @@ authorized audit commit. Run the deterministic validator against the committed
 result. Neither local commit publishes packages, pushes a branch, changes
 Platform's gitlink or grants Platform tool acceptance.
 
+For an automated package-family PR, merge the reviewed head with a merge
+commit so the audited catalog revision stays in history. In GitHub's merge
+dialog, set the commit subject to the PR's linted Conventional Commit title
+and leave the body empty. The push guard validates the resulting commit too.
+Run `pwsh -NoProfile -File Tools/validate-package-version-audit.ps1` on
+the merged revision and check its Builds CI run before releasing it.
+
+For the McpCli 6.0.0 bootstrap, the catalog selects
+`Hexalith.McpCli.Abstractions` 6.0.0 for owner builds. The Platform file
+AppHost still resolves 5.0.2 with Tenants.Contracts and Tenants.Server 8.1.3
+and Parties.Contracts 4.0.3. After the compatible owner packages ship, select
+those releases in the catalog and check the package-mode AppHost's restored
+and runtime dependency graphs before recording adoption.
+
 ### MSBuild inspection
 
 Builds now targets .NET 11 and selects `Microsoft.Build`, `Microsoft.Build.Framework`
