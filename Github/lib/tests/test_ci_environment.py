@@ -1354,10 +1354,21 @@ class NativeAspireTests(unittest.TestCase):
         self.assertEqual(1, sum("sysctl" in call for call in hosted))
         self.assertTrue(all(call[:3] == ["timeout", "--signal=TERM", "--kill-after=30s"] for call in hosted))
 
-    def test_exact_managed_runtime_fails_before_namespace_adjustment(self):
-        with self.assertRaisesRegex(ENV.PipelineError, "highest installed.*11.0.0"):
+    def test_managed_runtime_allows_matching_patch_and_fails_on_mismatch_or_minor_drift(self):
+        patched = self.prerequisites(hosted=True, runtimes="Microsoft.NETCore.App 11.0.0 [/sdk]\n"
+                                     "Microsoft.NETCore.App 11.0.1 [/sdk]\n"
+                                     "Microsoft.AspNetCore.App 11.0.0 [/sdk]\n"
+                                     "Microsoft.AspNetCore.App 11.0.1 [/sdk]\n")
+        self.assertEqual(2, sum("unshare" in call for call in patched))
+        with self.assertRaisesRegex(ENV.PipelineError, "matching highest installed"):
             self.prerequisites(hosted=True, runtimes="Microsoft.NETCore.App 11.0.1 [/sdk]\n"
                                "Microsoft.AspNetCore.App 11.0.0 [/sdk]\n")
+        with self.assertRaisesRegex(ENV.PipelineError, r"11\.0\.x \(>= 11\.0\.0\)"):
+            self.prerequisites(hosted=True, runtimes="Microsoft.NETCore.App 11.1.0 [/sdk]\n"
+                               "Microsoft.AspNetCore.App 11.1.0 [/sdk]\n")
+        with self.assertRaisesRegex(ENV.PipelineError, r"11\.0\.x \(>= 11\.0\.0\)"):
+            self.prerequisites(hosted=True, runtimes="Microsoft.NETCore.App 10.0.5 [/sdk]\n"
+                               "Microsoft.AspNetCore.App 10.0.5 [/sdk]\n")
 
     def test_environment_enables_native_setup_once_after_dapr_and_propagates_failure(self):
         (self.root / "Fixture.slnx").touch()

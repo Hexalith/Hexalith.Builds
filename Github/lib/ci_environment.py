@@ -246,12 +246,24 @@ def native_prerequisites(root: Path) -> None:
         if not ctypes.util.find_library(library):
             raise PipelineError(f"native Aspire setup requires {library}")
     inventory = native_command(["dotnet", "--list-runtimes"], root, 30, capture=True)
+    minimum_runtime = tuple(map(int, NATIVE_MANAGED_RUNTIME.split(".")))
+    highest_runtimes: dict[str, tuple[int, ...]] = {}
     for framework in ("Microsoft.NETCore.App", "Microsoft.AspNetCore.App"):
         versions = [tuple(map(int, parts[1].split("."))) for line in inventory.splitlines()
                     if len(parts := line.split()) >= 3 and parts[0] == framework
                     and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", parts[1])]
-        if not versions or max(versions) != tuple(map(int, NATIVE_MANAGED_RUNTIME.split("."))):
-            raise PipelineError(f"native Aspire setup requires highest installed {framework} {NATIVE_MANAGED_RUNTIME}")
+        highest = max(versions) if versions else None
+        if highest is None or highest[:2] != minimum_runtime[:2] or highest < minimum_runtime:
+            raise PipelineError(
+                f"native Aspire setup requires highest installed {framework} "
+                f"{minimum_runtime[0]}.{minimum_runtime[1]}.x (>= {NATIVE_MANAGED_RUNTIME})"
+            )
+        highest_runtimes[framework] = highest
+    if highest_runtimes["Microsoft.NETCore.App"] != highest_runtimes["Microsoft.AspNetCore.App"]:
+        raise PipelineError(
+            "native Aspire setup requires matching highest installed Microsoft.NETCore.App and "
+            "Microsoft.AspNetCore.App runtimes"
+        )
     native_command(["docker", "info", "--format", "{{.ServerVersion}}"], root, 30)
     probe = ["unshare", "--user", "--map-root-user", "--net", "--pid",
              "--mount", "--fork", "--mount-proc", "true"]
