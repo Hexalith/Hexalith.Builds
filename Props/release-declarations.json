@@ -62,6 +62,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "e9c7fe584232f623b08729492f8f0ca9ea6722283e097abdcb81b3bec39d3496"
   },
+  "conversations/2.5.1": {
+    "repository": "Hexalith.Conversations",
+    "version": "2.5.1",
+    "commit": "34bde40cfabbda7ba9d835879ee4e9a61231aa0d",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "e9c7fe584232f623b08729492f8f0ca9ea6722283e097abdcb81b3bec39d3496"
+  },
   "eventstore/5.4.0": {
     "repository": "Hexalith.EventStore",
     "version": "5.4.0",
