@@ -6,6 +6,7 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 
 from ci_config import _read_json
@@ -112,8 +113,8 @@ def graph_references(root: Path, project: Path, flags: list[str], *, debug: bool
             raise PipelineError(f"{project}: ambiguous {mode} framework identity")
         refs |= references
     if (outer["Configuration"] != configuration or outer["UseHexalithProjectReferences"].lower() != enabled
-            or outer["NETCoreSdkVersion"] != "11.0.100"):
-        raise PipelineError(f"{project}: expected evaluated SDK 11.0.100 {mode} graph")
+            or not re.fullmatch(r"11\.0\.1[0-9]{2}", outer["NETCoreSdkVersion"])):
+        raise PipelineError(f"{project}: expected evaluated SDK 11.0.1xx {mode} graph")
     return outer, refs
 
 

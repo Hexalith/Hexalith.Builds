@@ -146,6 +146,11 @@ class PreparedInputTests(unittest.TestCase):
         with patch.object(debug, "evaluation", return_value=(values | {"Configuration": "Release"}, set())):
             with self.assertRaisesRegex(PipelineError, "evaluated SDK"):
                 debug.evaluate_graph(self.workspace, test, {}, artifacts, [])
+        with patch.object(debug, "evaluation", return_value=(values | {"NETCoreSdkVersion": "11.0.101"}, set())):
+            self.assertIn(test, debug.evaluate_graph(self.workspace, test, {}, artifacts, []))
+        with patch.object(debug, "evaluation", return_value=(values | {"NETCoreSdkVersion": "10.0.404"}, set())):
+            with self.assertRaisesRegex(PipelineError, "evaluated SDK"):
+                debug.evaluate_graph(self.workspace, test, {}, artifacts, [])
 
     def test_debug_gitlink_requires_the_committed_declaration_and_same_index_and_checkout(self):
         root = self.workspace
