@@ -515,7 +515,7 @@
     <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
     <PackageVersion Include="System.Collections.Immutable" Version="$(HexalithImmutableVersion)" />
     <!-- Microsoft-supported CLI parser chosen per Hexalith.Memories ADR-7.1-008: recursive/global options, async handlers with CancellationToken, global-tool packaging. -->
-    <PackageVersion Include="System.CommandLine" Version="3.0.0" />
+    <PackageVersion Include="System.CommandLine" Version="3.0.1" />
     <!-- FrontComposer FcShellOptions data-annotation validation on netstandard2.0. -->
     <PackageVersion Include="System.ComponentModel.Annotations" Version="5.0.0" />
     <!-- OpenTelemetry 1.21 supports net10.0 and requires DiagnosticSource 11 at runtime. -->
