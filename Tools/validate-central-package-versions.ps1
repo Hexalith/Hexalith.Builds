@@ -111,11 +111,15 @@ function Invoke-CatalogEvaluation {
 
     # Keep the evaluator inside this authenticated script's source closure. Readers
     # drain concurrently with fixed memory limits; diagnostics never become JSON.
-    Add-Type -TypeDefinition @'
+    if (-not ('Hexalith.Builds.CentralCatalog.ProcessRunner' -as [type])) {
+        Add-Type -TypeDefinition @'
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Hexalith.Builds.CentralCatalog
@@ -123,34 +127,158 @@ namespace Hexalith.Builds.CentralCatalog
     /// <summary>Captures evaluator channels with bounded storage and deadlines.</summary>
     public static class ProcessRunner
     {
+        private const int SIGKILL = 9;
+        private const int ESRCH = 3;
+        private const int JobObjectExtendedLimitInformation = 9;
+        private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000u;
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int kill(int pid, int sig);
+
+        [DllImport("libc")]
+        private static extern int getpgrp();
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+        {
+            public long PerProcessUserTimeLimit;
+            public long PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize;
+            public UIntPtr MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass;
+            public uint SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct IO_COUNTERS
+        {
+            public ulong ReadOperationCount;
+            public ulong WriteOperationCount;
+            public ulong OtherOperationCount;
+            public ulong ReadTransferCount;
+            public ulong WriteTransferCount;
+            public ulong OtherTransferCount;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+            public IO_COUNTERS IoInfo;
+            public UIntPtr ProcessMemoryLimit;
+            public UIntPtr JobMemoryLimit;
+            public UIntPtr PeakProcessMemoryUsed;
+            public UIntPtr PeakJobMemoryUsed;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string lpName);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetInformationJobObject(
+            IntPtr hJob,
+            int infoType,
+            ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION lpJobObjectInfo,
+            uint cbJobObjectInfoLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool TerminateJobObject(IntPtr hJob, uint uExitCode);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
         /// <summary>Runs one exact executable and returns exit status and separate channels.</summary>
         public static string[] Run(string executable, string[] arguments, int timeoutMilliseconds)
         {
-            using (var process = new Process())
+            bool isLinux = RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
+            bool isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+            string setsidPath = isLinux ? FindSetsidPath() : null;
+            bool useLinuxProcessGroup = setsidPath != null;
+
+            var startInfo = new ProcessStartInfo
             {
-                process.StartInfo = new ProcessStartInfo(executable)
-                {
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    StandardOutputEncoding = new UTF8Encoding(false, true),
-                    StandardErrorEncoding = new UTF8Encoding(false, true),
-                    CreateNoWindow = true,
-                };
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = new UTF8Encoding(false, true),
+                StandardErrorEncoding = new UTF8Encoding(false, true),
+                CreateNoWindow = true,
+            };
+
+            if (useLinuxProcessGroup)
+            {
+                startInfo.FileName = setsidPath;
+                startInfo.ArgumentList.Add("--");
+                startInfo.ArgumentList.Add(executable);
+            }
+            else
+            {
+                startInfo.FileName = executable;
+            }
+
+            if (arguments != null)
+            {
                 foreach (string argument in arguments)
                 {
-                    process.StartInfo.ArgumentList.Add(argument);
+                    startInfo.ArgumentList.Add(argument);
+                }
+            }
+
+            IntPtr windowsJobHandle = IntPtr.Zero;
+            using (var process = new Process())
+            {
+                process.StartInfo = startInfo;
+                if (isWindows)
+                {
+                    windowsJobHandle = TryCreateKillOnCloseJob();
                 }
 
-                if (!process.Start())
-                {
-                    throw new IOException("The evaluator did not start.");
-                }
+                int processId = 0;
+                bool started = false;
+                bool completedCleanly = false;
+                CancellationTokenSource readCts = new CancellationTokenSource();
+                Task<Tuple<string, bool>> stdout = null;
+                Task<Tuple<string, bool>> stderr = null;
 
                 try
                 {
-                    Task<Tuple<string, bool>> stdout = ReadAsync(process.StandardOutput, 8 * 1024 * 1024, false);
-                    Task<Tuple<string, bool>> stderr = ReadAsync(process.StandardError, 16 * 1024, true);
+                    if (!process.Start())
+                    {
+                        throw new IOException("The evaluator did not start.");
+                    }
+
+                    started = true;
+                    processId = process.Id;
+
+                    if (windowsJobHandle != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            if (!AssignProcessToJobObject(windowsJobHandle, process.Handle))
+                            {
+                                CloseHandle(windowsJobHandle);
+                                windowsJobHandle = IntPtr.Zero;
+                            }
+                        }
+                        catch
+                        {
+                            CloseHandle(windowsJobHandle);
+                            windowsJobHandle = IntPtr.Zero;
+                        }
+                    }
+
+                    stdout = ReadAsync(process.StandardOutput, 8 * 1024 * 1024, false, readCts.Token);
+                    stderr = ReadAsync(process.StandardError, 16 * 1024, true, readCts.Token);
                     if (!process.WaitForExit(timeoutMilliseconds))
                     {
                         throw new TimeoutException("The evaluator exceeded its process deadline.");
@@ -166,45 +294,229 @@ namespace Hexalith.Builds.CentralCatalog
                         throw new InvalidDataException("The evaluator stdout exceeded the 8,388,608-character limit.");
                     }
 
-                    return new[] { process.ExitCode.ToString(), stdout.Result.Item1, stderr.Result.Item1 };
+                    int exitCode = process.ExitCode;
+                    completedCleanly = exitCode == 0;
+                    return new[] { exitCode.ToString(CultureInfo.InvariantCulture), stdout.Result.Item1, stderr.Result.Item1 };
                 }
                 finally
                 {
-                    if (!process.HasExited)
+                    try
                     {
-                        process.Kill(true);
-                        if (!process.WaitForExit(5000))
+                        if (started && !completedCleanly)
                         {
-                            throw new IOException("Evaluator process-tree exit could not be confirmed within 5 seconds.");
+                            TerminateOwnedProcesses(process, processId, useLinuxProcessGroup, windowsJobHandle, 5000);
+                        }
+                        else if (completedCleanly && windowsJobHandle != IntPtr.Zero)
+                        {
+                            TryClearKillOnCloseJob(windowsJobHandle);
+                        }
+                    }
+                    finally
+                    {
+                        if (stdout != null && stderr != null)
+                        {
+                            SettleReaders(stdout, stderr, readCts, 1000);
+                        }
+
+                        readCts.Dispose();
+
+                        if (windowsJobHandle != IntPtr.Zero)
+                        {
+                            CloseHandle(windowsJobHandle);
                         }
                     }
                 }
             }
         }
 
-        private static async Task<Tuple<string, bool>> ReadAsync(StreamReader reader, int limit, bool tail)
+        private static string FindSetsidPath()
+        {
+            if (File.Exists("/usr/bin/setsid"))
+            {
+                return "/usr/bin/setsid";
+            }
+
+            if (File.Exists("/bin/setsid"))
+            {
+                return "/bin/setsid";
+            }
+
+            return null;
+        }
+
+        private static IntPtr TryCreateKillOnCloseJob()
+        {
+            IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
+            if (job == IntPtr.Zero)
+            {
+                return IntPtr.Zero;
+            }
+
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            uint length = (uint)Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref info, length))
+            {
+                CloseHandle(job);
+                return IntPtr.Zero;
+            }
+
+            return job;
+        }
+
+        private static void TryClearKillOnCloseJob(IntPtr job)
+        {
+            try
+            {
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+                info.BasicLimitInformation.LimitFlags = 0u;
+                uint length = (uint)Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
+                SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref info, length);
+            }
+            catch
+            {
+            }
+        }
+
+        private static void TerminateOwnedProcesses(
+            Process process,
+            int processId,
+            bool useLinuxProcessGroup,
+            IntPtr windowsJobHandle,
+            int waitMilliseconds)
+        {
+            bool linuxGroupSignaled = false;
+            if (useLinuxProcessGroup && processId > 1 && processId != getpgrp())
+            {
+                if (kill(-processId, SIGKILL) == 0)
+                {
+                    linuxGroupSignaled = true;
+                }
+            }
+
+            if (windowsJobHandle != IntPtr.Zero)
+            {
+                try
+                {
+                    TerminateJobObject(windowsJobHandle, 1u);
+                }
+                catch
+                {
+                }
+            }
+
+            bool directProcessExitConfirmed = true;
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(true);
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                if (!process.HasExited && !process.WaitForExit(waitMilliseconds))
+                {
+                    directProcessExitConfirmed = false;
+                }
+            }
+            catch
+            {
+            }
+
+            if (useLinuxProcessGroup && processId > 1 && processId != getpgrp())
+            {
+                if (kill(-processId, SIGKILL) == 0)
+                {
+                    linuxGroupSignaled = true;
+                }
+
+                if (linuxGroupSignaled)
+                {
+                    Stopwatch stopwatch = Stopwatch.StartNew();
+                    while (stopwatch.ElapsedMilliseconds < waitMilliseconds)
+                    {
+                        if (kill(-processId, 0) != 0 && Marshal.GetLastWin32Error() == ESRCH)
+                        {
+                            break;
+                        }
+
+                        Thread.Sleep(25);
+                        kill(-processId, SIGKILL);
+                    }
+                }
+            }
+
+            if (!directProcessExitConfirmed)
+            {
+                throw new IOException("Evaluator process-tree exit could not be confirmed within 5 seconds.");
+            }
+        }
+
+        private static void SettleReaders(
+            Task<Tuple<string, bool>> stdout,
+            Task<Tuple<string, bool>> stderr,
+            CancellationTokenSource readCts,
+            int waitMilliseconds)
+        {
+            Task all = Task.WhenAll(stdout, stderr);
+            try
+            {
+                if (!all.Wait(waitMilliseconds))
+                {
+                    try
+                    {
+                        readCts.Cancel();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+
+                    all.Wait(500);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private static async Task<Tuple<string, bool>> ReadAsync(
+            StreamReader reader,
+            int limit,
+            bool tail,
+            CancellationToken cancellationToken)
         {
             var result = new StringBuilder();
             var buffer = new char[4096];
             bool truncated = false;
-            int count;
-            while ((count = await reader.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false)) != 0)
+            try
             {
-                if (tail)
+                int count;
+                while ((count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
                 {
-                    result.Append(buffer, 0, count);
-                    if (result.Length > limit)
+                    if (tail)
                     {
-                        result.Remove(0, result.Length - limit);
-                        truncated = true;
+                        result.Append(buffer, 0, count);
+                        if (result.Length > limit)
+                        {
+                            result.Remove(0, result.Length - limit);
+                            truncated = true;
+                        }
+                    }
+                    else
+                    {
+                        int retained = Math.Min(count, limit - result.Length);
+                        result.Append(buffer, 0, retained);
+                        truncated |= retained != count;
                     }
                 }
-                else
-                {
-                    int retained = Math.Min(count, limit - result.Length);
-                    result.Append(buffer, 0, retained);
-                    truncated |= retained != count;
-                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
             }
 
             return Tuple.Create(result.ToString(), truncated);
@@ -212,6 +524,7 @@ namespace Hexalith.Builds.CentralCatalog
     }
 }
 '@
+    }
     try {
         if ([string]::IsNullOrWhiteSpace($ResolvedEvaluatorScriptPath)) {
             $executable = 'dotnet'

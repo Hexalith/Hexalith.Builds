@@ -170,6 +170,66 @@ function Test-Scenario {
     }
 }
 
+function Test-ProcessTerminated {
+    param(
+        [Parameter(Mandatory = $true)]
+        [int] $ProcessId,
+
+        [int] $WaitMilliseconds = 0
+    )
+
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $alive = $false
+        try {
+            $process = [Diagnostics.Process]::GetProcessById($ProcessId)
+            try {
+                $alive = -not $process.HasExited
+            }
+            finally {
+                $process.Dispose()
+            }
+        }
+        catch {
+            $alive = $false
+        }
+
+        if (-not $alive) {
+            return $true
+        }
+
+        if ($deadline.ElapsedMilliseconds -ge $WaitMilliseconds) {
+            return $false
+        }
+
+        Start-Sleep -Milliseconds 50
+    }
+}
+
+function Stop-ProcessIfAlive {
+    param(
+        [int] $ProcessId
+    )
+
+    if ($ProcessId -le 0) {
+        return
+    }
+
+    try {
+        $process = [Diagnostics.Process]::GetProcessById($ProcessId)
+        try {
+            if (-not $process.HasExited) {
+                $process.Kill($true)
+            }
+        }
+        finally {
+            $process.Dispose()
+        }
+    }
+    catch {
+    }
+}
+
 New-Item -ItemType Directory -Path $temporaryRoot -Force | Out-Null
 try {
     $stableCatalog = New-CatalogFixture -Name 'valid-stable' -Version '1.2.3'
@@ -305,6 +365,107 @@ try {
         -ExpectedExitCode 1 -ExpectedOutput 'process deadline' -EvaluatorScriptPath $slowEvaluator -EvaluationTimeoutSeconds 1
     if ($started.Elapsed.TotalSeconds -gt 9) {
         $failures.Add('The evaluator deadline must terminate the process before its ten-second sleep completes.')
+    }
+
+    $leakedSleeperScript = Join-Path $temporaryRoot 'leaked-descendant-sleeper.ps1'
+    Write-Utf8File -Path $leakedSleeperScript -Content @'
+param([string] $PidFile)
+$tempPidFile = "$PidFile.tmp"
+[IO.File]::WriteAllText($tempPidFile, [string] $PID)
+[IO.File]::Move($tempPidFile, $PidFile, $true)
+Start-Sleep -Seconds 60
+'@
+    $leakedParentPidFile = Join-Path $temporaryRoot 'leaked-descendant-parent.pid'
+    $leakedChildPidFile = Join-Path $temporaryRoot 'leaked-descendant-child.pid'
+    $leakedEvaluator = Join-Path $temporaryRoot 'leaked-descendant-evaluator.ps1'
+    $leakedEvaluatorContent = @'
+param([string] $CatalogPath)
+$null = $CatalogPath
+$pwshPath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__PWSH_BASE64__'))
+$sleeperPath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__SLEEPER_BASE64__'))
+$parentPidFile = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__PARENT_PID_BASE64__'))
+$childPidFile = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__CHILD_PID_BASE64__'))
+$output = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__OUTPUT_BASE64__'))
+$tempParentPidFile = "$parentPidFile.tmp"
+[IO.File]::WriteAllText($tempParentPidFile, [string] $PID)
+[IO.File]::Move($tempParentPidFile, $parentPidFile, $true)
+$startInfo = [Diagnostics.ProcessStartInfo]::new($pwshPath)
+$startInfo.UseShellExecute = $false
+$startInfo.ArgumentList.Add('-NoLogo')
+$startInfo.ArgumentList.Add('-NoProfile')
+$startInfo.ArgumentList.Add('-File')
+$startInfo.ArgumentList.Add($sleeperPath)
+$startInfo.ArgumentList.Add($childPidFile)
+$null = [Diagnostics.Process]::Start($startInfo)
+$readyWait = [Diagnostics.Stopwatch]::StartNew()
+while (-not (Test-Path -LiteralPath $childPidFile) -and $readyWait.ElapsedMilliseconds -lt 10000) {
+    Start-Sleep -Milliseconds 25
+}
+[Console]::Out.Write($output)
+[Console]::Out.Flush()
+exit 0
+'@
+    $leakedEvaluatorContent = $leakedEvaluatorContent.Replace(
+        '__PWSH_BASE64__', [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pwshExecutable)))
+    $leakedEvaluatorContent = $leakedEvaluatorContent.Replace(
+        '__SLEEPER_BASE64__', [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($leakedSleeperScript)))
+    $leakedEvaluatorContent = $leakedEvaluatorContent.Replace(
+        '__PARENT_PID_BASE64__', [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($leakedParentPidFile)))
+    $leakedEvaluatorContent = $leakedEvaluatorContent.Replace(
+        '__CHILD_PID_BASE64__', [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($leakedChildPidFile)))
+    $leakedEvaluatorContent = $leakedEvaluatorContent.Replace(
+        '__OUTPUT_BASE64__', [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($validJson)))
+    Write-Utf8File -Path $leakedEvaluator -Content "$leakedEvaluatorContent`n"
+
+    $leakedParentPid = 0
+    $leakedChildPid = 0
+    $leakedStopwatch = [Diagnostics.Stopwatch]::StartNew()
+    $scenarioCount++
+    try {
+        $leakedResult = Invoke-Validator -CatalogPath $stableCatalog -EvaluatorScriptPath $leakedEvaluator `
+            -EvaluationTimeoutSeconds 20
+        $leakedStopwatch.Stop()
+        if ($leakedResult.ExitCode -ne 1) {
+            $failures.Add(
+                "Leaked descendant holding streams open expected exit code 1 but received $($leakedResult.ExitCode). Output: $($leakedResult.Output)"
+            )
+        }
+        elseif ($leakedResult.Output -notlike '*streams did not drain within 5 seconds*') {
+            $failures.Add(
+                "Leaked descendant holding streams open output did not contain 'streams did not drain within 5 seconds'. Output: $($leakedResult.Output)"
+            )
+        }
+
+        if ($leakedStopwatch.Elapsed.TotalSeconds -gt 15) {
+            $failures.Add(
+                "Leaked descendant stream-drain deadline must abort well before the overall evaluator timeout (elapsed $($leakedStopwatch.Elapsed.TotalSeconds)s)."
+            )
+        }
+
+        if (Test-Path -LiteralPath $leakedParentPidFile) {
+            $leakedParentPid = [int] (Get-Content -LiteralPath $leakedParentPidFile -Raw).Trim()
+        }
+        if (Test-Path -LiteralPath $leakedChildPidFile) {
+            $leakedChildPid = [int] (Get-Content -LiteralPath $leakedChildPidFile -Raw).Trim()
+        }
+
+        if ($leakedParentPid -le 0 -or $leakedChildPid -le 0) {
+            $failures.Add(
+                "Leaked descendant fixture did not record both parent ($leakedParentPid) and descendant ($leakedChildPid) PIDs."
+            )
+        }
+        else {
+            $settleWaitMs = if ($IsWindows) { 500 } else { 0 }
+            if (-not (Test-ProcessTerminated -ProcessId $leakedChildPid -WaitMilliseconds $settleWaitMs)) {
+                $failures.Add(
+                    "Leaked descendant PID $leakedChildPid survived post-exit stream-drain cleanup."
+                )
+            }
+        }
+    }
+    finally {
+        Stop-ProcessIfAlive -ProcessId $leakedChildPid
+        Stop-ProcessIfAlive -ProcessId $leakedParentPid
     }
 
     $duplicateJson = @'
