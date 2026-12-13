@@ -6,6 +6,7 @@
 namespace Hexalith.Builds.Tooling.Runtime;
 
 using System.Collections.Frozen;
+using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
@@ -19,6 +20,12 @@ public sealed record CompositionDeclarationOptions(SourceMapping Mapping, IReadO
 {
     /// <summary>The actual project name of the shared Platform composition model.</summary>
     public const string PlatformCompositionProjectName = "Hexalith.Platform.Composition";
+
+    private const int _maxConditionLength = 2048;
+    private const int _maxConditionDepth = 32;
+    private const int _maxPropertyExpansions = 64;
+
+    private static readonly Dictionary<string, string?> _emptyDefaultProperties = [with(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>Gets the verified owner release commits shared by lifecycle startup and the Platform AppHost.</summary>
     public static IReadOnlyDictionary<string, string> DefaultReleaseCommits { get; } = ReadReleaseAuthority("commit", new(StringComparer.Ordinal)
@@ -198,44 +205,654 @@ public sealed record CompositionDeclarationOptions(SourceMapping Mapping, IReadO
         return historical.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
-    private static bool HasUnconditionalAncestors(XElement element)
-        => element.Ancestors().All(ancestor => string.IsNullOrWhiteSpace(ancestor.Attribute("Condition")?.Value));
-
     private static string? ReadDefaultCatalogProperty(XDocument catalog, string property)
     {
-        // Consumer conditions belong to materialized views. Process the bounded
-        // default assignments in source order, including unconditional resets.
-        string? value = null;
-        foreach (XElement element in catalog.Element("Project")?.Elements("PropertyGroup").Elements(property) ?? [])
+        XElement? project = catalog.Element("Project");
+        return project is null || !EvaluateDefaultCondition(project.Attribute("Condition")?.Value, _emptyDefaultProperties)
+            ? null
+            : ResolveDefaultCatalogProperty(EvaluateDefaultProperties(project), property);
+    }
+
+    private static Dictionary<string, string?> EvaluateDefaultProperties(XElement project)
+    {
+        // Consumer conditions belong to materialized views. Process bounded
+        // default-view assignments in source order, including unconditional resets.
+        Dictionary<string, string?> properties = [with(StringComparer.OrdinalIgnoreCase)];
+        foreach (XElement group in project.Elements("PropertyGroup"))
         {
-            string? condition = element.Attribute("Condition")?.Value;
-            if (HasUnconditionalAncestors(element)
-                && (string.IsNullOrWhiteSpace(condition)
-                    || (string.IsNullOrEmpty(value) && IsDefaultPropertyCondition(condition, property))))
+            if (!EvaluateDefaultCondition(group.Attribute("Condition")?.Value, properties))
             {
-                value = element.Value.Trim();
+                continue;
+            }
+
+            foreach (XElement element in group.Elements().Where(element => EvaluateDefaultCondition(element.Attribute("Condition")?.Value, properties)))
+            {
+                string value = element.Value.Trim();
+                properties[element.Name.LocalName] = IsLiteralPropertyValue(value) ? value : null;
             }
         }
 
-        bool nonliteral = value is not null && (value.Length == 0 || value.Contains("$(", StringComparison.Ordinal)
-            || value.Contains("@(", StringComparison.Ordinal) || value.Contains("%(", StringComparison.Ordinal));
-        return nonliteral
-            ? throw new InvalidDataException($"Builds catalog default for '{property}' is not literal; use a materialized catalog snapshot.")
-            : value;
+        return properties;
     }
 
-    private static bool IsDefaultPropertyCondition(string? condition, string property)
+    private static bool IsLiteralPropertyValue(string value)
+        => !value.Contains("$(", StringComparison.Ordinal)
+            && !value.Contains("@(", StringComparison.Ordinal)
+            && !value.Contains("%(", StringComparison.Ordinal);
+
+    private static string? ResolveDefaultCatalogProperty(Dictionary<string, string?> properties, string property)
+        => properties.TryGetValue(property, out string? value) && string.IsNullOrEmpty(value)
+            ? throw new InvalidDataException($"Builds catalog default for '{property}' is not literal; use a materialized catalog snapshot.")
+            : value;
+
+    private static bool EvaluateDefaultCondition(string? condition, Dictionary<string, string?> properties)
     {
         if (string.IsNullOrWhiteSpace(condition))
         {
             return true;
         }
 
-        string[] operands = condition.Split("==", StringSplitOptions.TrimEntries);
-        return operands.Length == 2
-            && (string.Equals(operands[0], $"'$({property})'", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(operands[0], $"\"$({property})\"", StringComparison.OrdinalIgnoreCase))
-            && operands[1] is "''" or "\"\"";
+        if (condition.Length > _maxConditionLength)
+        {
+            return false;
+        }
+
+        int position = 0;
+        if (!TryParseOrExpression(condition, ref position, properties, 0, out bool result))
+        {
+            return false;
+        }
+
+        SkipWhitespace(condition, ref position);
+        return position == condition.Length && result;
+    }
+
+    private static bool TryParseOrExpression(string condition, ref int position, Dictionary<string, string?> properties, int depth, out bool value)
+    {
+        if (!TryParseAndExpression(condition, ref position, properties, depth, out value))
+        {
+            return false;
+        }
+
+        while (TryConsumeKeyword(condition, ref position, "or"))
+        {
+            if (!TryParseAndExpression(condition, ref position, properties, depth, out bool right))
+            {
+                value = false;
+                return false;
+            }
+
+            value = value || right;
+        }
+
+        return true;
+    }
+
+    private static bool TryParseAndExpression(string condition, ref int position, Dictionary<string, string?> properties, int depth, out bool value)
+    {
+        if (!TryParseUnaryExpression(condition, ref position, properties, depth, out value))
+        {
+            return false;
+        }
+
+        while (TryConsumeKeyword(condition, ref position, "and"))
+        {
+            if (!TryParseUnaryExpression(condition, ref position, properties, depth, out bool right))
+            {
+                value = false;
+                return false;
+            }
+
+            value = value && right;
+        }
+
+        return true;
+    }
+
+    private static bool TryParseUnaryExpression(string condition, ref int position, Dictionary<string, string?> properties, int depth, out bool value)
+    {
+        value = false;
+        if (depth > _maxConditionDepth)
+        {
+            return false;
+        }
+
+        SkipWhitespace(condition, ref position);
+        if (position < condition.Length && condition[position] == '!')
+        {
+            if (position + 1 < condition.Length && condition[position + 1] == '=')
+            {
+                return false;
+            }
+
+            position++;
+            if (!TryParseUnaryExpression(condition, ref position, properties, depth + 1, out bool inner))
+            {
+                return false;
+            }
+
+            value = !inner;
+            return true;
+        }
+
+        return TryParsePrimaryExpression(condition, ref position, properties, depth, out value);
+    }
+
+    private static bool TryParsePrimaryExpression(string condition, ref int position, Dictionary<string, string?> properties, int depth, out bool value)
+    {
+        value = false;
+        if (depth > _maxConditionDepth)
+        {
+            return false;
+        }
+
+        SkipWhitespace(condition, ref position);
+        if (position >= condition.Length)
+        {
+            return false;
+        }
+
+        if (condition[position] == '(')
+        {
+            return TryParseParenthesizedExpression(condition, ref position, properties, depth, out value);
+        }
+
+        if (!TryParseScalar(condition, ref position, properties, out string left))
+        {
+            return false;
+        }
+
+        SkipWhitespace(condition, ref position);
+        bool isEquality = TryConsumeToken(condition, ref position, "==");
+        bool isInequality = !isEquality && TryConsumeToken(condition, ref position, "!=");
+        return isEquality || isInequality
+            ? TryParseComparisonRight(condition, ref position, properties, left, negate: isInequality, out value)
+            : TryParseBooleanLiteral(left, out value);
+    }
+
+    private static bool TryParseParenthesizedExpression(string condition, ref int position, Dictionary<string, string?> properties, int depth, out bool value)
+    {
+        value = false;
+        position++;
+        if (!TryParseOrExpression(condition, ref position, properties, depth + 1, out bool inner))
+        {
+            return false;
+        }
+
+        SkipWhitespace(condition, ref position);
+        if (position >= condition.Length || condition[position] != ')')
+        {
+            return false;
+        }
+
+        position++;
+        value = inner;
+        return true;
+    }
+
+    private static bool TryParseComparisonRight(string condition, ref int position, Dictionary<string, string?> properties, string left, bool negate, out bool value)
+    {
+        value = false;
+        if (!TryParseScalar(condition, ref position, properties, out string right))
+        {
+            return false;
+        }
+
+        bool equal = string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+        value = negate ? !equal : equal;
+        return true;
+    }
+
+    private static bool TryParseScalar(string condition, ref int position, Dictionary<string, string?> properties, out string value)
+    {
+        value = string.Empty;
+        SkipWhitespace(condition, ref position);
+        if (position >= condition.Length)
+        {
+            return false;
+        }
+
+        char current = condition[position];
+        if (current is '\'' or '"')
+        {
+            if (!TryParseQuotedString(condition, ref position, properties, out string quoted))
+            {
+                return false;
+            }
+
+            if (position < condition.Length && condition[position] == '.')
+            {
+                return TryEvaluateTrailingStringMethod(condition, ref position, quoted, properties, out value);
+            }
+
+            value = quoted;
+            return true;
+        }
+
+        if (current == '$' && position + 1 < condition.Length && condition[position + 1] == '(')
+        {
+            return TryParseDollarExpression(condition, ref position, properties, out value);
+        }
+
+        if (TryConsumeKeyword(condition, ref position, "true"))
+        {
+            value = "true";
+            return true;
+        }
+
+        if (TryConsumeKeyword(condition, ref position, "false"))
+        {
+            value = "false";
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseQuotedString(string condition, ref int position, Dictionary<string, string?> properties, out string value)
+    {
+        value = string.Empty;
+        char quote = condition[position++];
+        int end = condition.IndexOf(quote, position);
+        if (end < 0)
+        {
+            return false;
+        }
+
+        string raw = condition[position..end];
+        position = end + 1;
+        return TryExpandSimpleProperties(raw, properties, out value);
+    }
+
+    private static bool TryExpandSimpleProperties(string raw, Dictionary<string, string?> properties, out string expanded)
+    {
+        expanded = string.Empty;
+        if (raw.Contains("@(", StringComparison.Ordinal) || raw.Contains("%(", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!raw.Contains("$(", StringComparison.Ordinal))
+        {
+            expanded = raw;
+            return true;
+        }
+
+        StringBuilder builder = new(raw.Length);
+        int index = 0;
+        int expansions = 0;
+        while (index < raw.Length)
+        {
+            int next = raw.IndexOf("$(", index, StringComparison.Ordinal);
+            if (next < 0)
+            {
+                _ = builder.Append(raw, index, raw.Length - index);
+                break;
+            }
+
+            if (++expansions > _maxPropertyExpansions)
+            {
+                return false;
+            }
+
+            _ = builder.Append(raw, index, next - index);
+            int close = raw.IndexOf(')', next + 2);
+            if (close < 0)
+            {
+                return false;
+            }
+
+            string propertyName = raw[(next + 2)..close];
+            if (!IsValidPropertyName(propertyName) || !TryResolveConditionProperty(properties, propertyName, out string propertyValue))
+            {
+                return false;
+            }
+
+            _ = builder.Append(propertyValue);
+            index = close + 1;
+        }
+
+        expanded = builder.ToString();
+        return true;
+    }
+
+    private static bool TryParseDollarExpression(string condition, ref int position, Dictionary<string, string?> properties, out string value)
+    {
+        value = string.Empty;
+        position += 2;
+        if (!TryParseDollarReceiver(condition, ref position, properties, out string receiver))
+        {
+            return false;
+        }
+
+        SkipWhitespace(condition, ref position);
+        if (position < condition.Length && condition[position] == ')')
+        {
+            position++;
+            value = receiver;
+            return true;
+        }
+
+        if (position >= condition.Length || condition[position] != '.')
+        {
+            return false;
+        }
+
+        if (!TryEvaluateTrailingStringMethod(condition, ref position, receiver, properties, out string methodResult))
+        {
+            return false;
+        }
+
+        SkipWhitespace(condition, ref position);
+        if (position >= condition.Length || condition[position] != ')')
+        {
+            return false;
+        }
+
+        position++;
+        value = methodResult;
+        return true;
+    }
+
+    private static bool TryParseDollarReceiver(string condition, ref int position, Dictionary<string, string?> properties, out string receiver)
+    {
+        receiver = string.Empty;
+        SkipWhitespace(condition, ref position);
+        if (TryConsumeToken(condition, ref position, "[System.String]::Copy("))
+        {
+            if (!TryParseMethodStringArgument(condition, ref position, properties, out receiver))
+            {
+                return false;
+            }
+
+            SkipWhitespace(condition, ref position);
+            if (position >= condition.Length || condition[position] != ')')
+            {
+                return false;
+            }
+
+            position++;
+            return true;
+        }
+
+        return TryReadPropertyName(condition, ref position, out string propertyName)
+            && TryResolveConditionProperty(properties, propertyName, out receiver);
+    }
+
+    private static bool TryEvaluateTrailingStringMethod(string condition, ref int position, string receiver, Dictionary<string, string?> properties, out string value)
+    {
+        value = string.Empty;
+        position++;
+        if (!TryReadIdentifier(condition, ref position, out string methodName))
+        {
+            return false;
+        }
+
+        SkipWhitespace(condition, ref position);
+        if (position >= condition.Length || condition[position] != '(')
+        {
+            return false;
+        }
+
+        position++;
+        if (!TryParseMethodStringArgument(condition, ref position, properties, out string argument))
+        {
+            return false;
+        }
+
+        StringComparison comparison = StringComparison.Ordinal;
+        SkipWhitespace(condition, ref position);
+        if (position < condition.Length && condition[position] == ',')
+        {
+            position++;
+            if (!TryParseStringComparison(condition, ref position, out comparison))
+            {
+                return false;
+            }
+
+            SkipWhitespace(condition, ref position);
+        }
+
+        if (position >= condition.Length || condition[position] != ')')
+        {
+            return false;
+        }
+
+        position++;
+        return TryInvokeStringMethod(receiver, methodName, argument, comparison, out value);
+    }
+
+    private static bool TryInvokeStringMethod(string receiver, string methodName, string argument, StringComparison comparison, out string value)
+    {
+        if (string.Equals(methodName, "StartsWith", StringComparison.OrdinalIgnoreCase))
+        {
+            value = receiver.StartsWith(argument, comparison) ? "true" : "false";
+            return true;
+        }
+
+        if (string.Equals(methodName, "EndsWith", StringComparison.OrdinalIgnoreCase))
+        {
+            value = receiver.EndsWith(argument, comparison) ? "true" : "false";
+            return true;
+        }
+
+        if (string.Equals(methodName, "Equals", StringComparison.OrdinalIgnoreCase))
+        {
+            value = receiver.Equals(argument, comparison) ? "true" : "false";
+            return true;
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool TryParseMethodStringArgument(string condition, ref int position, Dictionary<string, string?> properties, out string value)
+    {
+        value = string.Empty;
+        SkipWhitespace(condition, ref position);
+        if (position >= condition.Length)
+        {
+            return false;
+        }
+
+        if (condition[position] is '\'' or '"')
+        {
+            return TryParseQuotedString(condition, ref position, properties, out value);
+        }
+
+        if (condition[position] == '$' && position + 1 < condition.Length && condition[position + 1] == '(')
+        {
+            position += 2;
+            SkipWhitespace(condition, ref position);
+            if (!TryReadPropertyName(condition, ref position, out string propertyName))
+            {
+                return false;
+            }
+
+            SkipWhitespace(condition, ref position);
+            if (position >= condition.Length || condition[position] != ')')
+            {
+                return false;
+            }
+
+            position++;
+            return TryResolveConditionProperty(properties, propertyName, out value);
+        }
+
+        return false;
+    }
+
+    private static bool TryParseStringComparison(string condition, ref int position, out StringComparison comparison)
+    {
+        comparison = StringComparison.Ordinal;
+        SkipWhitespace(condition, ref position);
+        int start = position;
+        while (position < condition.Length && (char.IsAsciiLetter(condition[position]) || condition[position] == '.'))
+        {
+            position++;
+        }
+
+        string token = condition[start..position];
+        if (token.StartsWith("System.", StringComparison.Ordinal))
+        {
+            token = token["System.".Length..];
+        }
+
+        switch (token)
+        {
+            case "StringComparison.Ordinal":
+                comparison = StringComparison.Ordinal;
+                return true;
+            case "StringComparison.OrdinalIgnoreCase":
+                comparison = StringComparison.OrdinalIgnoreCase;
+                return true;
+            case "StringComparison.InvariantCulture":
+                comparison = StringComparison.InvariantCulture;
+                return true;
+            case "StringComparison.InvariantCultureIgnoreCase":
+                comparison = StringComparison.InvariantCultureIgnoreCase;
+                return true;
+            case "StringComparison.CurrentCulture":
+                comparison = StringComparison.CurrentCulture;
+                return true;
+            case "StringComparison.CurrentCultureIgnoreCase":
+                comparison = StringComparison.CurrentCultureIgnoreCase;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryResolveConditionProperty(Dictionary<string, string?> properties, string propertyName, out string value)
+    {
+        if (!properties.TryGetValue(propertyName, out string? existing))
+        {
+            value = string.Empty;
+            return true;
+        }
+
+        if (existing is null)
+        {
+            value = string.Empty;
+            return false;
+        }
+
+        value = existing;
+        return true;
+    }
+
+    private static bool TryParseBooleanLiteral(string literal, out bool value)
+    {
+        if (string.Equals(literal, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            value = true;
+            return true;
+        }
+
+        if (string.Equals(literal, "false", StringComparison.OrdinalIgnoreCase))
+        {
+            value = false;
+            return true;
+        }
+
+        value = false;
+        return false;
+    }
+
+    private static bool TryConsumeKeyword(string condition, ref int position, string keyword)
+    {
+        int candidate = position;
+        SkipWhitespace(condition, ref candidate);
+        if (!condition.AsSpan(candidate).StartsWith(keyword, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        int after = candidate + keyword.Length;
+        if (after < condition.Length && IsIdentifierPart(condition[after]))
+        {
+            return false;
+        }
+
+        position = after;
+        return true;
+    }
+
+    private static bool TryConsumeToken(string condition, ref int position, string token)
+    {
+        if (!condition.AsSpan(position).StartsWith(token, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        position += token.Length;
+        return true;
+    }
+
+    private static bool TryReadPropertyName(string condition, ref int position, out string propertyName)
+    {
+        propertyName = string.Empty;
+        if (position >= condition.Length || !IsPropertyNameStart(condition[position]))
+        {
+            return false;
+        }
+
+        int start = position++;
+        while (position < condition.Length && IsIdentifierPart(condition[position]))
+        {
+            position++;
+        }
+
+        propertyName = condition[start..position];
+        return true;
+    }
+
+    private static bool TryReadIdentifier(string condition, ref int position, out string identifier)
+    {
+        identifier = string.Empty;
+        if (position >= condition.Length || !char.IsAsciiLetter(condition[position]))
+        {
+            return false;
+        }
+
+        int start = position++;
+        while (position < condition.Length && char.IsAsciiLetterOrDigit(condition[position]))
+        {
+            position++;
+        }
+
+        identifier = condition[start..position];
+        return true;
+    }
+
+    private static bool IsValidPropertyName(string name)
+    {
+        if (name.Length == 0 || !IsPropertyNameStart(name[0]))
+        {
+            return false;
+        }
+
+        for (int index = 1; index < name.Length; index++)
+        {
+            if (!IsIdentifierPart(name[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsPropertyNameStart(char ch) => char.IsAsciiLetter(ch) || ch == '_';
+
+    private static bool IsIdentifierPart(char ch) => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-';
+
+    private static void SkipWhitespace(string condition, ref int position)
+    {
+        while (position < condition.Length && char.IsWhiteSpace(condition[position]))
+        {
+            position++;
+        }
     }
 
     private string? ReadCatalogPackageVersion(string packageId, string source, string? projectName)
@@ -252,10 +869,18 @@ public sealed record CompositionDeclarationOptions(SourceMapping Mapping, IReadO
         }
 
         XDocument catalog = XDocument.Load(CatalogPath(packageId, source));
-        string? version = (catalog.Element("Project")?.Elements("ItemGroup").Elements("PackageVersion") ?? [])
+        XElement? project = catalog.Element("Project");
+        if (project is null || !EvaluateDefaultCondition(project.Attribute("Condition")?.Value, _emptyDefaultProperties))
+        {
+            return null;
+        }
+
+        Dictionary<string, string?> properties = EvaluateDefaultProperties(project);
+        string? version = project.Elements("ItemGroup")
+            .Where(group => EvaluateDefaultCondition(group.Attribute("Condition")?.Value, properties))
+            .Elements("PackageVersion")
             .FirstOrDefault(element => string.Equals(element.Attribute("Include")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
-                && string.IsNullOrWhiteSpace(element.Attribute("Condition")?.Value)
-                && HasUnconditionalAncestors(element))
+                && EvaluateDefaultCondition(element.Attribute("Condition")?.Value, properties))
             ?.Attribute("Version")?.Value.Trim();
         if (version?.StartsWith("$(", StringComparison.Ordinal) != true || !version.EndsWith(')'))
         {
@@ -263,7 +888,7 @@ public sealed record CompositionDeclarationOptions(SourceMapping Mapping, IReadO
         }
 
         string property = version[2..^1];
-        return ReadDefaultCatalogProperty(catalog, property);
+        return ResolveDefaultCatalogProperty(properties, property);
     }
 
     private string? ReadRecordedPackageVersion(string packageId, string source, string? projectName, string snapshotPath)
