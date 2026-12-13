@@ -239,15 +239,14 @@ class PerimeterTests(unittest.TestCase):
             {"kind": "absent-json", "path": "package", "selectors": [["x"]]},
             {"kind": "absent-line", "path": "hook", "pattern": "commitlint"},
         ]
-        for path in ("settings", "modules", "package", "hook"):
+        for path in ("settings", "guide", "modules", "package", "hook"):
             self.module.write(path, b"\xffbroken")
-        self.module.write("guide", "foreign\n<!-- hexalith-cicd:begin -->\nbroken\n")
         self.module.commit()
         self.assert_roundtrip(self.document(*rules))
         self.assertEqual({"permissions": {"deny": ["owned"]}}, json.loads(self.module.blob("settings")))
         self.assertEqual(b"{}\n", self.module.blob("package"))
         self.assertEqual(b"", self.module.blob("hook"))
-        self.assertNotIn(b"foreign", self.module.blob("guide"))
+        self.assertEqual(b"<!-- hexalith-cicd:begin -->\nowned\n<!-- hexalith-cicd:end -->\n", self.module.blob("guide"))
         self.assertNotIn(b"broken", self.module.blob("modules"))
 
     def test_missing_positive_partial_files_are_created_and_disjoint_json_entries_compose(self):
@@ -297,17 +296,66 @@ class PerimeterTests(unittest.TestCase):
         self.assertEqual(["owned"], json.loads(self.module.blob("positive"))["deny"])
         self.assertNotIn("remove", json.loads(self.module.blob("absence")))
 
-    def test_valid_marker_replaces_only_block_and_duplicate_markers_recreate(self):
+    def test_valid_marker_replaces_only_block(self):
         before = "module prefix\n<!-- hexalith-cicd:begin -->\nold\n<!-- hexalith-cicd:end -->\nmodule suffix\n"
         self.module.write("guide", before)
         self.module.commit()
         document = self.document({"kind": "marker-block", "path": "guide", "text": "new"})
         self.assert_roundtrip(document)
         self.assertEqual(before.replace("\nold\n", "\nnew\n").encode(), self.module.blob("guide"))
-        self.module.write("guide", before + before)
-        self.module.stage()
+
+    def test_malformed_or_duplicated_markers_fail_atomically_preserving_foreign_text(self):
+        begin, end = P.config.BEGIN, P.config.END
+        pair = f"module prefix\n{begin}\nold\n{end}\nmodule suffix\n"
+        cases = {
+            "unbalanced-begin": f"module prefix\n{begin}\nold\nmodule suffix\n",
+            "unbalanced-end": f"module prefix\nold\n{end}\nmodule suffix\n",
+            "reversed": f"module prefix\n{end}\nold\n{begin}\nmodule suffix\n",
+            "nested": f"module prefix\n{begin}\nouter\n{begin}\ninner\n{end}\n{end}\nmodule suffix\n",
+            "duplicated-pairs": pair + pair,
+        }
+        document = self.document(
+            {"kind": "marker-block", "path": "sibling-before", "text": "sibling owned"},
+            {"kind": "marker-block", "path": "guide", "text": "new"},
+            {"kind": "marker-block", "path": "sibling-after", "text": "sibling owned"},
+        )
+        for name, content in cases.items():
+            with self.subTest(case=name):
+                self.module.write("sibling-before", "foreign before\n")
+                self.module.write("guide", content)
+                self.module.write("sibling-after", "foreign after\n")
+                self.module.commit()
+                index_before = self.module.git.index_path().read_bytes()
+                worktree_before = self.module.tree_bytes()
+                for label, call in (("compare-index", lambda: self.compare(document)),
+                                    ("compare-head", lambda: self.compare(document, ref="HEAD")),
+                                    ("apply", lambda: self.apply(document))):
+                    with self.subTest(operation=label):
+                        with self.assertRaises(P.PerimeterError) as raised:
+                            call()
+                        self.assertEqual("guide: malformed or duplicated perimeter markers", str(raised.exception))
+                        self.assertEqual(index_before, self.module.git.index_path().read_bytes())
+                        self.assertEqual(worktree_before, self.module.tree_bytes())
+                        self.assertEqual(content.encode(), self.module.blob("guide"))
+                        self.assertEqual(b"foreign before\n", self.module.blob("sibling-before"))
+                        self.assertEqual(b"foreign after\n", self.module.blob("sibling-after"))
+
+    def test_nonregular_marker_targets_never_follow_links_and_recreate_owned_block(self):
+        external = self.module.path.parent / "external-guide"
+        external.write_text("foreign\n<!-- hexalith-cicd:begin -->\nbroken\n")
+        (self.module.path / "guide").symlink_to(external)
+        self.module.commit()
+        document = self.document({"kind": "marker-block", "path": "guide", "text": "owned"})
+        expected_blob = b"<!-- hexalith-cicd:begin -->\nowned\n<!-- hexalith-cicd:end -->\n"
         self.assert_roundtrip(document)
-        self.assertNotIn(b"module prefix", self.module.blob("guide"))
+        self.assertEqual("100644", self.module.git.snapshot("index").items["guide"].mode)
+        self.assertEqual(expected_blob, self.module.blob("guide"))
+        self.assertEqual("foreign\n<!-- hexalith-cicd:begin -->\nbroken\n", external.read_text())
+        self.module.command("update-index", "--add", "--cacheinfo", "160000", self.builds_sha, "guide")
+        self.assert_roundtrip(document)
+        self.assertEqual("100644", self.module.git.snapshot("index").items["guide"].mode)
+        self.assertEqual(expected_blob, self.module.blob("guide"))
+        self.assertEqual("foreign\n<!-- hexalith-cicd:begin -->\nbroken\n", external.read_text())
 
     def test_schema_valid_marker_body_with_nul_converges(self):
         document = self.document({"kind": "marker-block", "path": "guide", "text": "owned\0body"})

@@ -334,6 +334,53 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(parent, self.module.command('rev-parse', 'main'))
         self.assertEqual([], self.dispatch.calls)
 
+    def test_malformed_marker_fails_atomically_before_publication(self):
+        begin, end = R.perimeter.config.BEGIN, R.perimeter.config.END
+        pair = f'foreign prefix\n{begin}\nold\n{end}\nforeign suffix\n'
+        cases = {
+            'unbalanced-begin': f'foreign prefix\n{begin}\nold\nforeign suffix\n',
+            'unbalanced-end': f'foreign prefix\nold\n{end}\nforeign suffix\n',
+            'reversed': f'foreign prefix\n{end}\nold\n{begin}\nforeign suffix\n',
+            'nested': f'foreign prefix\n{begin}\nouter\n{begin}\ninner\n{end}\n{end}\nforeign suffix\n',
+            'duplicated-pairs': pair + pair,
+        }
+        for name, content in cases.items():
+            with self.subTest(case=name):
+                self.setUp_clean_worktree()
+                self.module.write('CLAUDE.md', 'repairable sibling instructions\n')
+                self.module.write('AGENTS.md', content)
+                parent = self.module.commit()
+                with self.assertRaises(R.perimeter.PerimeterError) as raised:
+                    self.invoke()
+                self.assertEqual('AGENTS.md: malformed or duplicated perimeter markers', str(raised.exception))
+                self.assertEqual(parent, self.module.command('rev-parse', 'main'))
+                self.assertEqual(content.encode(), self.snapshot().read('AGENTS.md'))
+                self.assertEqual(b'repairable sibling instructions\n', self.snapshot().read('CLAUDE.md'))
+                self.assertEqual([], self.transport.pushes)
+                self.assertEqual([], self.dispatch.calls)
+        env = {k: v for k, v in os.environ.items() if not k.startswith('RESTORE_')} | {
+            'RESTORE_REPOSITORY': self.context.repository,
+            'RESTORE_EVENT_NAME': self.context.event_name,
+            'RESTORE_REF': self.context.ref,
+            'RESTORE_DRIFT': self.context.drift,
+            'RESTORE_WORKFLOW_REF': self.context.workflow_ref,
+            'RESTORE_WORKFLOW_SHA': self.context.workflow_sha,
+            'RESTORE_WORKFLOW_REPOSITORY': self.context.workflow_repository,
+            'RESTORE_MODULE_ROOT': self.context.module_root,
+            'RESTORE_EXPECTED_SOURCE': self.context.expected_source,
+            'RESTORE_CANCELLED': self.context.cancelled,
+            'RESTORE_TOKEN': 'secret-marker',
+        }
+        stderr = io.StringIO()
+        with (patch.dict(os.environ, env, clear=True),
+              patch.object(R, 'Transport', return_value=self.transport),
+              patch.object(R, 'Dispatch', return_value=self.dispatch),
+              redirect_stderr(stderr)):
+            self.assertEqual(1, R.main())
+        self.assertIn('AGENTS.md: malformed or duplicated perimeter markers', stderr.getvalue())
+        self.assertEqual([], self.transport.pushes)
+        self.assertEqual([], self.dispatch.calls)
+
     def test_concurrent_product_push_rejects_once_without_retry_or_dispatch(self):
         self.module.write('AGENTS.md', 'repair')
         self.module.commit()

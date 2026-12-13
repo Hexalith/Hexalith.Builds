@@ -411,7 +411,7 @@ def _marker(data: bytes | None, entry: dict) -> tuple[bool, bytes]:
     if begin == end == 0:
         return False, (text + ("" if not text or text.endswith("\n") else "\n") + block + "\n").encode()
     if begin != 1 or end != 1 or text.index(config.BEGIN) >= text.index(config.END):
-        return False, (block + "\n").encode()
+        raise PerimeterError(f"{entry['path']}: malformed or duplicated perimeter markers")
     start, stop = text.index(config.BEGIN), text.index(config.END) + len(config.END)
     return text[start:stop].replace("\r\n", "\n") == block, (text[:start] + block + text[stop:]).encode()
 

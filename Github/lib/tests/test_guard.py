@@ -89,6 +89,39 @@ class GuardTests(unittest.TestCase):
         self.assertEqual({"drift": "false"}, self.outputs)
         self.assertEqual([], self.installations)
 
+    def test_malformed_marker_block_fails_closed_with_drift_false_and_preserves_foreign_text(self):
+        self.delivered.write("rendered/Fixture.perimeter.json", json.dumps({
+            "schema": "hexalith.perimeter.v1",
+            "entries": [
+                {"kind": "whole", "path": ".github/hexalith-ci.json"},
+                {"kind": "marker-block", "path": "AGENTS.md", "text": "owned policy"},
+            ],
+        }))
+        self.delivered.commit()
+        self.delivered.command("branch", "-f", "delivered/Fixture", "HEAD")
+        begin, end = state.perimeter_config.BEGIN, state.perimeter_config.END
+        pair = f"foreign prefix\n{begin}\nold\n{end}\nforeign suffix\n"
+        cases = {
+            "unbalanced-begin": f"foreign prefix\n{begin}\nold\nforeign suffix\n",
+            "unbalanced-end": f"foreign prefix\nold\n{end}\nforeign suffix\n",
+            "reversed": f"foreign prefix\n{end}\nold\n{begin}\nforeign suffix\n",
+            "nested": f"foreign prefix\n{begin}\nouter\n{begin}\ninner\n{end}\n{end}\nforeign suffix\n",
+            "duplicated-pairs": pair + pair,
+        }
+        for name, content in cases.items():
+            with self.subTest(case=name):
+                self.workspace.write("AGENTS.md", content)
+                self.workspace.commit()
+                self.outputs.clear()
+                with patch.object(state, "load_ci", side_effect=AssertionError("config parsed after perimeter failure")):
+                    with self.assertRaises(state.ExpectedStateError) as raised:
+                        self.run_guard()
+                self.assertIn("AGENTS.md: malformed or duplicated perimeter markers", str(raised.exception))
+                self.assertEqual({"drift": "false"}, self.outputs)
+                self.assertEqual(content, (self.workspace.root / "AGENTS.md").read_text())
+                self.assertEqual(content.encode(), state.Git(self.workspace.root).snapshot("HEAD").read("AGENTS.md"))
+        self.assertEqual([], self.installations)
+
     def test_matching_invalid_config_reports_the_same_logical_path_on_repeated_runs(self):
         for data, message in (("malformed JSON", "Expecting value"),
                               ('{"schema":"unknown"}', "unsupported schema")):
