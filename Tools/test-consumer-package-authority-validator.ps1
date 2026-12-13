@@ -88,18 +88,56 @@ function Test-Scenario {
         [Parameter(Mandatory = $true)]
         [string] $ExpectedOutput,
 
-        [string[]] $ExcludedPath = @()
+        [string[]] $ExcludedPath = @(),
+
+        [hashtable] $EnvironmentOverrides = @{}
     )
 
     $script:scenarioCount++
     # Pass exclusions the way `pwsh -File` callers must: one semicolon-separated argument.
     $exclusionArguments = @(if ($ExcludedPath.Count -gt 0) { '-ExcludedPath'; [string]::Join(';', $ExcludedPath) })
-    $output = @(
-        & $pwshExecutable -NoLogo -NoProfile -File $validatorPath `
-            -RepositoryRoot $RepositoryRoot -CatalogPath $catalogPath @exclusionArguments 2>&1
-    )
-    $exitCode = $LASTEXITCODE
-    $outputText = [string]::Join("`n", @($output | ForEach-Object { [string] $_ }))
+    if ($EnvironmentOverrides.Count -gt 0) {
+        $startInfo = [Diagnostics.ProcessStartInfo]::new($pwshExecutable)
+        $startInfo.UseShellExecute = $false
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $startInfo.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+        $startInfo.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+        foreach ($arg in @('-NoLogo', '-NoProfile', '-File', $validatorPath, '-RepositoryRoot', $RepositoryRoot, '-CatalogPath', $catalogPath) + $exclusionArguments) {
+            $startInfo.ArgumentList.Add([string] $arg)
+        }
+        foreach ($entry in $EnvironmentOverrides.GetEnumerator()) {
+            $startInfo.Environment[[string] $entry.Key] = [string] $entry.Value
+        }
+        $process = [Diagnostics.Process]::new()
+        try {
+            $process.StartInfo = $startInfo
+            if (-not $process.Start()) {
+                throw "Failed to start validator process for '$Name'."
+            }
+            $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+            $stderrTask = $process.StandardError.ReadToEndAsync()
+            if (-not $process.WaitForExit(120000)) {
+                try { $process.Kill($true) } catch {}
+                throw "$Name timed out after 120 seconds."
+            }
+            $stdoutText = $stdoutTask.GetAwaiter().GetResult()
+            $stderrText = $stderrTask.GetAwaiter().GetResult()
+            $exitCode = $process.ExitCode
+            $outputText = [string]::Join("`n", @(@($stdoutText, $stderrText) | Where-Object { -not [string]::IsNullOrEmpty($_) }))
+        }
+        finally {
+            $process.Dispose()
+        }
+    }
+    else {
+        $output = @(
+            & $pwshExecutable -NoLogo -NoProfile -File $validatorPath `
+                -RepositoryRoot $RepositoryRoot -CatalogPath $catalogPath @exclusionArguments 2>&1
+        )
+        $exitCode = $LASTEXITCODE
+        $outputText = [string]::Join("`n", @($output | ForEach-Object { [string] $_ }))
+    }
     if ($exitCode -ne $ExpectedExitCode) {
         $script:failures.Add(
             "$Name expected exit code $ExpectedExitCode but received $exitCode. Output: $outputText"
@@ -109,6 +147,66 @@ function Test-Scenario {
 
     if ($outputText -notlike "*$ExpectedOutput*") {
         $script:failures.Add("$Name output did not contain '$ExpectedOutput'. Output: $outputText")
+    }
+}
+
+function Test-ProcessTerminated {
+    param(
+        [Parameter(Mandatory = $true)]
+        [int] $ProcessId,
+
+        [int] $WaitMilliseconds = 2000
+    )
+
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $alive = $false
+        try {
+            $process = [Diagnostics.Process]::GetProcessById($ProcessId)
+            try {
+                $alive = -not $process.HasExited
+            }
+            finally {
+                $process.Dispose()
+            }
+        }
+        catch {
+            $alive = $false
+        }
+
+        if (-not $alive) {
+            return $true
+        }
+
+        if ($deadline.ElapsedMilliseconds -ge $WaitMilliseconds) {
+            return $false
+        }
+
+        Start-Sleep -Milliseconds 50
+    }
+}
+
+function Stop-ProcessIfAlive {
+    param(
+        [int] $ProcessId
+    )
+
+    if ($ProcessId -le 0) {
+        return
+    }
+
+    try {
+        $process = [Diagnostics.Process]::GetProcessById($ProcessId)
+        try {
+            if (-not $process.HasExited) {
+                $process.Kill($true)
+            }
+        }
+        finally {
+            $process.Dispose()
+        }
+    }
+    catch {
     }
 }
 
@@ -137,8 +235,10 @@ exit 0
         [Console]::SetError($stderrWriter)
         $noticeEvaluation = Invoke-JsonEvaluation -Executable $pwshExecutable `
             -Arguments @('-NoLogo', '-NoProfile', '-File', $noticePath) -Description 'Notice fixture'
+        $noticeStderr = $stderrWriter.ToString()
         if ($noticeEvaluation.Properties.MSBuildProjectName -cne 'Fixture' -or
-            $stderrWriter.ToString() -notlike '*MSBuild server started on stderr.*') {
+            $noticeStderr -notlike '*MSBuild server started on stderr.*' -or
+            $noticeStderr -like '*truncated*') {
             $failures.Add('Successful evaluation must parse stdout JSON and retain its stderr notice separately.')
         }
     }
@@ -184,6 +284,264 @@ exit 0
         if ($_.Exception.Message -notlike '*returned malformed JSON*') {
             $failures.Add("Malformed evaluation lost its JSON failure diagnostic: $($_.Exception.Message)")
         }
+    }
+
+    $script:scenarioCount++
+    $hungDescendantScript = Join-Path $temporaryRoot 'evaluation-hung-descendant.ps1'
+    Write-Utf8File -Path $hungDescendantScript -Content @'
+param([string] $PidFile)
+$tempPidFile = "$PidFile.tmp.$PID"
+[IO.File]::WriteAllText($tempPidFile, [string] $PID)
+[IO.File]::Move($tempPidFile, $PidFile, $true)
+Start-Sleep -Seconds 60
+'@
+    $hungTreePath = Join-Path $temporaryRoot 'evaluation-hung-tree.ps1'
+    Write-Utf8File -Path $hungTreePath -Content @'
+param(
+    [string] $PwshPath,
+    [string] $DescendantScript,
+    [string] $ParentPidFile,
+    [string] $ChildPidFile
+)
+$tempParentPidFile = "$ParentPidFile.tmp.$PID"
+[IO.File]::WriteAllText($tempParentPidFile, [string] $PID)
+[IO.File]::Move($tempParentPidFile, $ParentPidFile, $true)
+$startInfo = [Diagnostics.ProcessStartInfo]::new($PwshPath)
+$startInfo.UseShellExecute = $false
+$startInfo.ArgumentList.Add('-NoLogo')
+$startInfo.ArgumentList.Add('-NoProfile')
+$startInfo.ArgumentList.Add('-File')
+$startInfo.ArgumentList.Add($DescendantScript)
+$startInfo.ArgumentList.Add($ChildPidFile)
+$child = [Diagnostics.Process]::Start($startInfo)
+$readyWait = [Diagnostics.Stopwatch]::StartNew()
+while (-not (Test-Path -LiteralPath $ChildPidFile) -and $readyWait.ElapsedMilliseconds -lt 10000) {
+    Start-Sleep -Milliseconds 25
+}
+[Console]::Out.WriteLine('partial stdout before hang')
+[Console]::Error.WriteLine('partial stderr before hang')
+Start-Sleep -Seconds 60
+'@
+    $hungParentPidFile = Join-Path $temporaryRoot 'hung-parent.pid'
+    $hungChildPidFile = Join-Path $temporaryRoot 'hung-child.pid'
+    $hungParentPid = 0
+    $hungChildPid = 0
+    $hungStopwatch = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        try {
+            $null = Invoke-JsonEvaluation -Executable $pwshExecutable `
+                -Arguments @('-NoLogo', '-NoProfile', '-File', $hungTreePath, $pwshExecutable, $hungDescendantScript, $hungParentPidFile, $hungChildPidFile) `
+                -Description 'Hung tree fixture' -TimeoutSeconds 8 -DrainTimeoutSeconds 2 -MaxDiagnosticChars 2048
+            $failures.Add('Hung evaluator exceeding timeout must throw.')
+        }
+        catch {
+            $diagnostic = $_.Exception.Message
+            if ($hungStopwatch.Elapsed.TotalSeconds -ge 25) {
+                $failures.Add("Hung evaluator did not abort within its deadline (elapsed $($hungStopwatch.Elapsed.TotalSeconds)s).")
+            }
+
+            foreach ($expected in @('Hung tree fixture', 'timed out', '8 second')) {
+                if ($diagnostic -notlike "*$expected*") {
+                    $failures.Add("Hung evaluator error lost '$expected'. Output: $diagnostic")
+                }
+            }
+
+            if ($diagnostic.Length -gt 5000) {
+                $failures.Add("Hung evaluator error message was not bounded (length $($diagnostic.Length)).")
+            }
+        }
+
+        if (Test-Path -LiteralPath $hungParentPidFile) {
+            $hungParentPid = [int] (Get-Content -LiteralPath $hungParentPidFile -Raw).Trim()
+        }
+        if (Test-Path -LiteralPath $hungChildPidFile) {
+            $hungChildPid = [int] (Get-Content -LiteralPath $hungChildPidFile -Raw).Trim()
+        }
+
+        if ($hungParentPid -le 0 -or $hungChildPid -le 0) {
+            $failures.Add("Hung evaluator fixture did not record both parent ($hungParentPid) and descendant ($hungChildPid) PIDs.")
+        }
+        else {
+            if (-not (Test-ProcessTerminated -ProcessId $hungParentPid)) {
+                $failures.Add("Hung evaluator direct child PID $hungParentPid survived timeout cleanup.")
+            }
+            if (-not (Test-ProcessTerminated -ProcessId $hungChildPid)) {
+                $failures.Add("Hung evaluator spawned descendant PID $hungChildPid survived timeout cleanup.")
+            }
+        }
+    }
+    finally {
+        Stop-ProcessIfAlive -ProcessId $hungChildPid
+        Stop-ProcessIfAlive -ProcessId $hungParentPid
+    }
+
+    $script:scenarioCount++
+    $drainTimeoutPath = Join-Path $temporaryRoot 'evaluation-drain-timeout.ps1'
+    Write-Utf8File -Path $drainTimeoutPath -Content @'
+param(
+    [string] $PwshPath,
+    [string] $DescendantScript,
+    [string] $ParentPidFile,
+    [string] $ChildPidFile
+)
+$tempParentPidFile = "$ParentPidFile.tmp.$PID"
+[IO.File]::WriteAllText($tempParentPidFile, [string] $PID)
+[IO.File]::Move($tempParentPidFile, $ParentPidFile, $true)
+$startInfo = [Diagnostics.ProcessStartInfo]::new($PwshPath)
+$startInfo.UseShellExecute = $false
+$startInfo.ArgumentList.Add('-NoLogo')
+$startInfo.ArgumentList.Add('-NoProfile')
+$startInfo.ArgumentList.Add('-File')
+$startInfo.ArgumentList.Add($DescendantScript)
+$startInfo.ArgumentList.Add($ChildPidFile)
+$child = [Diagnostics.Process]::Start($startInfo)
+$readyWait = [Diagnostics.Stopwatch]::StartNew()
+while (-not (Test-Path -LiteralPath $ChildPidFile) -and $readyWait.ElapsedMilliseconds -lt 10000) {
+    Start-Sleep -Milliseconds 25
+}
+[Console]::Out.WriteLine('{"Properties":{"MSBuildProjectName":"Fixture"}}')
+[Console]::Out.Flush()
+exit 0
+'@
+    $drainParentPidFile = Join-Path $temporaryRoot 'drain-parent.pid'
+    $drainChildPidFile = Join-Path $temporaryRoot 'drain-child.pid'
+    $drainParentPid = 0
+    $drainChildPid = 0
+    $drainStopwatch = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        try {
+            $null = Invoke-JsonEvaluation -Executable $pwshExecutable `
+                -Arguments @('-NoLogo', '-NoProfile', '-File', $drainTimeoutPath, $pwshExecutable, $hungDescendantScript, $drainParentPidFile, $drainChildPidFile) `
+                -Description 'Drain timeout fixture' -TimeoutSeconds 15 -DrainTimeoutSeconds 2 -MaxDiagnosticChars 2048
+            $failures.Add('Evaluator with a leaked descendant holding streams open must fail on stream-drain timeout.')
+        }
+        catch {
+            $diagnostic = $_.Exception.Message
+            if ($drainStopwatch.Elapsed.TotalSeconds -gt 12) {
+                $failures.Add("Stream-drain timeout did not abort promptly (elapsed $($drainStopwatch.Elapsed.TotalSeconds)s).")
+            }
+
+            foreach ($expected in @('Drain timeout fixture', 'stream-drain timeout', '2 second')) {
+                if ($diagnostic -notlike "*$expected*") {
+                    $failures.Add("Stream-drain timeout error lost '$expected'. Output: $diagnostic")
+                }
+            }
+
+            if ($diagnostic.Length -gt 5000) {
+                $failures.Add("Stream-drain timeout error message was not bounded (length $($diagnostic.Length)).")
+            }
+        }
+
+        if (Test-Path -LiteralPath $drainParentPidFile) {
+            $drainParentPid = [int] (Get-Content -LiteralPath $drainParentPidFile -Raw).Trim()
+        }
+        if (Test-Path -LiteralPath $drainChildPidFile) {
+            $drainChildPid = [int] (Get-Content -LiteralPath $drainChildPidFile -Raw).Trim()
+        }
+
+        if ($drainParentPid -le 0 -or $drainChildPid -le 0) {
+            $failures.Add("Stream-drain fixture did not record both parent ($drainParentPid) and descendant ($drainChildPid) PIDs.")
+        }
+        else {
+            if (-not (Test-ProcessTerminated -ProcessId $drainChildPid)) {
+                $failures.Add("Reparented descendant PID $drainChildPid survived post-exit stream-drain cleanup.")
+            }
+        }
+    }
+    finally {
+        Stop-ProcessIfAlive -ProcessId $drainChildPid
+        Stop-ProcessIfAlive -ProcessId $drainParentPid
+    }
+
+    $script:scenarioCount++
+    $noisyStdoutPath = Join-Path $temporaryRoot 'evaluation-noisy-stdout.ps1'
+    Write-Utf8File -Path $noisyStdoutPath -Content @'
+$chunk = 's' * 65536
+for ($i = 0; $i -lt 160; $i++) {
+    [Console]::Out.Write($chunk)
+}
+exit 0
+'@
+    try {
+        $null = Invoke-JsonEvaluation -Executable $pwshExecutable `
+            -Arguments @('-NoLogo', '-NoProfile', '-File', $noisyStdoutPath) `
+            -Description 'Noisy stdout fixture' -TimeoutSeconds 15 -MaxDiagnosticChars 2048
+        $failures.Add('Multi-MiB stdout exceeding limit must fail instead of returning or exhausting memory.')
+    }
+    catch {
+        $diagnostic = $_.Exception.Message
+        foreach ($expected in @('Noisy stdout fixture', 'stdout limit', '8388608')) {
+            if ($diagnostic -notlike "*$expected*") {
+                $failures.Add("Noisy stdout error lost '$expected'. Output: $diagnostic")
+            }
+        }
+
+        if ($diagnostic.Length -gt 5000) {
+            $failures.Add("Noisy stdout error message was not bounded (length $($diagnostic.Length)).")
+        }
+    }
+
+    $script:scenarioCount++
+    $noisyStderrFailPath = Join-Path $temporaryRoot 'evaluation-noisy-stderr-fail.ps1'
+    Write-Utf8File -Path $noisyStderrFailPath -Content @'
+$stdoutChunk = 'o' * 65536
+[Console]::Out.Write($stdoutChunk)
+[Console]::Out.Write('STDOUT-NOISY-TAIL-MARKER')
+$stderrChunk = 'e' * 65536
+for ($i = 0; $i -lt 48; $i++) {
+    [Console]::Error.Write($stderrChunk)
+}
+[Console]::Error.Write('STDERR-NOISY-TAIL-MARKER')
+exit 19
+'@
+    try {
+        $null = Invoke-JsonEvaluation -Executable $pwshExecutable `
+            -Arguments @('-NoLogo', '-NoProfile', '-File', $noisyStderrFailPath) `
+            -Description 'Noisy stderr failure fixture' -TimeoutSeconds 15 -MaxDiagnosticChars 2048
+        $failures.Add('Nonzero evaluator with multi-MiB stderr must fail with bounded diagnostics.')
+    }
+    catch {
+        $diagnostic = $_.Exception.Message
+        foreach ($expected in @('Noisy stderr failure fixture', 'exited with code 19', 'STDOUT-NOISY-TAIL-MARKER', 'STDERR-NOISY-TAIL-MARKER', 'truncated')) {
+            if ($diagnostic -notlike "*$expected*") {
+                $failures.Add("Noisy stderr failure error lost '$expected'. Output: $diagnostic")
+            }
+        }
+
+        if ($diagnostic.Length -gt 5000) {
+            $failures.Add("Noisy stderr failure error message was not bounded (length $($diagnostic.Length)).")
+        }
+    }
+
+    $script:scenarioCount++
+    $noisyStderrSuccessPath = Join-Path $temporaryRoot 'evaluation-noisy-stderr-success.ps1'
+    Write-Utf8File -Path $noisyStderrSuccessPath -Content @'
+$stderrChunk = 'w' * 65536
+for ($i = 0; $i -lt 48; $i++) {
+    [Console]::Error.Write($stderrChunk)
+}
+[Console]::Error.Write('STDERR-NOTICE-TAIL-MARKER')
+[Console]::Out.WriteLine('{"Properties":{"MSBuildProjectName":"Fixture"}}')
+exit 0
+'@
+    $noisyStderrWriter = [IO.StringWriter]::new()
+    $originalNoisyErrorWriter = [Console]::Error
+    try {
+        [Console]::SetError($noisyStderrWriter)
+        $noisyNoticeEvaluation = Invoke-JsonEvaluation -Executable $pwshExecutable `
+            -Arguments @('-NoLogo', '-NoProfile', '-File', $noisyStderrSuccessPath) `
+            -Description 'Noisy stderr notice fixture' -TimeoutSeconds 15
+        $forwardedNoisyStderr = $noisyStderrWriter.ToString()
+        if ($noisyNoticeEvaluation.Properties.MSBuildProjectName -cne 'Fixture' -or
+            $forwardedNoisyStderr -notlike '*STDERR-NOTICE-TAIL-MARKER*' -or
+            $forwardedNoisyStderr -notlike '*truncated*' -or
+            $forwardedNoisyStderr.Length -gt 70000) {
+            $failures.Add("Exit-0 evaluator with multi-MiB stderr must parse JSON and cap forwarded stderr (length $($forwardedNoisyStderr.Length)).")
+        }
+    }
+    finally {
+        [Console]::SetError($originalNoisyErrorWriter)
+        $noisyStderrWriter.Dispose()
     }
 
     Write-Utf8File -Path $catalogPath -Content @'
@@ -247,6 +605,28 @@ exit $LASTEXITCODE
         Write-Utf8File -Path (Join-Path $driftRoot 'Directory.Build.targets') -Content "<Project><Import Project=""$outsidePath"" /></Project>"
         Test-Scenario -Name "Effective imported $($drift.Name)" -RepositoryRoot $driftRoot -ExpectedExitCode 1 `
             -ExpectedOutput $drift.Diagnostic
+    }
+
+    # Place a poisoned Directory.Build.rsp above both the consumer fixture and the
+    # child validator's temp directory so only `-noAutoResponse` keeps the central
+    # catalog probe isolated at 1.2.3 while the consumer evaluates to 9.9.9.
+    $rspParent = Join-Path $temporaryRoot 'auto-response-poisoned'
+    $rspTempDir = Join-Path $rspParent 'temp'
+    try {
+        New-Item -ItemType Directory -Path $rspTempDir -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $rspParent 'Directory.Build.rsp'), "-p:FixtureVersion=9.9.9`n", [Text.UTF8Encoding]::new($false))
+        $rspConsumerRoot = New-ConsumerFixture -Name 'auto-response-poisoned/consumer'
+        Test-Scenario -Name 'Poisoned ancestor Directory.Build.rsp stays isolated from central baseline' `
+            -RepositoryRoot $rspConsumerRoot -ExpectedExitCode 1 `
+            -ExpectedOutput "Fixture.csproj resolves 'Fixture.Package' to '9.9.9' instead of '1.2.3'." `
+            -EnvironmentOverrides @{
+                TMPDIR = $rspTempDir
+                TEMP   = $rspTempDir
+                TMP    = $rspTempDir
+            }
+    }
+    finally {
+        Remove-Item -LiteralPath $rspParent -Recurse -Force -ErrorAction SilentlyContinue
     }
 
     $includeRoot = New-ConsumerFixture -Name 'package-version-include' -BuildPropsContent @'

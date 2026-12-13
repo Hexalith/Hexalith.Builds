@@ -94,20 +94,115 @@ def evaluate_catalog(path: Path, configuration: str = "Debug",
     return properties, versions
 
 
+_CONDITIONED_PROJECT_NAME_PATTERN = re.compile(
+    r"['\"]\$\(\s*MSBuildProjectName\s*\)['\"]\s*==\s*['\"]([^'\"]+)['\"]"
+    r"|['\"]([^'\"]+)['\"]\s*==\s*['\"]\$\(\s*MSBuildProjectName\s*\)['\"]"
+    r"|\$\(\s*MSBuildProjectName\.Equals\(\s*['\"]([^'\"]+)['\"](?:\s*,[^)]+)?\s*\)\s*\)",
+    re.IGNORECASE)
+_THIS_FILE_DIRECTORY_PATTERN = re.compile(r"\$\(\s*MSBuildThisFileDirectory\s*\)", re.IGNORECASE)
+
+
+def _is_literal_false_condition(condition: str) -> bool:
+    return condition.strip().strip("'\"").casefold() == "false"
+
+
+def _extract_conditioned_project_names(document: ET.Element) -> set[str]:
+    return {name for item in document.iter() if isinstance(item.tag, str)
+            for match in _CONDITIONED_PROJECT_NAME_PATTERN.finditer(item.get("Condition", ""))
+            for name in match.groups() if name is not None}
+
+
+def _resolve_import_path(element: ET.Element, base_directory: Path) -> Path | None:
+    if (not isinstance(element.tag, str) or _local_name(element.tag) != "Import"
+            or "Sdk" in element.attrib or _is_literal_false_condition(element.get("Condition", ""))):
+        return None
+    raw_project = element.get("Project", "").strip()
+    if not raw_project:
+        return None
+    directory_prefix = base_directory.as_posix().rstrip("/") + "/"
+    expanded = _THIS_FILE_DIRECTORY_PATTERN.sub(lambda _: directory_prefix, raw_project)
+    if any(token in expanded for token in ("$(", "@(", "%(", "*", "?")):
+        return None
+    candidate = Path(expanded.replace("\\", "/"))
+    if not candidate.is_absolute():
+        candidate = base_directory / candidate
+    try:
+        resolved = candidate.resolve()
+        return resolved if resolved.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
+def _iter_import_paths(document: ET.Element, base_directory: Path) -> list[Path]:
+    imports: list[Path] = []
+
+    def walk(node: ET.Element) -> None:
+        if not isinstance(node.tag, str):
+            return
+        local_name = _local_name(node.tag)
+        if local_name in {"Import", "ImportGroup"} and _is_literal_false_condition(node.get("Condition", "")):
+            return
+        if local_name == "Import":
+            resolved = _resolve_import_path(node, base_directory)
+            if resolved is not None:
+                imports.append(resolved)
+            return
+        for child in node:
+            walk(child)
+
+    walk(document)
+    return imports
+
+
+def _preprocessed_import_paths(document: ET.Element) -> list[Path]:
+    imports: list[Path] = []
+    for item in document.iter():
+        if item.tag is not ET.Comment or not item.text:
+            continue
+        for raw_line in item.text.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("=") or line.startswith("<"):
+                continue
+            try:
+                candidate = Path(line)
+                if candidate.is_absolute() and candidate.is_file():
+                    imports.append(candidate.resolve())
+            except (OSError, ValueError):
+                continue
+    return imports
+
+
 def conditioned_catalog_project_names(path: Path) -> set[str]:
     """Find consumer names selected by catalog MSBuildProjectName conditions, including imports."""
     path = path.resolve()
     with tempfile.TemporaryDirectory(prefix="hexalith-catalog-conditions-") as temporary:
         preprocessed = Path(temporary) / "catalog.xml"
         _run(path, ["-p:UseHexalithProjectReferences=false", "-preprocess:" + str(preprocessed)], neutral=True)
-        document = ET.parse(preprocessed).getroot()
-    pattern = re.compile(
-        r"['\"]\$\(\s*MSBuildProjectName\s*\)['\"]\s*==\s*['\"]([^'\"]+)['\"]"
-        r"|['\"]([^'\"]+)['\"]\s*==\s*['\"]\$\(\s*MSBuildProjectName\s*\)['\"]"
-        r"|\$\(\s*MSBuildProjectName\.Equals\(\s*['\"]([^'\"]+)['\"]\s*\)\s*\)",
-        re.IGNORECASE)
-    return {name for item in document.iter() for match in pattern.finditer(item.get("Condition", ""))
-            for name in match.groups() if name is not None}
+        parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+        preprocessed_document = ET.parse(preprocessed, parser=parser).getroot()
+    names = _extract_conditioned_project_names(preprocessed_document)
+    visited: set[Path] = set()
+    pending = [
+        path,
+        *_preprocessed_import_paths(preprocessed_document),
+        *_iter_import_paths(preprocessed_document, path.parent),
+    ]
+    while pending:
+        current = pending.pop()
+        if current in visited:
+            continue
+        visited.add(current)
+        try:
+            raw_document = ET.parse(current).getroot()
+        except (ET.ParseError, OSError):
+            if current == path:
+                raise
+            continue
+        names.update(_extract_conditioned_project_names(raw_document))
+        for imported in _iter_import_paths(raw_document, current.parent):
+            if imported not in visited:
+                pending.append(imported)
+    return names
 
 
 def has_apphost_sdk(document: ET.Element) -> bool:
