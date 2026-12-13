@@ -220,11 +220,22 @@ internal static class SelectedNativeTestReport
             }
         }
 
-        int flags = OperatingSystem.IsMacOS() ? 0x4 | 0x100 | 0x1000000 : 0x800 | 0x20000 | 0x80000;
+        int nonBlock = OperatingSystem.IsMacOS() ? 0x4 : 0x800;
+        int flags = OperatingSystem.IsMacOS() ? nonBlock | 0x100 | 0x1000000 : nonBlock | 0x20000 | 0x80000;
         int descriptor = Open(path, flags);
         if (descriptor < 0)
         {
             throw new IOException("The selected report could not be opened safely.");
+        }
+
+        if (Lseek(descriptor, 0, 1) == 0)
+        {
+            int current = Fcntl(descriptor, 3, 0);
+            if (current < 0 || ((current & nonBlock) != 0 && Fcntl(descriptor, 4, current & ~nonBlock) != 0))
+            {
+                _ = Close(descriptor);
+                throw new IOException("The selected report could not be prepared for synchronous reading.");
+            }
         }
 
         SafeFileHandle handle = new(descriptor, ownsHandle: true);
@@ -308,6 +319,21 @@ internal static class SelectedNativeTestReport
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     [DllImport("libc", EntryPoint = "flock", SetLastError = true)]
     private static extern int Flock(int descriptor, int operation);
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Interoperability", "SYSLIB1054:Use LibraryImportAttribute instead of DllImportAttribute", Justification = "This Unix seek probe uses the held descriptor without generated unsafe code.")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    [DllImport("libc", EntryPoint = "lseek", SetLastError = true)]
+    private static extern long Lseek(int descriptor, long offset, int whence);
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Interoperability", "SYSLIB1054:Use LibraryImportAttribute instead of DllImportAttribute", Justification = "This Unix flag clear uses the held descriptor without generated unsafe code.")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    private static extern int Fcntl(int descriptor, int command, int argument);
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Interoperability", "SYSLIB1054:Use LibraryImportAttribute instead of DllImportAttribute", Justification = "This Unix descriptor close handles error teardown without generated unsafe code.")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    [DllImport("libc", EntryPoint = "close", SetLastError = true)]
+    private static extern int Close(int descriptor);
 
     private static (NativeTestReportLoadResult Report, byte[]? Bytes) Inspect(string path, byte[] bytes, IReadOnlyList<string> secrets)
     {

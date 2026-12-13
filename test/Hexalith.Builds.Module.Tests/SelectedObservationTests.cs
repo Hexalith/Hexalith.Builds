@@ -7,11 +7,13 @@ namespace Hexalith.Builds.ModuleTool.Tests;
 
 using System.Diagnostics;
 using System.Formats.Tar;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
 using Hexalith.Builds.Tooling.Runtime;
 using Hexalith.Builds.Tooling.TestReports;
+using Hexalith.Builds.Tooling.Workspace;
 
 using Shouldly;
 
@@ -360,6 +362,34 @@ public sealed class SelectedObservationTests
         withdrawn.Result.Status.ShouldBe("cancelled");
         ((int)withdrawn.Result.Outcome.ExitCode).ShouldBe(130);
         withdrawn.Result.Outcome.RuleId.ShouldBe("HXC130");
+    }
+
+    /// <summary>Regular archive files opened without blocking support synchronous ZipArchive seeking.</summary>
+    [Fact]
+    public void OpenWithoutBlockingAllowsSynchronousZipSeekOnRegularFiles()
+    {
+        NativeBuildSource.MaxGitOutputBytes.ShouldBeGreaterThanOrEqualTo(32 * 1024 * 1024);
+
+        string root = CompositionTestFiles.CreateDirectory();
+        try
+        {
+            string archivePath = Path.Combine(root, "sample.nupkg");
+            using (ZipArchive created = ZipFile.Open(archivePath, ZipArchiveMode.Create))
+            {
+                ZipArchiveEntry entry = created.CreateEntry("sample.nuspec");
+                using StreamWriter writer = new(entry.Open());
+                writer.Write("<package><metadata><id>Sample</id><version>1.0.0</version></metadata></package>");
+            }
+
+            using FileStream stream = SelectedNativeTestReport.OpenWithoutBlocking(archivePath);
+            stream.CanSeek.ShouldBeTrue();
+            using ZipArchive reopened = new(stream, ZipArchiveMode.Read, leaveOpen: true);
+            _ = reopened.GetEntry("sample.nuspec").ShouldNotBeNull();
+        }
+        finally
+        {
+            CompositionTestFiles.Delete(root);
+        }
     }
 
     private static long Expiry(string path)

@@ -14,6 +14,9 @@ using Hexalith.Builds.Tooling.Runtime;
 /// <summary>Measures the prepared checkout and its independently resolved composition boundary.</summary>
 internal static class NativeBuildSource
 {
+    /// <summary>Gets the bounded output limit for Git checkout measurements.</summary>
+    internal static int MaxGitOutputBytes => 32 * 1024 * 1024;
+
     /// <summary>Captures the current package mapping, checkout, catalog and executing tool identities.</summary>
     /// <param name="mapping">The production-selected mapping.</param>
     /// <param name="manifestPath">The active module declaration.</param>
@@ -92,7 +95,7 @@ internal static class NativeBuildSource
 
         async Task<string> GitAsync(string directory, params string[] arguments)
         {
-            CompositionProcessResult git = await GitWorkspaceProcess.RunAsync(directory, 4 * 1024 * 1024, cancellationToken, arguments).ConfigureAwait(false);
+            CompositionProcessResult git = await GitWorkspaceProcess.RunAsync(directory, MaxGitOutputBytes, cancellationToken, arguments).ConfigureAwait(false);
             return git.Started && git.ExitCode == 0 && !git.TimedOut && !git.OutputTruncated
                 ? git.Output.TrimEnd('\r', '\n')
                 : throw new InvalidDataException("Prepared native build could not measure the selected Git checkout.");

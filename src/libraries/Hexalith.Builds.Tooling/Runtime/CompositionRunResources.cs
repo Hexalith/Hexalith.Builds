@@ -28,5 +28,6 @@ public sealed record CompositionRunResources(IReadOnlyList<string> ContainerIds,
     public IReadOnlyList<string> DiscoveryFailures { get; init; } = [];
 
     /// <summary>Gets exact known leftover identities across every resource kind.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S2365:Properties should not make collection or array copies", Justification = "Preserves the released public read-only projection property on this immutable record without breaking public API compatibility.")]
     public IReadOnlyList<string> ResourceIds => [.. ContainerIds.Select(id => "container:" + id), .. ProcessIds.Select(id => "process:" + id.ToString(System.Globalization.CultureInfo.InvariantCulture)), .. WorkspaceIds, .. ClaimIds];
 }

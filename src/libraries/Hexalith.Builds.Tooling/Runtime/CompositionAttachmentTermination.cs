@@ -25,6 +25,7 @@ public sealed record CompositionAttachmentTermination(
 
     /// <summary>Gets the failed item identities.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S2365:Properties should not make collection or array copies", Justification = "Preserves the released public read-only projection property on this immutable record without breaking public API compatibility.")]
     public IReadOnlyList<string> Failures => [.. OwnedWork.Concat(EnvironmentAccess).Where(item => item.Status == "failed").Select(item => item.Id)];
 
     /// <summary>Creates the termination of a hold that never owned runner work or access.</summary>

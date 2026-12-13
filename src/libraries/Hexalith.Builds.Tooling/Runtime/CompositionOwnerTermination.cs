@@ -22,6 +22,7 @@ public sealed record CompositionOwnerTermination(
 
     /// <summary>Gets failed item identities that resolve in the termination lists.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Major Code Smell", "S2365:Properties should not make collection or array copies", Justification = "Preserves the released public read-only projection property on this immutable record without breaking public API compatibility.")]
     public IReadOnlyList<string> Failures => [.. OwnedWork.Concat(EnvironmentAccess).Where(item => item.Status == "failed").Select(item => item.Id)];
 
     /// <summary>Advances only observations supported by native execution and exact cleanup.</summary>

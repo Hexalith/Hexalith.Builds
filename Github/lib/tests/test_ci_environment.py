@@ -1374,15 +1374,26 @@ class NativeAspireTests(unittest.TestCase):
         (self.root / "Fixture.slnx").touch()
         calls = []
         with mock.patch.object(ENV, "setup_dapr", side_effect=lambda root: calls.append("dapr")), \
-                mock.patch.object(ENV, "setup_aspire", side_effect=lambda root: calls.append("aspire")):
+                mock.patch.object(ENV, "setup_aspire", side_effect=lambda root: calls.append("aspire")), \
+                mock.patch.object(ENV, "setup_isolated_dapr_home", side_effect=lambda root: calls.append("isolated-dapr-home")):
             ENV.setup_environment(self.root, solution="Fixture.slnx", dapr=True, aspire=True)
-        self.assertEqual(["dapr", "aspire"], calls)
+        self.assertEqual(["dapr", "aspire", "isolated-dapr-home"], calls)
         with mock.patch.object(ENV, "setup_dapr"), \
                 mock.patch.object(ENV, "setup_aspire", side_effect=ENV.PipelineError("native failure", 29)), \
+                mock.patch.object(ENV, "setup_isolated_dapr_home") as isolated_dapr, \
                 mock.patch.object(ENV, "playwright_tools") as browsers:
             with self.assertRaisesRegex(ENV.PipelineError, "native failure") as error:
                 ENV.setup_environment(self.root, solution="Fixture.slnx", dapr=True, aspire=True, browsers=True)
             self.assertEqual(29, error.exception.returncode)
+            isolated_dapr.assert_not_called()
+            browsers.assert_not_called()
+        with mock.patch.object(ENV, "setup_dapr"), \
+                mock.patch.object(ENV, "setup_aspire"), \
+                mock.patch.object(ENV, "setup_isolated_dapr_home", side_effect=ENV.PipelineError("dapr home failure", 31)), \
+                mock.patch.object(ENV, "playwright_tools") as browsers:
+            with self.assertRaisesRegex(ENV.PipelineError, "dapr home failure") as error:
+                ENV.setup_environment(self.root, solution="Fixture.slnx", dapr=True, aspire=True, browsers=True)
+            self.assertEqual(31, error.exception.returncode)
             browsers.assert_not_called()
 
     def test_controlled_install_exports_pinned_tools_and_keeps_module_outputs_untouched(self):
@@ -1435,6 +1446,90 @@ class NativeAspireTests(unittest.TestCase):
         ENV.verify_aspire_bundle(qualified, self.root / "home/.aspire/bundle")
         self.assertEqual(b"shared-build", output.read_bytes())
         self.assertEqual([output], list(module.iterdir()))
+
+
+    def _dapr_archive(self, member: str, payload: bytes) -> bytes:
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as bundle:
+            info = tarfile.TarInfo(member)
+            info.size = len(payload)
+            info.mode = 0o755
+            bundle.addfile(info, io.BytesIO(payload))
+        return buffer.getvalue()
+
+    def test_setup_isolated_dapr_home_verifies_digests_and_exports_env(self):
+        runtime, cli = ENV.dapr_versions()
+        archives = {
+            f"https://github.com/dapr/cli/releases/download/v{cli}/dapr_linux_amd64.tar.gz":
+                self._dapr_archive("dapr", b"dapr-cli-bin"),
+            f"https://github.com/dapr/dapr/releases/download/v{runtime}/daprd_linux_amd64.tar.gz":
+                self._dapr_archive("daprd", b"daprd-bin"),
+            f"https://github.com/dapr/dapr/releases/download/v{runtime}/placement_linux_amd64.tar.gz":
+                self._dapr_archive("placement", b"placement-bin"),
+            f"https://github.com/dapr/dapr/releases/download/v{runtime}/scheduler_linux_amd64.tar.gz":
+                self._dapr_archive("scheduler", b"scheduler-bin"),
+        }
+        digests = {
+            "dapr": hashlib.sha256(archives[f"https://github.com/dapr/cli/releases/download/v{cli}/dapr_linux_amd64.tar.gz"]).hexdigest(),
+            "daprd": hashlib.sha256(archives[f"https://github.com/dapr/dapr/releases/download/v{runtime}/daprd_linux_amd64.tar.gz"]).hexdigest(),
+            "placement": hashlib.sha256(archives[f"https://github.com/dapr/dapr/releases/download/v{runtime}/placement_linux_amd64.tar.gz"]).hexdigest(),
+            "scheduler": hashlib.sha256(archives[f"https://github.com/dapr/dapr/releases/download/v{runtime}/scheduler_linux_amd64.tar.gz"]).hexdigest(),
+        }
+        env_file = self.root / "github-env"
+        urls = []
+
+        def fake_urlopen(url, timeout=120):
+            urls.append((url, timeout))
+            return io.BytesIO(archives[url])
+
+        with mock.patch.dict(os.environ, {"RUNNER_TEMP": str(self.root), "GITHUB_ENV": str(env_file)}, clear=False), \
+                mock.patch.object(ENV, "dapr_toolchain_digests", return_value=(runtime, cli, digests)), \
+                mock.patch.object(ENV, "urlopen", side_effect=fake_urlopen):
+            dapr_home = ENV.setup_isolated_dapr_home(self.root)
+            self.assertEqual(str(dapr_home), os.environ[ENV.DAPR_HOME_ENV])
+
+        self.assertTrue(dapr_home.is_relative_to(self.root))
+        self.assertEqual(b"dapr-cli-bin", (dapr_home / "tools/dapr").read_bytes())
+        self.assertEqual(b"daprd-bin", (dapr_home / ".dapr/bin/daprd").read_bytes())
+        self.assertEqual(b"placement-bin", (dapr_home / ".dapr/bin/placement").read_bytes())
+        self.assertEqual(b"scheduler-bin", (dapr_home / ".dapr/bin/scheduler").read_bytes())
+        for binary in (dapr_home / "tools/dapr", dapr_home / ".dapr/bin/daprd",
+                       dapr_home / ".dapr/bin/placement", dapr_home / ".dapr/bin/scheduler"):
+            self.assertTrue(os.access(binary, os.X_OK))
+        exported = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
+        self.assertEqual(str(dapr_home), exported[ENV.DAPR_HOME_ENV])
+        self.assertEqual(4, len(urls))
+
+    def test_setup_isolated_dapr_home_refuses_tampered_archive_and_cleans_up(self):
+        runtime, cli = ENV.dapr_versions()
+        bad = self._dapr_archive("dapr", b"tampered")
+        digests = {"dapr": "0" * 64, "daprd": "1" * 64, "placement": "2" * 64, "scheduler": "3" * 64}
+        with mock.patch.dict(os.environ, {"RUNNER_TEMP": str(self.root)}, clear=False), \
+                mock.patch.object(ENV, "dapr_toolchain_digests", return_value=(runtime, cli, digests)), \
+                mock.patch.object(ENV, "urlopen", return_value=io.BytesIO(bad)):
+            with self.assertRaisesRegex(ENV.PipelineError, "Dapr dapr archive SHA-256 mismatch"):
+                ENV.setup_isolated_dapr_home(self.root)
+        self.assertEqual([], list(self.root.glob("hexalith-ci-dapr-home-*")))
+
+    def test_dapr_toolchain_digests_reads_committed_manifest_and_refuses_missing_pin(self):
+        runtime, cli, digests = ENV.dapr_toolchain_digests()
+        self.assertEqual({"dapr", "daprd", "placement", "scheduler"}, set(digests))
+        self.assertTrue(all(len(v) == 64 for v in digests.values()))
+        fake_root = self.root / "fake-builds"
+        (fake_root / "Props").mkdir(parents=True)
+        (fake_root / "Props/Directory.Packages.props").write_text(
+            "<Project><PropertyGroup>"
+            f"<HexalithDaprRuntimeVersion>{runtime}</HexalithDaprRuntimeVersion>"
+            f"<HexalithDaprCliVersion>{cli}</HexalithDaprCliVersion>"
+            "</PropertyGroup></Project>",
+            encoding="utf-8",
+        )
+        (fake_root / "Props/dapr-toolchain-sha256.json").write_text(
+            json.dumps({"schema": "hexalith.builds.dapr-toolchain-sha256.v1", "cli": {}, "runtime": {}}),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ENV.PipelineError, "has no trusted archive digest"):
+            ENV.dapr_toolchain_digests(fake_root)
 
 
 if __name__ == "__main__":

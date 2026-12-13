@@ -25,9 +25,10 @@ class PinnedParser:
 
     def __init__(self):
         self.cli = ROOT / "node_modules/js-yaml/bin/js-yaml.mjs"
+        expected = json.loads((ROOT / "package.json").read_text())["devDependencies"]["js-yaml"]
         package = json.loads((self.cli.parents[1] / "package.json").read_text())
-        if package["version"] != "5.5.0":
-            raise AssertionError("action tests require the committed js-yaml 5.5.0 pin")
+        if package["version"] != expected:
+            raise AssertionError(f"action tests require the committed js-yaml {expected} pin")
         self.calls = 0
 
     def parse_yaml(self, text):

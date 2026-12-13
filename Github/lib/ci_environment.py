@@ -43,6 +43,8 @@ EXACT_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-
 # metadata. Versions still come exclusively from the executing Builds Props.
 DAPR_CLI_DIGESTS = {"1.19.1": "6e9a339d261e430e5914909cc4443572573c197c174c3e14504c34116831de3b"}
 DAPR_RECEIPT_ENV = "HEXALITH_DAPR_INITIALIZATION_RECEIPT"
+DAPR_HOME_ENV = "HEXALITH_DAPR_HOME"
+DAPR_TOOLCHAIN_DIGESTS_PATH = "Props/dapr-toolchain-sha256.json"
 DAPR_RECEIPT_NAME = "hexalith-dapr-initialization.json"
 DAPR_HOST_PORTS = (2379, 6379, 9411, 50005, 50006, 58080, 58081, 59090, 59091)
 DAPR_RESERVED_PORTS = "net.ipv4.ip_local_reserved_ports"
@@ -374,6 +376,82 @@ def install_dapr_cli(archive: bytes, expected_digest: str, directory: Path) -> P
     binary.write_bytes(executable)
     binary.chmod(0o755)
     return binary
+
+
+def dapr_toolchain_digests(builds_root: Path = BUILDS_ROOT) -> tuple[str, str, dict[str, str]]:
+    """Read pinned CLI and runtime archive digests for the workflow-owned Dapr versions."""
+    runtime, cli = dapr_versions(builds_root)
+    try:
+        document = _read_json(builds_root / DAPR_TOOLCHAIN_DIGESTS_PATH)
+    except (ConfigError, OSError) as error:
+        raise PipelineError(f"cannot read trusted Dapr archive digests: {error}") from error
+    if not isinstance(document, dict) or document.get("schema") != "hexalith.builds.dapr-toolchain-sha256.v1":
+        raise PipelineError("unsupported Dapr toolchain digest schema")
+    cli_entries = document.get("cli")
+    runtime_entries = document.get("runtime")
+    cli_version_map = cli_entries.get(cli) if isinstance(cli_entries, dict) else None
+    runtime_version_map = runtime_entries.get(runtime) if isinstance(runtime_entries, dict) else None
+    raw = {
+        "dapr": cli_version_map.get("dapr_linux_amd64.tar.gz") if isinstance(cli_version_map, dict) else None,
+        "daprd": runtime_version_map.get("daprd_linux_amd64.tar.gz") if isinstance(runtime_version_map, dict) else None,
+        "placement": runtime_version_map.get("placement_linux_amd64.tar.gz") if isinstance(runtime_version_map, dict) else None,
+        "scheduler": runtime_version_map.get("scheduler_linux_amd64.tar.gz") if isinstance(runtime_version_map, dict) else None,
+    }
+    digests: dict[str, str] = {}
+    for name, value in raw.items():
+        if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+            raise PipelineError(f"Dapr {name} has no trusted archive digest for CLI {cli} / runtime {runtime}")
+        digests[name] = value
+    return runtime, cli, digests
+
+
+def install_dapr_binary(archive: bytes, expected_digest: str, member: str, directory: Path) -> Path:
+    """Verify before extracting one regular Dapr executable; never extract archive paths."""
+    if hashlib.sha256(archive).hexdigest() != expected_digest:
+        raise PipelineError(f"Dapr {member} archive SHA-256 mismatch")
+    try:
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as bundle:
+            members = bundle.getmembers()
+            if len(members) != 1 or members[0].name != member or not members[0].isfile():
+                raise PipelineError(f"Dapr {member} archive must contain only the regular {member} executable")
+            with bundle.extractfile(members[0]) as stream:
+                executable = stream.read()
+    except (tarfile.TarError, OSError) as error:
+        raise PipelineError(f"invalid Dapr {member} archive: {error}") from error
+    directory.mkdir(parents=True, exist_ok=True)
+    binary = directory / member
+    binary.write_bytes(executable)
+    binary.chmod(0o755)
+    return binary
+
+
+def setup_isolated_dapr_home(root: Path, *, builds_root: Path = BUILDS_ROOT) -> Path:
+    """Prepare a verified isolated HEXALITH_DAPR_HOME for native composition runs."""
+    del root
+    runtime, cli, digests = dapr_toolchain_digests(builds_root)
+    directory = Path(tempfile.mkdtemp(prefix="hexalith-ci-dapr-home-", dir=os.environ.get("RUNNER_TEMP")))
+    downloads = (
+        ("dapr", f"https://github.com/dapr/cli/releases/download/v{cli}/dapr_linux_amd64.tar.gz", directory / "tools"),
+        ("daprd", f"https://github.com/dapr/dapr/releases/download/v{runtime}/daprd_linux_amd64.tar.gz", directory / ".dapr/bin"),
+        ("placement", f"https://github.com/dapr/dapr/releases/download/v{runtime}/placement_linux_amd64.tar.gz", directory / ".dapr/bin"),
+        ("scheduler", f"https://github.com/dapr/dapr/releases/download/v{runtime}/scheduler_linux_amd64.tar.gz", directory / ".dapr/bin"),
+    )
+    try:
+        for name, url, target_dir in downloads:
+            try:
+                with urlopen(url, timeout=120) as response:
+                    archive = response.read()
+            except (OSError, URLError) as error:
+                raise PipelineError(f"cannot download Dapr {name} archive: {error}") from error
+            install_dapr_binary(archive, digests[name], name, target_dir)
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    os.environ[DAPR_HOME_ENV] = str(directory)
+    if os.environ.get("GITHUB_ENV"):
+        with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as stream:
+            stream.write(f"{DAPR_HOME_ENV}={directory}\n")
+    return directory
 
 
 def download_dapr_cli(directory: Path) -> tuple[Path, str]:
@@ -793,6 +871,7 @@ def setup_tools(workspace: Path, *, solution: str, module_root: str = "",
             setup_dapr(root)
     if aspire:
         setup_aspire(root)
+        setup_isolated_dapr_home(root)
     if browsers:
         dotnet_browsers = playwright_tools(root, solution_path.relative_to(root).as_posix(), tuple(additional_projects))
         npm_browsers = [(directory, npm_playwright(directory)) for directory in directories]
