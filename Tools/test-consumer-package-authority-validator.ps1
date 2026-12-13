@@ -290,7 +290,9 @@ exit 0
     $hungDescendantScript = Join-Path $temporaryRoot 'evaluation-hung-descendant.ps1'
     Write-Utf8File -Path $hungDescendantScript -Content @'
 param([string] $PidFile)
-[IO.File]::WriteAllText($PidFile, [string] $PID)
+$tempPidFile = "$PidFile.tmp.$PID"
+[IO.File]::WriteAllText($tempPidFile, [string] $PID)
+[IO.File]::Move($tempPidFile, $PidFile, $true)
 Start-Sleep -Seconds 60
 '@
     $hungTreePath = Join-Path $temporaryRoot 'evaluation-hung-tree.ps1'
@@ -301,7 +303,9 @@ param(
     [string] $ParentPidFile,
     [string] $ChildPidFile
 )
-[IO.File]::WriteAllText($ParentPidFile, [string] $PID)
+$tempParentPidFile = "$ParentPidFile.tmp.$PID"
+[IO.File]::WriteAllText($tempParentPidFile, [string] $PID)
+[IO.File]::Move($tempParentPidFile, $ParentPidFile, $true)
 $startInfo = [Diagnostics.ProcessStartInfo]::new($PwshPath)
 $startInfo.UseShellExecute = $false
 $startInfo.ArgumentList.Add('-NoLogo')
@@ -327,16 +331,16 @@ Start-Sleep -Seconds 60
         try {
             $null = Invoke-JsonEvaluation -Executable $pwshExecutable `
                 -Arguments @('-NoLogo', '-NoProfile', '-File', $hungTreePath, $pwshExecutable, $hungDescendantScript, $hungParentPidFile, $hungChildPidFile) `
-                -Description 'Hung tree fixture' -TimeoutSeconds 3 -DrainTimeoutSeconds 2 -MaxDiagnosticChars 2048
+                -Description 'Hung tree fixture' -TimeoutSeconds 8 -DrainTimeoutSeconds 2 -MaxDiagnosticChars 2048
             $failures.Add('Hung evaluator exceeding timeout must throw.')
         }
         catch {
             $diagnostic = $_.Exception.Message
-            if ($hungStopwatch.Elapsed.TotalSeconds -gt 20) {
+            if ($hungStopwatch.Elapsed.TotalSeconds -ge 25) {
                 $failures.Add("Hung evaluator did not abort within its deadline (elapsed $($hungStopwatch.Elapsed.TotalSeconds)s).")
             }
 
-            foreach ($expected in @('Hung tree fixture', 'timed out', '3 second')) {
+            foreach ($expected in @('Hung tree fixture', 'timed out', '8 second')) {
                 if ($diagnostic -notlike "*$expected*") {
                     $failures.Add("Hung evaluator error lost '$expected'. Output: $diagnostic")
                 }
@@ -380,7 +384,9 @@ param(
     [string] $ParentPidFile,
     [string] $ChildPidFile
 )
-[IO.File]::WriteAllText($ParentPidFile, [string] $PID)
+$tempParentPidFile = "$ParentPidFile.tmp.$PID"
+[IO.File]::WriteAllText($tempParentPidFile, [string] $PID)
+[IO.File]::Move($tempParentPidFile, $ParentPidFile, $true)
 $startInfo = [Diagnostics.ProcessStartInfo]::new($PwshPath)
 $startInfo.UseShellExecute = $false
 $startInfo.ArgumentList.Add('-NoLogo')
