@@ -88,18 +88,56 @@ function Test-Scenario {
         [Parameter(Mandatory = $true)]
         [string] $ExpectedOutput,
 
-        [string[]] $ExcludedPath = @()
+        [string[]] $ExcludedPath = @(),
+
+        [hashtable] $EnvironmentOverrides = @{}
     )
 
     $script:scenarioCount++
     # Pass exclusions the way `pwsh -File` callers must: one semicolon-separated argument.
     $exclusionArguments = @(if ($ExcludedPath.Count -gt 0) { '-ExcludedPath'; [string]::Join(';', $ExcludedPath) })
-    $output = @(
-        & $pwshExecutable -NoLogo -NoProfile -File $validatorPath `
-            -RepositoryRoot $RepositoryRoot -CatalogPath $catalogPath @exclusionArguments 2>&1
-    )
-    $exitCode = $LASTEXITCODE
-    $outputText = [string]::Join("`n", @($output | ForEach-Object { [string] $_ }))
+    if ($EnvironmentOverrides.Count -gt 0) {
+        $startInfo = [Diagnostics.ProcessStartInfo]::new($pwshExecutable)
+        $startInfo.UseShellExecute = $false
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $startInfo.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+        $startInfo.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+        foreach ($arg in @('-NoLogo', '-NoProfile', '-File', $validatorPath, '-RepositoryRoot', $RepositoryRoot, '-CatalogPath', $catalogPath) + $exclusionArguments) {
+            $startInfo.ArgumentList.Add([string] $arg)
+        }
+        foreach ($entry in $EnvironmentOverrides.GetEnumerator()) {
+            $startInfo.Environment[[string] $entry.Key] = [string] $entry.Value
+        }
+        $process = [Diagnostics.Process]::new()
+        try {
+            $process.StartInfo = $startInfo
+            if (-not $process.Start()) {
+                throw "Failed to start validator process for '$Name'."
+            }
+            $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+            $stderrTask = $process.StandardError.ReadToEndAsync()
+            if (-not $process.WaitForExit(120000)) {
+                try { $process.Kill($true) } catch {}
+                throw "$Name timed out after 120 seconds."
+            }
+            $stdoutText = $stdoutTask.GetAwaiter().GetResult()
+            $stderrText = $stderrTask.GetAwaiter().GetResult()
+            $exitCode = $process.ExitCode
+            $outputText = [string]::Join("`n", @(@($stdoutText, $stderrText) | Where-Object { -not [string]::IsNullOrEmpty($_) }))
+        }
+        finally {
+            $process.Dispose()
+        }
+    }
+    else {
+        $output = @(
+            & $pwshExecutable -NoLogo -NoProfile -File $validatorPath `
+                -RepositoryRoot $RepositoryRoot -CatalogPath $catalogPath @exclusionArguments 2>&1
+        )
+        $exitCode = $LASTEXITCODE
+        $outputText = [string]::Join("`n", @($output | ForEach-Object { [string] $_ }))
+    }
     if ($exitCode -ne $ExpectedExitCode) {
         $script:failures.Add(
             "$Name expected exit code $ExpectedExitCode but received $exitCode. Output: $outputText"
@@ -561,6 +599,28 @@ exit $LASTEXITCODE
         Write-Utf8File -Path (Join-Path $driftRoot 'Directory.Build.targets') -Content "<Project><Import Project=""$outsidePath"" /></Project>"
         Test-Scenario -Name "Effective imported $($drift.Name)" -RepositoryRoot $driftRoot -ExpectedExitCode 1 `
             -ExpectedOutput $drift.Diagnostic
+    }
+
+    # Place a poisoned Directory.Build.rsp above both the consumer fixture and the
+    # child validator's temp directory so only `-noAutoResponse` keeps the central
+    # catalog probe isolated at 1.2.3 while the consumer evaluates to 9.9.9.
+    $rspParent = Join-Path $temporaryRoot 'auto-response-poisoned'
+    $rspTempDir = Join-Path $rspParent 'temp'
+    try {
+        New-Item -ItemType Directory -Path $rspTempDir -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $rspParent 'Directory.Build.rsp'), "-p:FixtureVersion=9.9.9`n", [Text.UTF8Encoding]::new($false))
+        $rspConsumerRoot = New-ConsumerFixture -Name 'auto-response-poisoned/consumer'
+        Test-Scenario -Name 'Poisoned ancestor Directory.Build.rsp stays isolated from central baseline' `
+            -RepositoryRoot $rspConsumerRoot -ExpectedExitCode 1 `
+            -ExpectedOutput "Fixture.csproj resolves 'Fixture.Package' to '9.9.9' instead of '1.2.3'." `
+            -EnvironmentOverrides @{
+                TMPDIR = $rspTempDir
+                TEMP   = $rspTempDir
+                TMP    = $rspTempDir
+            }
+    }
+    finally {
+        Remove-Item -LiteralPath $rspParent -Recurse -Force -ErrorAction SilentlyContinue
     }
 
     $includeRoot = New-ConsumerFixture -Name 'package-version-include' -BuildPropsContent @'
