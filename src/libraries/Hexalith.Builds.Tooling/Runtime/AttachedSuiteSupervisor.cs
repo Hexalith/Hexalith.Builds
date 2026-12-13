@@ -116,12 +116,13 @@ internal sealed class AttachedSuiteSupervisor : IAsyncDisposable
         _pickupGate.Dispose();
     }
 
-    /// <summary>Publishes the open lease and starts picking up requests.</summary>
+    /// <summary>Captures the owner's immutable routing baseline, publishes the open lease and starts picking up requests.</summary>
     /// <param name="cancellationToken">The initial publication allowance.</param>
     /// <returns>The started supervisor task.</returns>
     internal async Task StartAsync(CancellationToken cancellationToken)
     {
         CompositionWorkspace.CreatePrivateDirectory(_directory);
+        await CaptureOwnerRoutingCatalogSnapshotAsync(cancellationToken).ConfigureAwait(false);
         await RenewLeaseAsync(cancellationToken).ConfigureAwait(false);
         _loop = Task.Run(() => LoopAsync(), CancellationToken.None);
     }
@@ -283,6 +284,35 @@ internal sealed class AttachedSuiteSupervisor : IAsyncDisposable
         return ("failed", null, cause, outcome.ExitCode, outcome.RuleId ?? "HXT007");
     }
 
+    private async Task CaptureOwnerRoutingCatalogSnapshotAsync(CancellationToken cancellationToken)
+    {
+        if (!_session.Readiness.RoutingCatalogObservationsRequired)
+        {
+            _session.OwnerRoutingCatalogSnapshot ??= SelectedRoutingCatalogSnapshot.Empty;
+            return;
+        }
+
+        if (_session.OwnerRoutingCatalogSnapshot is { Count: > 0 })
+        {
+            return;
+        }
+
+        List<string> handoffSecrets = [_session.SigningKey];
+        IReadOnlyList<string> endpointSecrets = await CompositionEndpointCredentials.ReadSecretsAsync(_session.Plan, _session.Readiness, null, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidDataException("Owner endpoint credentials could not be read before admitting attached suites.");
+
+        handoffSecrets.AddRange(endpointSecrets);
+        if (_session.Readiness.TestObservation?.AccessPath is { } accessPath)
+        {
+            IReadOnlyList<string> accessSecrets = await SelectedNativeTestReport.ReadAccessSecretsAsync(accessPath, _session.Plan.Workspace, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidDataException("Owner access credentials could not be read before admitting attached suites.");
+
+            handoffSecrets.AddRange(accessSecrets);
+        }
+
+        _session.OwnerRoutingCatalogSnapshot = await SelectedRoutingCatalogSnapshot.ReadOwnerAsync(_session.Plan, cancellationToken, required: true, knownCredentials: handoffSecrets).ConfigureAwait(false);
+    }
+
     private async Task LoopAsync()
     {
         while (!_loopStop.IsCancellationRequested)
@@ -442,6 +472,7 @@ internal sealed class AttachedSuiteSupervisor : IAsyncDisposable
                     CompositionRunSession attached = new(_session.Plan with { SelectedTest = selection, SelectedTests = [selection], ExecutionTiming = null }, readiness, _session.SigningKey, _session.AppHost)
                     {
                         DeclarationOptionsOverride = _session.DeclarationOptionsOverride,
+                        OwnerRoutingCatalogSnapshot = _session.OwnerRoutingCatalogSnapshot,
                     };
                     native = await NativeTestExecutor.ExecuteAttachedAsync(attached, selection, _manifestPath, _options.NativeDotnetCommand ?? "dotnet", identity, run.Started, null, run.StopToken).ConfigureAwait(false);
                     timing = attached.Plan.ExecutionTiming;

@@ -273,7 +273,7 @@ internal static class NativeTestExecutor
     /// <param name="privateWorkspace">The owner workspace, or an attached run's own workspace.</param>
     /// <param name="processingToken">The original remaining processing budget; this method never renews it.</param>
     /// <returns>The original outcome with any subsequent evidence diagnostic.</returns>
-    internal static async Task<NativeTestExecutionResult> ArchiveSelectedAsync(NativeTestExecutionResult inspected, CompositionRunSession session, byte[] descriptorSnapshot, string? archiveDirectory, string privateWorkspace, CancellationToken processingToken)
+    internal static async Task<NativeTestExecutionResult> ArchiveSelectedAsync(NativeTestExecutionResult inspected, CompositionRunSession session, byte[]? descriptorSnapshot, string? archiveDirectory, string privateWorkspace, CancellationToken processingToken)
     {
         try
         {
@@ -286,7 +286,11 @@ internal static class NativeTestExecutor
             {
                 string durableEntry = Path.Combine(archiveDirectory, "entries", identity);
                 await ArchiveAsync(durableEntry, archiveDirectory).ConfigureAwait(false);
-                await WriteSnapshotAsync(Path.Combine(archiveDirectory, "test-environment.json"), archiveDirectory, descriptorSnapshot, processingToken).ConfigureAwait(false);
+                if (descriptorSnapshot is not null)
+                {
+                    await WriteSnapshotAsync(Path.Combine(archiveDirectory, "test-environment.json"), archiveDirectory, descriptorSnapshot, processingToken).ConfigureAwait(false);
+                }
+
                 await WriteSnapshotAsync(Path.Combine(archiveDirectory, "execution-timing.json"), archiveDirectory, timingBytes, processingToken).ConfigureAwait(false);
                 await ArchiveRoutingAsync(archiveDirectory, archiveDirectory).ConfigureAwait(false);
             }
@@ -296,7 +300,11 @@ internal static class NativeTestExecutor
 
             async Task ArchiveAsync(string directory, string ownedRoot)
             {
-                await WriteSnapshotAsync(Path.Combine(directory, "test-environment.json"), ownedRoot, descriptorSnapshot, processingToken).ConfigureAwait(false);
+                if (descriptorSnapshot is not null)
+                {
+                    await WriteSnapshotAsync(Path.Combine(directory, "test-environment.json"), ownedRoot, descriptorSnapshot, processingToken).ConfigureAwait(false);
+                }
+
                 await WriteSnapshotAsync(Path.Combine(directory, "execution-timing.json"), ownedRoot, timingBytes, processingToken).ConfigureAwait(false);
                 if (inspected.ReportBytes is { } reportBytes)
                 {
@@ -474,11 +482,13 @@ internal static class NativeTestExecutor
         }
         catch (InvalidDataException exception)
         {
-            return Failed("HXT009", ToolPhase.Test, ToolFailureCategory.ProductOrTest, ToolExitCode.ProductOrTest, exception.Message);
+            return await TryFailAttachedOwnerBaselineDriftAsync(session, attached, archiveDirectory, privateWorkspace, cancellationToken).ConfigureAwait(false)
+                ?? Failed("HXT009", ToolPhase.Test, ToolFailureCategory.ProductOrTest, ToolExitCode.ProductOrTest, exception.Message);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
-            return Failed("HXT009", ToolPhase.Test, ToolFailureCategory.ProductOrTest, ToolExitCode.ProductOrTest);
+            return await TryFailAttachedOwnerBaselineDriftAsync(session, attached, archiveDirectory, privateWorkspace, cancellationToken).ConfigureAwait(false)
+                ?? Failed("HXT009", ToolPhase.Test, ToolFailureCategory.ProductOrTest, ToolExitCode.ProductOrTest);
         }
 
         string root = ManifestPathValidator.FindRepositoryRoot(Path.GetFullPath(manifestPath));
@@ -538,18 +548,13 @@ internal static class NativeTestExecutor
             handoffSecrets.AddRange(accessSecrets);
         }
 
-        try
+        (IReadOnlyDictionary<string, byte[]>? resolvedRoutingCatalog, NativeTestExecutionResult? routingFailure) = await ResolveRoutingCatalogSnapshotAsync(session, descriptorSnapshot, handoffSecrets, attached, archiveDirectory, privateWorkspace, cancellationToken).ConfigureAwait(false);
+        if (routingFailure is not null)
         {
-            routingCatalogSnapshot = await SelectedRoutingCatalogSnapshot.ReadAsync(session.Plan, descriptorSnapshot, cancellationToken, session.Readiness.RoutingCatalogObservationsRequired, handoffSecrets, attached).ConfigureAwait(false);
+            return routingFailure;
         }
-        catch (InvalidDataException exception)
-        {
-            return Failed("HXT009", ToolPhase.Test, ToolFailureCategory.ProductOrTest, ToolExitCode.ProductOrTest, exception.Message);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            return Failed("HXT009", ToolPhase.Test, ToolFailureCategory.ProductOrTest, ToolExitCode.ProductOrTest);
-        }
+
+        routingCatalogSnapshot = resolvedRoutingCatalog!;
 
         string nativeExecutionId = CompositionRunPlanFactory.NewRunId();
         CompositionRunResourceScanner scanner = nativeProcessScanner ?? CompositionRunResourceScanner.CreateNativeScanner();
@@ -873,6 +878,152 @@ internal static class NativeTestExecutor
         return await ArchiveSelectedAsync(inspected, session, descriptorSnapshot, archiveDirectory, privateWorkspace, processing.Token).ConfigureAwait(false);
     }
 
+    private static async Task<(IReadOnlyDictionary<string, byte[]>? Snapshot, NativeTestExecutionResult? Failure)> ResolveRoutingCatalogSnapshotAsync(
+        CompositionRunSession session,
+        byte[] descriptorSnapshot,
+        IReadOnlyList<string> handoffSecrets,
+        AttachedSuiteIdentity? attached,
+        string? archiveDirectory,
+        string privateWorkspace,
+        CancellationToken cancellationToken)
+    {
+        if (attached is null)
+        {
+            return await ReadRoutingCatalogOrFailAsync(session.Plan, descriptorSnapshot, session.Readiness.RoutingCatalogObservationsRequired, handoffSecrets, null, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!session.Readiness.RoutingCatalogObservationsRequired)
+        {
+            return (SelectedRoutingCatalogSnapshot.Empty, null);
+        }
+
+        if (session.OwnerRoutingCatalogSnapshot is { } ownerBaseline)
+        {
+            NativeTestExecutionResult? descriptorFailure = ValidateAttachedDescriptorOrFail(session.Plan, descriptorSnapshot, ownerBaseline, attached);
+            if (descriptorFailure is not null)
+            {
+                return (null, descriptorFailure);
+            }
+
+            string? preLaunchDrift = await VerifyAttachedRoutingCatalogAsync(session.Plan, ownerBaseline, cancellationToken).ConfigureAwait(false);
+            if (preLaunchDrift is not null)
+            {
+                NativeTestExecutionResult driftFailure = await FailAttachedRoutingCatalogDriftBeforeLaunchAsync(session, descriptorSnapshot, ownerBaseline, preLaunchDrift, archiveDirectory, privateWorkspace, cancellationToken).ConfigureAwait(false);
+                return (null, driftFailure);
+            }
+
+            return (ownerBaseline, null);
+        }
+
+        (IReadOnlyDictionary<string, byte[]>? initial, NativeTestExecutionResult? readFailure) = await ReadRoutingCatalogOrFailAsync(session.Plan, descriptorSnapshot, true, handoffSecrets, attached, cancellationToken).ConfigureAwait(false);
+        if (readFailure is not null)
+        {
+            return (null, readFailure);
+        }
+
+        IReadOnlyDictionary<string, byte[]> authoritative = session.GetOrSetOwnerRoutingCatalogSnapshot(initial!);
+        if (!ReferenceEquals(authoritative, initial))
+        {
+            string? preLaunchDrift = await VerifyAttachedRoutingCatalogAsync(session.Plan, authoritative, cancellationToken).ConfigureAwait(false);
+            if (preLaunchDrift is not null)
+            {
+                NativeTestExecutionResult driftFailure = await FailAttachedRoutingCatalogDriftBeforeLaunchAsync(session, descriptorSnapshot, authoritative, preLaunchDrift, archiveDirectory, privateWorkspace, cancellationToken).ConfigureAwait(false);
+                return (null, driftFailure);
+            }
+        }
+
+        return (authoritative, null);
+    }
+
+    private static async Task<(IReadOnlyDictionary<string, byte[]>? Snapshot, NativeTestExecutionResult? Failure)> ReadRoutingCatalogOrFailAsync(
+        CompositionRunPlan plan,
+        byte[] descriptorSnapshot,
+        bool required,
+        IReadOnlyList<string> handoffSecrets,
+        AttachedSuiteIdentity? attached,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            IReadOnlyDictionary<string, byte[]> snapshot = await SelectedRoutingCatalogSnapshot.ReadAsync(plan, descriptorSnapshot, cancellationToken, required, handoffSecrets, attached).ConfigureAwait(false);
+            return (snapshot, null);
+        }
+        catch (InvalidDataException exception)
+        {
+            return (null, Failed("HXT009", ToolPhase.Test, ToolFailureCategory.ProductOrTest, ToolExitCode.ProductOrTest, exception.Message));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return (null, Failed("HXT009", ToolPhase.Test, ToolFailureCategory.ProductOrTest, ToolExitCode.ProductOrTest));
+        }
+    }
+
+    private static NativeTestExecutionResult? ValidateAttachedDescriptorOrFail(
+        CompositionRunPlan plan,
+        byte[] descriptorSnapshot,
+        IReadOnlyDictionary<string, byte[]> ownerBaseline,
+        AttachedSuiteIdentity attached)
+    {
+        try
+        {
+            SelectedRoutingCatalogSnapshot.ValidateDescriptorForSnapshot(plan, descriptorSnapshot, ownerBaseline, attached);
+            return null;
+        }
+        catch (InvalidDataException exception)
+        {
+            return Failed("HXT009", ToolPhase.Test, ToolFailureCategory.ProductOrTest, ToolExitCode.ProductOrTest, exception.Message);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return Failed("HXT009", ToolPhase.Test, ToolFailureCategory.ProductOrTest, ToolExitCode.ProductOrTest);
+        }
+    }
+
+    private static async Task<NativeTestExecutionResult?> TryFailAttachedOwnerBaselineDriftAsync(
+        CompositionRunSession session,
+        AttachedSuiteIdentity? attached,
+        string? archiveDirectory,
+        string privateWorkspace,
+        CancellationToken cancellationToken)
+    {
+        if (attached is null || !session.Readiness.RoutingCatalogObservationsRequired || session.OwnerRoutingCatalogSnapshot is not { Count: > 0 } ownerBaseline)
+        {
+            return null;
+        }
+
+        string? preLaunchDrift = await VerifyAttachedRoutingCatalogAsync(session.Plan, ownerBaseline, cancellationToken).ConfigureAwait(false);
+        return preLaunchDrift is null
+            ? null
+            : await FailAttachedRoutingCatalogDriftBeforeLaunchAsync(session, null, ownerBaseline, preLaunchDrift, archiveDirectory, privateWorkspace, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static Task<NativeTestExecutionResult> FailAttachedRoutingCatalogDriftBeforeLaunchAsync(
+        CompositionRunSession session,
+        byte[]? descriptorSnapshot,
+        IReadOnlyDictionary<string, byte[]> routingCatalogSnapshot,
+        string driftMessage,
+        string? archiveDirectory,
+        string privateWorkspace,
+        CancellationToken cancellationToken)
+    {
+        ToolDiagnostic drift = new("HXT008", ToolPhase.Evidence, ToolFailureCategory.EvidencePolicy, driftMessage, "routingCatalog", "Attached suites must leave the owner's routing-catalog proofs unchanged.");
+        NativeTestExecutionResult failed = new(
+            new ToolCommandResult(
+                "failed",
+                ToolOutcome.Passed().Fail(drift.Phase, drift.Category, drift.RuleId, ToolExitCode.EvidenceSchemaOrPolicy),
+                [drift]),
+            null,
+            null)
+        {
+            RoutingCatalogSnapshot = routingCatalogSnapshot,
+            DescriptorSnapshot = descriptorSnapshot,
+            Launched = false,
+            StopObserved = false,
+            ObservedAtUtc = DateTimeOffset.UtcNow,
+        };
+        return ArchiveSelectedAsync(failed, session, descriptorSnapshot, archiveDirectory, privateWorkspace, cancellationToken);
+    }
+
     private static async Task<string?> VerifyAttachedRoutingCatalogAsync(CompositionRunPlan plan, IReadOnlyDictionary<string, byte[]> snapshot, CancellationToken cancellationToken)
     {
         try
@@ -886,7 +1037,7 @@ internal static class NativeTestExecutor
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or OperationCanceledException)
         {
-            return "Owner routing observations could not be re-verified after attached execution.";
+            return "Owner routing observations could not be verified against the owner baseline.";
         }
     }
 

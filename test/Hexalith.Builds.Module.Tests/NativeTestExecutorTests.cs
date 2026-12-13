@@ -1071,6 +1071,66 @@ public sealed class NativeTestExecutorTests
         }
     }
 
+    /// <summary>A second attached execution on the same owner session fails closed with HXT008 before launch when an earlier attachment tampered with owner routing proofs.</summary>
+    /// <returns>The two-attachment owner-baseline drift assertions.</returns>
+    [Fact]
+    public async Task SecondAttachedExecutionFailsClosedBeforeLaunchAfterFirstTampersOwnerRoutingProofsAsync()
+    {
+        using PlatformManifestTestWorkspace workspace = new();
+        const string runner = """
+            import json, os, pathlib, sys
+            root = pathlib.Path(__file__).parent
+            run = os.environ['HEXALITH_G4_RUN_ID']
+            (root / ('executed-' + run)).write_text('started')
+            plan = json.loads(pathlib.Path(os.environ['HEXALITH_G4_PLAN_PATH']).read_text())
+            if (root / 'tamper-once').exists():
+                (root / 'tamper-once').unlink()
+                (pathlib.Path(plan['workspace']) / 'platform-components' / (plan['environmentId'] + '-catalog') / 'catalog.json').write_text('{"changedByFirstAttached":true}')
+            pathlib.Path(os.environ['HEXALITH_G4_TEST_REPORT_PATH']).write_text('<TestRun><ResultSummary outcome="Completed"><Counters total="1" passed="1" failed="0" /></ResultSummary></TestRun>')
+            sys.exit(0)
+            """;
+        await File.WriteAllTextAsync(Path.Combine(workspace.Root, "tamper-once"), "tamper", TestContext.Current.CancellationToken).ConfigureAwait(true);
+        (CompositionRunPlan plan, ModuleTestSelection selection, string manifest) = await PrepareSelectedRunAsync(workspace, runner).ConfigureAwait(true);
+        IReadOnlyDictionary<string, byte[]> originals = await WriteRequiredRoutingEvidenceAsync(plan).ConfigureAwait(true);
+        string ownerDiagnostics = Path.Combine(workspace.Root, "diagnostics", plan.RunId);
+        CompositionWorkspace.CreatePrivateDirectory(ownerDiagnostics);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        string firstRunId = CompositionRunPlanFactory.NewRunId();
+        string secondRunId = CompositionRunPlanFactory.NewRunId();
+        CompositionAttachment firstHold = new(CompositionRunPlanFactory.NewRunId(), plan.EnvironmentId, plan.RunId, firstRunId, 60, now, 60, now.AddSeconds(60));
+        CompositionAttachment secondHold = new(CompositionRunPlanFactory.NewRunId(), plan.EnvironmentId, plan.RunId, secondRunId, 60, now, 60, now.AddSeconds(60));
+        _ = await CompositionAttachmentStore.UpdateAsync(ownerDiagnostics, plan.RunId, _ => (true, (IReadOnlyList<CompositionAttachment>)[firstHold, secondHold]), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        AttachedSuiteIdentity firstAttached = new(firstHold, CompositionRunPlanFactory.NewRunId(), AttachedSuiteIdentity.WorkspaceFor(plan.Workspace, firstRunId), Path.Combine(workspace.Root, "diagnostics", firstRunId));
+        AttachedSuiteIdentity secondAttached = new(secondHold, CompositionRunPlanFactory.NewRunId(), AttachedSuiteIdentity.WorkspaceFor(plan.Workspace, secondRunId), Path.Combine(workspace.Root, "diagnostics", secondRunId));
+        CompositionWorkspace.CreatePrivateDirectory(firstAttached.Workspace);
+        CompositionWorkspace.CreatePrivateDirectory(firstAttached.DiagnosticsDirectory);
+        CompositionWorkspace.CreatePrivateDirectory(secondAttached.Workspace);
+        CompositionWorkspace.CreatePrivateDirectory(secondAttached.DiagnosticsDirectory);
+        using Process process = new();
+        CompositionRunSession session = new(plan, HealthyReadiness(plan) with { RoutingCatalogObservationsRequired = true }, "private-signing-key-value", process);
+
+        NativeTestExecutionResult first = await NativeTestExecutor.ExecuteAttachedAsync(session, selection, manifest, "python3", firstAttached, null, null, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        first.Launched.ShouldBeTrue();
+        first.Result.Outcome.ExitCode.ShouldBe(ToolExitCode.EvidenceSchemaOrPolicy);
+        first.Result.Outcome.RuleId.ShouldBe("HXT008");
+        first.Result.Diagnostics.ShouldContain(diagnostic => diagnostic.RuleId == "HXT008" && diagnostic.Field == "routingCatalog");
+        File.Exists(Path.Combine(workspace.Root, "executed-" + firstRunId)).ShouldBeTrue();
+        (await File.ReadAllBytesAsync(Path.Combine(firstAttached.DiagnosticsDirectory, "routing-catalog", "catalog.json"), TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(originals["catalog.json"]);
+
+        session.Plan = session.Plan with { ExecutionTiming = null };
+        NativeTestExecutionResult second = await NativeTestExecutor.ExecuteAttachedAsync(session, selection, manifest, "python3", secondAttached, null, null, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        second.Launched.ShouldBeFalse("The second attached child must not launch after owner routing proofs drifted.");
+        second.Result.Outcome.ExitCode.ShouldBe(ToolExitCode.EvidenceSchemaOrPolicy);
+        second.Result.Outcome.RuleId.ShouldBe("HXT008");
+        second.Result.Outcome.Phase.ShouldBe(ToolPhase.Evidence);
+        second.Result.Outcome.Category.ShouldBe(ToolFailureCategory.EvidencePolicy);
+        second.Result.Status.ShouldBe("failed");
+        second.Result.Diagnostics.ShouldContain(diagnostic => diagnostic.RuleId == "HXT008" && diagnostic.Field == "routingCatalog");
+        File.Exists(Path.Combine(workspace.Root, "executed-" + secondRunId)).ShouldBeFalse();
+        second.RoutingCatalogSnapshot.ShouldNotBeNull().Count.ShouldBe(originals.Count);
+        (await File.ReadAllBytesAsync(Path.Combine(secondAttached.DiagnosticsDirectory, "routing-catalog", "catalog.json"), TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(originals["catalog.json"]);
+    }
+
     /// <summary>Opaque actual handoff values must not survive as decoded routing keys or string values before child launch.</summary>
     /// <param name="source">The handoff credential channel, or none for the launched control.</param>
     /// <param name="asKey">Whether the opaque value appears in a JSON property name.</param>

@@ -11,6 +11,7 @@ using System.Text.Json;
 
 using Hexalith.Builds.Tooling.Diagnostics;
 using Hexalith.Builds.Tooling.Runtime;
+using Hexalith.Builds.Tooling.Workspace;
 
 using Shouldly;
 
@@ -189,6 +190,56 @@ public sealed class SelectedRoutingCatalogSnapshotTests
         {
             _ = await Should.ThrowAsync<InvalidDataException>(() => SelectedRoutingCatalogSnapshot.VerifyUnchangedAsync(plan, captured, cancellation.Token)).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>Owner baseline capture reads the immutable proofs once before admission and validates attached descriptors against that baseline.</summary>
+    /// <returns>The owner baseline capture and attached descriptor validation assertions.</returns>
+    [Fact]
+    public async Task ReadOwnerBaselineCapturesAndValidatesAttachedDescriptorsAsync()
+    {
+        using NativeEndpointCredentialWorkspace workspace = new();
+        CompositionRunPlan plan = CompositionTestFiles.CreatePlan(workspace.Root);
+        SourceMapping mapping = CompositionTestFiles.CreatePlatformMapping(workspace.Root) with
+        {
+            PlatformIdentity = new PlatformIdentity(new string('a', 40), new string('a', 40), new string('a', 40), workspace.Root, null, new string('a', 40), null, "offline-fixture", true),
+        };
+        plan = plan with { SourceMapping = mapping };
+        string directory = Path.Combine(plan.Workspace, "platform-components", plan.EnvironmentId + "-catalog");
+        await WriteRoutingProofAsync(plan, directory, "valid").ConfigureAwait(true);
+        await WriteSourceFilesAsync(plan, "valid").ConfigureAwait(true);
+
+        (await SelectedRoutingCatalogSnapshot.ReadOwnerAsync(plan, TestContext.Current.CancellationToken, required: false).ConfigureAwait(true)).ShouldBeEmpty();
+        IReadOnlyDictionary<string, byte[]> baseline = await SelectedRoutingCatalogSnapshot.ReadOwnerAsync(plan, TestContext.Current.CancellationToken, required: true).ConfigureAwait(true);
+        baseline.Count.ShouldBe(10);
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        string attachedRunId = CompositionRunPlanFactory.NewRunId();
+        AttachedSuiteIdentity attached = new(
+            new(CompositionRunPlanFactory.NewRunId(), plan.EnvironmentId, plan.RunId, attachedRunId, 60, now, 60, now.AddSeconds(60)),
+            CompositionRunPlanFactory.NewRunId(),
+            AttachedSuiteIdentity.WorkspaceFor(plan.Workspace, attachedRunId),
+            Path.Combine(workspace.Root, "attached-diagnostics"));
+        byte[] validAttachedDescriptor = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            bindings = new
+            {
+                run = new { ownerRunId = plan.RunId, runId = attachedRunId, role = "attached", environmentId = plan.EnvironmentId },
+                environment = new { catalog = new { instanceId = plan.EnvironmentId + "-catalog", commit = new string('a', 40) } },
+            },
+        });
+        SelectedRoutingCatalogSnapshot.ValidateDescriptorForSnapshot(plan, validAttachedDescriptor, baseline, attached);
+
+        byte[] wrongCommitDescriptor = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            bindings = new
+            {
+                run = new { ownerRunId = plan.RunId, runId = attachedRunId, role = "attached", environmentId = plan.EnvironmentId },
+                environment = new { catalog = new { instanceId = plan.EnvironmentId + "-catalog", commit = new string('b', 40) } },
+            },
+        });
+        _ = Should.Throw<InvalidDataException>(() => SelectedRoutingCatalogSnapshot.ValidateDescriptorForSnapshot(plan, wrongCommitDescriptor, baseline, attached));
+        _ = Should.Throw<InvalidDataException>(() => SelectedRoutingCatalogSnapshot.ValidateDescriptorForSnapshot(plan, validAttachedDescriptor, SelectedRoutingCatalogSnapshot.Empty, attached));
+        _ = await Should.ThrowAsync<InvalidDataException>(() => SelectedRoutingCatalogSnapshot.ReadOwnerAsync(plan with { SourceMapping = null }, TestContext.Current.CancellationToken, required: true)).ConfigureAwait(true);
     }
 
     private static async Task MutatePostCaptureRoutingProofAsync(CompositionRunPlan plan, string directory, string root, string mutation)

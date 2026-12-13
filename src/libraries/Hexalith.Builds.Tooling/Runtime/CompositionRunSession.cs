@@ -12,6 +12,8 @@ using System.Diagnostics;
 /// </summary>
 public sealed class CompositionRunSession
 {
+    private IReadOnlyDictionary<string, byte[]>? _ownerRoutingCatalogSnapshot;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="CompositionRunSession"/> class.
     /// </summary>
@@ -62,6 +64,13 @@ public sealed class CompositionRunSession
     /// <summary>Gets or sets the live owner's supervisor of runner-owned attached suites, drained before any owner resource stops.</summary>
     internal AttachedSuiteSupervisor? AttachedSuites { get; set; }
 
+    /// <summary>Gets or sets the immutable owner routing-catalog proof baseline captured once before admitting attached suites.</summary>
+    internal IReadOnlyDictionary<string, byte[]>? OwnerRoutingCatalogSnapshot
+    {
+        get => Volatile.Read(ref _ownerRoutingCatalogSnapshot);
+        set => Volatile.Write(ref _ownerRoutingCatalogSnapshot, value);
+    }
+
     /// <summary>Gets or sets an optional test-only release-declaration override for offline package-mode verification.</summary>
     internal Func<CompositionDeclarationOptions, CompositionDeclarationOptions>? DeclarationOptionsOverride { get; set; }
 
@@ -72,4 +81,10 @@ public sealed class CompositionRunSession
 
     /// <inheritdoc />
     public override string ToString() => $"CompositionRunSession {{ RunId = {RunId}, SigningKey = [redacted] }}";
+
+    /// <summary>Records the owner routing-catalog baseline once when no baseline has been captured yet, returning the authoritative baseline.</summary>
+    /// <param name="snapshot">The validated baseline snapshot.</param>
+    /// <returns>The first recorded baseline snapshot.</returns>
+    internal IReadOnlyDictionary<string, byte[]> GetOrSetOwnerRoutingCatalogSnapshot(IReadOnlyDictionary<string, byte[]> snapshot)
+        => Interlocked.CompareExchange(ref _ownerRoutingCatalogSnapshot, snapshot, null) ?? snapshot;
 }

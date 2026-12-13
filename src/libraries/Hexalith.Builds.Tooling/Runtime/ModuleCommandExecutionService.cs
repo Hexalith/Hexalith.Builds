@@ -2038,7 +2038,7 @@ public static class ModuleCommandExecutionService
             supervisor = null;
             return started;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or OperationCanceledException or System.Text.Json.JsonException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or OperationCanceledException or System.Text.Json.JsonException or InvalidDataException)
         {
             // Without a published lease this owner hosts no attached suites; hold-only attachment is unaffected.
             return null;

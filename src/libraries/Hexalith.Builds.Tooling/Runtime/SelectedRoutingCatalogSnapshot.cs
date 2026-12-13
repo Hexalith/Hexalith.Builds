@@ -17,6 +17,9 @@ internal static class SelectedRoutingCatalogSnapshot
     /// <summary>The bundle limit includes catalogs, reader assets and at most 64 host readbacks.</summary>
     public const int MaximumBundleBytes = 32 * 1024 * 1024;
 
+    /// <summary>Gets an empty immutable routing-catalog snapshot.</summary>
+    internal static IReadOnlyDictionary<string, byte[]> Empty { get; } = new Dictionary<string, byte[]>(StringComparer.Ordinal).ToFrozenDictionary(StringComparer.Ordinal);
+
     /// <summary>Captures only the catalog instance named by the validated descriptor and original run plan.</summary>
     /// <param name="plan">The original ready run.</param>
     /// <param name="descriptorSnapshot">The descriptor bytes validated before child launch.</param>
@@ -38,10 +41,62 @@ internal static class SelectedRoutingCatalogSnapshot
         }
     }
 
-    /// <summary>Re-verifies that on-disk owner routing proofs still match the pre-launch snapshot byte-for-byte.</summary>
+    /// <summary>Captures the owner's immutable routing observations once from the ready run before admitting attachments.</summary>
     /// <param name="plan">The original ready run.</param>
-    /// <param name="snapshot">The bounded routing proof bytes captured before child launch.</param>
-    /// <param name="cancellationToken">The bounded post-exit verification cancellation.</param>
+    /// <param name="cancellationToken">The supervisor start cancellation.</param>
+    /// <param name="required">Whether successful owner preparation requires these public proofs.</param>
+    /// <param name="knownCredentials">Every already-collected private handoff value, excluded from decoded retained keys and strings.</param>
+    /// <returns>Credential-free held bytes; empty when the owner does not require routing observations.</returns>
+    /// <exception cref="InvalidDataException">The identity, ownership, bounds or retained content cannot be verified.</exception>
+    internal static async Task<IReadOnlyDictionary<string, byte[]>> ReadOwnerAsync(CompositionRunPlan plan, CancellationToken cancellationToken, bool required = false, IReadOnlyList<string>? knownCredentials = null)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        try
+        {
+            return await ReadOwnerCoreAsync(plan, required, knownCredentials ?? [], cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            throw new InvalidDataException("Routing observations have missing or incorrectly typed fields.", exception);
+        }
+    }
+
+    /// <summary>Validates that an attached descriptor matches the ready owner plan and captured owner routing baseline.</summary>
+    /// <param name="plan">The original ready run.</param>
+    /// <param name="descriptorSnapshot">The descriptor bytes validated before child launch.</param>
+    /// <param name="snapshot">The owner routing baseline captured before admitting attachments.</param>
+    /// <param name="attached">The issued attached identity.</param>
+    /// <exception cref="InvalidDataException">The descriptor identity or catalog commit does not match the owner baseline.</exception>
+    internal static void ValidateDescriptorForSnapshot(CompositionRunPlan plan, byte[] descriptorSnapshot, IReadOnlyDictionary<string, byte[]> snapshot, AttachedSuiteIdentity? attached)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(descriptorSnapshot);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        try
+        {
+            string instance = plan.EnvironmentId + "-catalog";
+            string catalogCommit = ValidateDescriptorIdentity(plan, descriptorSnapshot, instance, attached);
+            if (!snapshot.TryGetValue("catalog-versions.json", out byte[]? versionsBytes))
+            {
+                throw new InvalidDataException("Owner routing baseline is missing verified catalog version metadata.");
+            }
+
+            using JsonDocument versions = JsonDocument.Parse(versionsBytes);
+            if (versions.RootElement.GetProperty("CatalogCommit").GetString() != catalogCommit)
+            {
+                throw new InvalidDataException("Routing source metadata differs from the validated Builds catalog commit.");
+            }
+        }
+        catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            throw new InvalidDataException("Routing observations have missing or incorrectly typed fields.", exception);
+        }
+    }
+
+    /// <summary>Re-verifies that on-disk owner routing proofs still match the owner baseline snapshot byte-for-byte.</summary>
+    /// <param name="plan">The original ready run.</param>
+    /// <param name="snapshot">The bounded routing proof bytes captured for the owner baseline.</param>
+    /// <param name="cancellationToken">The bounded verification cancellation.</param>
     /// <returns>A task that completes when every captured proof file and catalog directory entry remains unchanged.</returns>
     /// <exception cref="InvalidDataException">Any proof file was modified, removed, added, replaced by a link or non-regular entry, or became unreadable.</exception>
     internal static async Task VerifyUnchangedAsync(CompositionRunPlan plan, IReadOnlyDictionary<string, byte[]> snapshot, CancellationToken cancellationToken)
@@ -59,7 +114,7 @@ internal static class SelectedRoutingCatalogSnapshot
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            throw new InvalidDataException("Owner routing observations could not be re-verified after attached execution.", exception);
+            throw new InvalidDataException("Owner routing observations could not be verified against the owner baseline.", exception);
         }
     }
 
@@ -104,7 +159,7 @@ internal static class SelectedRoutingCatalogSnapshot
                 byte[] expected = entry.Value;
                 if (expected.Length > MaximumFileBytes || !stream.CanSeek || stream.Length != expected.Length)
                 {
-                    throw new InvalidDataException("Owner routing observations changed during attached execution.");
+                    throw new InvalidDataException("Owner routing observations no longer match the owner baseline.");
                 }
 
                 byte[] actual = new byte[expected.Length];
@@ -112,7 +167,7 @@ internal static class SelectedRoutingCatalogSnapshot
                 if (!actual.AsSpan().SequenceEqual(expected)
                     || await stream.ReadAsync(trailing, cancellationToken).ConfigureAwait(false) != 0)
                 {
-                    throw new InvalidDataException("Owner routing observations changed during attached execution.");
+                    throw new InvalidDataException("Owner routing observations no longer match the owner baseline.");
                 }
             }
         }
@@ -144,16 +199,42 @@ internal static class SelectedRoutingCatalogSnapshot
     /// <param name="cancellationToken">The existing execution cancellation.</param>
     /// <returns>The held credential-free observations.</returns>
     /// <exception cref="InvalidDataException">The proof identity, bounds or contents are invalid.</exception>
-    private static async Task<IReadOnlyDictionary<string, byte[]>> ReadCoreAsync(CompositionRunPlan plan, byte[] descriptorSnapshot, bool required, IReadOnlyList<string> knownCredentials, AttachedSuiteIdentity? attached, CancellationToken cancellationToken)
+    private static Task<IReadOnlyDictionary<string, byte[]>> ReadCoreAsync(CompositionRunPlan plan, byte[] descriptorSnapshot, bool required, IReadOnlyList<string> knownCredentials, AttachedSuiteIdentity? attached, CancellationToken cancellationToken)
     {
         if (!required)
         {
-            return new Dictionary<string, byte[]>(StringComparer.Ordinal).ToFrozenDictionary(StringComparer.Ordinal);
+            return Task.FromResult(Empty);
         }
 
         string instance = plan.EnvironmentId + "-catalog";
         string directory = Path.Combine(plan.Workspace, "platform-components", instance);
-        string catalogCommit = ValidateDescriptor(plan, descriptorSnapshot, directory, instance, attached);
+        ValidateCatalogDirectory(plan, directory);
+        string catalogCommit = ValidateDescriptorIdentity(plan, descriptorSnapshot, instance, attached);
+        return ReadCatalogInputsAsync(plan, directory, catalogCommit, knownCredentials, cancellationToken);
+    }
+
+    private static Task<IReadOnlyDictionary<string, byte[]>> ReadOwnerCoreAsync(CompositionRunPlan plan, bool required, IReadOnlyList<string> knownCredentials, CancellationToken cancellationToken)
+    {
+        if (!required)
+        {
+            return Task.FromResult(Empty);
+        }
+
+        if (!CompositionRunPlanFactory.IsRunId(plan.EnvironmentId))
+        {
+            throw new InvalidDataException("Routing observations differ from the validated descriptor instance.");
+        }
+
+        string catalogCommit = plan.SourceMapping?.EffectiveCatalogCommit is { Length: > 0 } commit
+            ? commit
+            : throw new InvalidDataException("Routing source metadata differs from the validated Builds catalog commit.");
+        string directory = Path.Combine(plan.Workspace, "platform-components", plan.EnvironmentId + "-catalog");
+        ValidateCatalogDirectory(plan, directory);
+        return ReadCatalogInputsAsync(plan, directory, catalogCommit, knownCredentials, cancellationToken);
+    }
+
+    private static async Task<IReadOnlyDictionary<string, byte[]>> ReadCatalogInputsAsync(CompositionRunPlan plan, string directory, string catalogCommit, IReadOnlyList<string> knownCredentials, CancellationToken cancellationToken)
+    {
         List<(string Source, string Name)> inputs = CollectInputs(plan.Workspace, directory, out int readbackCount);
         Dictionary<string, byte[]> result = await ReadInputsAsync(plan.Workspace, inputs, catalogCommit, knownCredentials, cancellationToken).ConfigureAwait(false);
         ValidateHostInventory(plan, result, readbackCount);
@@ -161,7 +242,7 @@ internal static class SelectedRoutingCatalogSnapshot
         return result.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
-    private static string ValidateDescriptor(CompositionRunPlan plan, byte[] descriptorSnapshot, string directory, string instance, AttachedSuiteIdentity? attached)
+    private static void ValidateCatalogDirectory(CompositionRunPlan plan, string directory)
     {
         if (!Directory.Exists(directory))
         {
@@ -172,7 +253,10 @@ internal static class SelectedRoutingCatalogSnapshot
         {
             throw new InvalidDataException("The descriptor catalog must be a regular file inside its owned workspace.");
         }
+    }
 
+    private static string ValidateDescriptorIdentity(CompositionRunPlan plan, byte[] descriptorSnapshot, string instance, AttachedSuiteIdentity? attached)
+    {
         using JsonDocument descriptor = JsonDocument.Parse(descriptorSnapshot);
         JsonElement bindings = descriptor.RootElement.GetProperty("bindings");
         JsonElement catalog = bindings.GetProperty("environment").GetProperty("catalog");
