@@ -526,7 +526,7 @@
     <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
     <!-- FrontComposer Story 3-5 D5: BadgeCountService observable isolation. -->
     <PackageVersion Include="System.Reactive" Version="7.0.0" />
-    <PackageVersion Include="System.Text.Json" Version="11.0.0" />
+    <PackageVersion Include="System.Text.Json" Version="11.0.1" />
     <!-- FrontComposer Story 3-5 D3: ValueTask<T> contracts on netstandard2.0. -->
     <PackageVersion Include="System.Threading.Tasks.Extensions" Version="4.6.3" />
     <PackageVersion Include="Testcontainers" Version="4.17.0" />
