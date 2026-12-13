@@ -170,6 +170,67 @@ class EvaluatedCatalogModeTests(unittest.TestCase):
             self.assertEqual("4.3.0", chain_versions[package])
             self.assertEqual("5.0.0", unmatched_versions[package])
 
+    def test_inactive_non_xml_and_property_expanded_imports_with_startswith_child(self):
+        api = SimpleNamespace(**runpy.run_path(str(ROOT / "Tools/validate-runtime-toolchain-evidence.py")))
+        package = "Hexalith.EventStore.Client"
+        with tempfile.TemporaryDirectory(prefix="catalog-expanded-import-") as directory:
+            root = Path(directory)
+            catalog_dir = root / "references/Hexalith.Builds/Props"
+            (catalog_dir / "sub").mkdir(parents=True)
+            (catalog_dir / "not-xml.txt").write_text("<<< not valid xml >>>")
+            (catalog_dir / "false-disabled.props").write_text("""<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Disabled.ShouldNotDiscover'">
+    <HexalithEventStoreVersion>1.0.0</HexalithEventStoreVersion>
+  </PropertyGroup>
+</Project>""")
+            catalog = catalog_dir / "Directory.Packages.props"
+            catalog.write_text(f"""<Project>
+  <PropertyGroup>
+    <ImportSubDir>sub</ImportSubDir>
+    <HexalithEventStoreVersion>5.0.0</HexalithEventStoreVersion>
+  </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)not-xml.txt" Condition="'$(InactiveImportFlag)' == 'true'" />
+  <Import Project="$(MSBuildThisFileDirectory)false-disabled.props" Condition="false" />
+  <Import Project="$(MSBuildThisFileDirectory)$(ImportSubDir)/expanded.props" />
+  <ItemGroup>
+    <PackageVersion Include="{package}" Version="$(HexalithEventStoreVersion)" />
+  </ItemGroup>
+</Project>""")
+            (catalog_dir / "sub/expanded.props").write_text("""<Project>
+  <Import Project="$(MSBuildThisFileDirectory)nested.props" Condition="$(MSBuildProjectName.StartsWith('Expanded.'))" />
+</Project>""")
+            (catalog_dir / "sub/nested.props").write_text("""<Project>
+  <PropertyGroup Condition="$(MSBuildProjectName.Equals('Expanded.Legacy', System.StringComparison.Ordinal))">
+    <HexalithEventStoreVersion>4.2.0</HexalithEventStoreVersion>
+  </PropertyGroup>
+</Project>""")
+            self.assertEqual({"Expanded.Legacy"}, conditioned_catalog_project_names(catalog))
+
+            consumers = root / "Consumers"
+            legacy = "Consumers/legacy/Expanded.Legacy.csproj"
+            current = "Consumers/current/Expanded.Current.csproj"
+            default_app = "Consumers/default/Default.App.csproj"
+            for relative in (legacy, current, default_app):
+                project = root / relative
+                project.parent.mkdir(parents=True)
+                project.write_text(f'<Project><ItemGroup><PackageReference Include="{package}" /></ItemGroup></Project>')
+            subprocess.run(["git", "init", "--quiet", str(consumers)], check=True)
+            baseline = {
+                "consumerInventory": {
+                    "roots": ["Consumers"],
+                    "unqualifiedExclusions": [
+                        {"path": legacy, "package": package, "version": "4.2.0"},
+                    ],
+                    "fileBasedAppHosts": [],
+                },
+                "qualification": {"eventStorePackageVersion": "5.0.0"},
+            }
+            self.assertEqual([
+                {"path": current, "pins": [{"package": package, "version": "5.0.0", "qualified": True}]},
+                {"path": default_app, "pins": [{"package": package, "version": "5.0.0", "qualified": True}]},
+                {"path": legacy, "pins": [{"package": package, "version": "4.2.0", "qualified": False}]},
+            ], inventory(api, root, baseline))
+
     def test_named_consumers_use_the_current_package_families(self):
         _, baseline = evaluate_catalog(CATALOG)
         for name in ("Hexalith.Timesheets", "Hexalith.Parties", "Hexalith.Platform.EventStoreHost",
