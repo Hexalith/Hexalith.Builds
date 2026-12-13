@@ -515,7 +515,13 @@ namespace Hexalith.Builds.CentralCatalog
                     }
                 }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (IOException)
             {
             }
 
