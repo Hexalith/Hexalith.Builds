@@ -11,6 +11,7 @@ using System.Text.Json.Nodes;
 
 using Hexalith.Builds.Tooling.Diagnostics;
 using Hexalith.Builds.Tooling.Manifest;
+using Hexalith.Builds.Tooling.Runtime;
 
 using Json.Schema;
 
@@ -316,6 +317,52 @@ public sealed class PlatformManifestValidationTests
         PlatformManifestValidationResult manifestRelative = PlatformManifestValidator.Validate([workspace.Save(Path.Combine("module", "manifest.json"))], TestContext.Current.CancellationToken);
         manifestRelative.Declarations.ShouldBeNull();
         manifestRelative.Diagnostics.ShouldContain(diagnostic => diagnostic.RuleId == "HXM005" && diagnostic.Field == "modules[0].lifecycle.tasks[0].executable");
+    }
+
+    /// <summary>
+    /// Verifies <see cref="PlatformManifestTestWorkspace"/> isolates repository-root resolution
+    /// from an enclosing ancestor Git repository or worktree above <c>TMPDIR</c>.
+    /// </summary>
+    /// <param name="ancestorMarker">The enclosing ancestor marker kind: a <c>.git</c> directory or a worktree <c>.git</c> file.</param>
+    [Theory]
+    [InlineData("directory")]
+    [InlineData("file")]
+    public void WorkspaceIsolatesRepositoryRootFromEnclosingGitAncestor(string ancestorMarker)
+    {
+        string enclosing = CompositionTestFiles.CreateDirectory();
+        try
+        {
+            string gitMarker = Path.Combine(enclosing, ".git");
+            if (ancestorMarker == "directory")
+            {
+                _ = Directory.CreateDirectory(gitMarker);
+            }
+            else
+            {
+                File.WriteAllText(gitMarker, "gitdir: /nonexistent/worktree\n");
+            }
+
+            string nestedTemp = Directory.CreateDirectory(Path.Combine(enclosing, "nested", "tmp")).FullName;
+            using PlatformManifestTestWorkspace workspace = PlatformManifestTestWorkspace.CreateUnder(nestedTemp);
+            string manifest = workspace.Save();
+            _ = Directory.CreateDirectory(Path.Combine(workspace.Root, "module"));
+            string nestedManifest = workspace.Save(Path.Combine("module", "manifest.json"));
+
+            ManifestPathValidator.FindRepositoryRoot(manifest).ShouldBe(workspace.Root);
+            ManifestPathValidator.FindRepositoryRoot(nestedManifest).ShouldBe(workspace.Root);
+
+            PlatformManifestValidationResult validation = PlatformManifestValidator.Validate([manifest], TestContext.Current.CancellationToken);
+            validation.Diagnostics.ShouldBeEmpty();
+            validation.IsValid.ShouldBeTrue();
+
+            (ModuleTestSelection selected, _) = LocalRunLifecycleFixture.Create(workspace);
+            selected.ModuleId.ShouldBe("sample");
+            selected.Entry.ShouldBe("runner.py");
+        }
+        finally
+        {
+            CompositionTestFiles.Delete(enclosing);
+        }
     }
 
     /// <summary>Verifies all supported task scopes and recovery classes can enroll without running tasks.</summary>
