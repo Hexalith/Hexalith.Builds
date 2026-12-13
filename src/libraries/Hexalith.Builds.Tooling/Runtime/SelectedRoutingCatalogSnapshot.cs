@@ -38,6 +38,103 @@ internal static class SelectedRoutingCatalogSnapshot
         }
     }
 
+    /// <summary>Re-verifies that on-disk owner routing proofs still match the pre-launch snapshot byte-for-byte.</summary>
+    /// <param name="plan">The original ready run.</param>
+    /// <param name="snapshot">The bounded routing proof bytes captured before child launch.</param>
+    /// <param name="cancellationToken">The bounded post-exit verification cancellation.</param>
+    /// <returns>A task that completes when every captured proof file and catalog directory entry remains unchanged.</returns>
+    /// <exception cref="InvalidDataException">Any proof file was modified, removed, added, replaced by a link or non-regular entry, or became unreadable.</exception>
+    internal static async Task VerifyUnchangedAsync(CompositionRunPlan plan, IReadOnlyDictionary<string, byte[]> snapshot, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (snapshot.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await VerifyUnchangedCoreAsync(plan, snapshot, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            throw new InvalidDataException("Owner routing observations could not be re-verified after attached execution.", exception);
+        }
+    }
+
+    private static async Task VerifyUnchangedCoreAsync(CompositionRunPlan plan, IReadOnlyDictionary<string, byte[]> snapshot, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string instance = plan.EnvironmentId + "-catalog";
+        string directory = Path.Combine(plan.Workspace, "platform-components", instance);
+        if (!CompositionRunPlanFactory.IsRunId(plan.EnvironmentId)
+            || !Directory.Exists(directory)
+            || !SelectedNativeTestReport.IsOwnedParent(Path.Combine(directory, "catalog.json"), plan.Workspace))
+        {
+            throw new InvalidDataException("Owner routing observations are missing or outside the owned link-free workspace.");
+        }
+
+        HashSet<string> expectedDirectoryEntries = new(snapshot.Keys.Where(name => !IsWorkspaceLevelProof(name)), StringComparer.Ordinal);
+        string[] actualDirectoryEntries = [.. Directory.EnumerateFileSystemEntries(directory).Take(expectedDirectoryEntries.Count + 1)];
+        if (actualDirectoryEntries.Length != expectedDirectoryEntries.Count
+            || actualDirectoryEntries.Any(entry => !expectedDirectoryEntries.Contains(Path.GetFileName(entry))))
+        {
+            throw new InvalidDataException("Owner routing observations contain unexpected, added, or missing files.");
+        }
+
+        byte[] trailing = new byte[1];
+        foreach (KeyValuePair<string, byte[]> entry in snapshot)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsSafeProofKey(entry.Key))
+            {
+                throw new InvalidDataException("Owner routing observation identity is invalid.");
+            }
+
+            string source = ResolveProofPath(plan.Workspace, directory, entry.Key);
+            if (!SelectedNativeTestReport.IsOwnedRegularPath(source, plan.Workspace))
+            {
+                throw new InvalidDataException("Owner routing observations must remain regular files inside the owned workspace.");
+            }
+
+            FileStream stream = SelectedNativeTestReport.OpenWithoutBlocking(source);
+            await using (stream.ConfigureAwait(false))
+            {
+                byte[] expected = entry.Value;
+                if (expected.Length > MaximumFileBytes || !stream.CanSeek || stream.Length != expected.Length)
+                {
+                    throw new InvalidDataException("Owner routing observations changed during attached execution.");
+                }
+
+                byte[] actual = new byte[expected.Length];
+                await stream.ReadExactlyAsync(actual, cancellationToken).ConfigureAwait(false);
+                if (!actual.AsSpan().SequenceEqual(expected)
+                    || await stream.ReadAsync(trailing, cancellationToken).ConfigureAwait(false) != 0)
+                {
+                    throw new InvalidDataException("Owner routing observations changed during attached execution.");
+                }
+            }
+        }
+    }
+
+    private static bool IsWorkspaceLevelProof(string name) =>
+        name is "mapping.json" or "catalog-versions.json" or "reader-assets.json";
+
+    private static bool IsSafeProofKey(string name) =>
+        !string.IsNullOrEmpty(name)
+        && name is not "." and not ".."
+        && !name.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal)
+        && !name.Contains(Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
+
+    private static string ResolveProofPath(string workspace, string directory, string name) => name switch
+    {
+        "mapping.json" => Path.Combine(workspace, "source-mapping", "mapping.json"),
+        "catalog-versions.json" => Path.Combine(workspace, "source-mapping", "catalog-versions.json"),
+        "reader-assets.json" => Path.Combine(workspace, "platform-components", "catalog-reader", "obj", "project.assets.json"),
+        _ => Path.Combine(directory, name),
+    };
+
     /// <summary>Reads the bounded public proof fields; structural JSON failures are normalized by the caller.</summary>
     /// <param name="plan">The original ready run.</param>
     /// <param name="descriptorSnapshot">The validated descriptor bytes.</param>

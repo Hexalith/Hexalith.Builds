@@ -131,7 +131,126 @@ public sealed class SelectedRoutingCatalogSnapshotTests
         CompositionRunPlan plan = CompositionTestFiles.CreatePlan(workspace.Root);
         IReadOnlyDictionary<string, byte[]> captured = await SelectedRoutingCatalogSnapshot.ReadAsync(plan, [], TestContext.Current.CancellationToken).ConfigureAwait(true);
         captured.ShouldBeEmpty();
+        await SelectedRoutingCatalogSnapshot.VerifyUnchangedAsync(plan, captured, TestContext.Current.CancellationToken).ConfigureAwait(true);
         _ = await Should.ThrowAsync<InvalidDataException>(() => SelectedRoutingCatalogSnapshot.ReadAsync(plan, [], TestContext.Current.CancellationToken, required: true)).ConfigureAwait(true);
+    }
+
+    /// <summary>Post-exit verification passes only when on-disk owner routing proofs still match the pre-launch snapshot.</summary>
+    /// <param name="mutation">The post-capture on-disk mutation, or unchanged for the passing control.</param>
+    /// <returns>The byte-for-byte drift, deletion, addition and link-replacement assertions.</returns>
+    /// <exception cref="ArgumentNullException">The mutation name is absent.</exception>
+    [Theory]
+    [InlineData("unchanged")]
+    [InlineData("modified-catalog")]
+    [InlineData("modified-same-length")]
+    [InlineData("modified-workspace-proof")]
+    [InlineData("deleted-proof")]
+    [InlineData("deleted-readback")]
+    [InlineData("deleted-directory")]
+    [InlineData("added-readback")]
+    [InlineData("added-file")]
+    [InlineData("added-directory")]
+    [InlineData("file-link")]
+    [InlineData("same-content-link")]
+    [InlineData("directory-link")]
+    [InlineData("cancelled")]
+    public async Task PostExitVerificationDetectsOwnerRoutingProofDriftAsync(string mutation)
+    {
+        ArgumentNullException.ThrowIfNull(mutation);
+        if (OperatingSystem.IsWindows() && mutation is "file-link" or "same-content-link" or "directory-link")
+        {
+            return;
+        }
+
+        using NativeEndpointCredentialWorkspace workspace = new();
+        CompositionRunPlan plan = CompositionTestFiles.CreatePlan(workspace.Root);
+        string directory = Path.Combine(plan.Workspace, "platform-components", plan.EnvironmentId + "-catalog");
+        await WriteRoutingProofAsync(plan, directory, "valid").ConfigureAwait(true);
+        await WriteSourceFilesAsync(plan, "valid").ConfigureAwait(true);
+        byte[] descriptor = CreateDescriptor(plan, "valid");
+        IReadOnlyDictionary<string, byte[]> captured = await SelectedRoutingCatalogSnapshot.ReadAsync(plan, descriptor, TestContext.Current.CancellationToken, required: true).ConfigureAwait(true);
+
+        await MutatePostCaptureRoutingProofAsync(plan, directory, workspace.Root, mutation).ConfigureAwait(true);
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        if (mutation == "cancelled")
+        {
+            await cancellation.CancelAsync().ConfigureAwait(true);
+        }
+
+        if (mutation == "unchanged")
+        {
+            await SelectedRoutingCatalogSnapshot.VerifyUnchangedAsync(plan, captured, cancellation.Token).ConfigureAwait(true);
+        }
+        else if (mutation == "cancelled")
+        {
+            _ = await Should.ThrowAsync<OperationCanceledException>(() => SelectedRoutingCatalogSnapshot.VerifyUnchangedAsync(plan, captured, cancellation.Token)).ConfigureAwait(true);
+        }
+        else
+        {
+            _ = await Should.ThrowAsync<InvalidDataException>(() => SelectedRoutingCatalogSnapshot.VerifyUnchangedAsync(plan, captured, cancellation.Token)).ConfigureAwait(true);
+        }
+    }
+
+    private static async Task MutatePostCaptureRoutingProofAsync(CompositionRunPlan plan, string directory, string root, string mutation)
+    {
+        if (mutation is "unchanged" or "cancelled")
+        {
+            return;
+        }
+
+        switch (mutation)
+        {
+            case "modified-catalog":
+                await File.WriteAllTextAsync(Path.Combine(directory, "catalog.json"), "{\"tampered\":true}", TestContext.Current.CancellationToken).ConfigureAwait(true);
+                break;
+            case "modified-same-length":
+                await File.WriteAllTextAsync(Path.Combine(directory, "activation.json"), _activation.Replace("held-original", "held-tampered", StringComparison.Ordinal), TestContext.Current.CancellationToken).ConfigureAwait(true);
+                break;
+            case "modified-workspace-proof":
+                await File.WriteAllTextAsync(Path.Combine(plan.Workspace, "source-mapping", "mapping.json"), "{\"tampered\":true}", TestContext.Current.CancellationToken).ConfigureAwait(true);
+                break;
+            case "deleted-proof":
+                File.Delete(Path.Combine(directory, "activation.json"));
+                break;
+            case "deleted-readback":
+                File.Delete(Path.Combine(directory, "owner.committed.json"));
+                break;
+            case "deleted-directory":
+                Directory.Delete(directory, recursive: true);
+                break;
+            case "added-readback":
+                await File.WriteAllTextAsync(Path.Combine(directory, "rogue.committed.json"), "{}", TestContext.Current.CancellationToken).ConfigureAwait(true);
+                break;
+            case "added-file":
+                await File.WriteAllTextAsync(Path.Combine(directory, "unexpected.json"), "{}", TestContext.Current.CancellationToken).ConfigureAwait(true);
+                break;
+            case "added-directory":
+                _ = Directory.CreateDirectory(Path.Combine(directory, "unexpected"));
+                break;
+            case "file-link":
+            case "same-content-link":
+                string target = mutation == "same-content-link"
+                    ? Path.Combine(plan.Workspace, "activation-copy.json")
+                    : Path.Combine(root, "outside-activation.json");
+                await File.WriteAllTextAsync(target, _activation, TestContext.Current.CancellationToken).ConfigureAwait(true);
+                string activationPath = Path.Combine(directory, "activation.json");
+                File.Delete(activationPath);
+                _ = File.CreateSymbolicLink(activationPath, target);
+                break;
+            case "directory-link":
+                string copy = Path.Combine(root, "copied-catalog");
+                _ = Directory.CreateDirectory(copy);
+                foreach (string file in Directory.GetFiles(directory))
+                {
+                    File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
+                }
+
+                Directory.Delete(directory, recursive: true);
+                _ = Directory.CreateSymbolicLink(directory, copy);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(mutation), mutation, "Unsupported post-capture routing proof mutation.");
+        }
     }
 
     private static async Task WriteRoutingProofAsync(CompositionRunPlan plan, string directory, string scenario)

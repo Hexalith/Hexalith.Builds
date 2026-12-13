@@ -802,6 +802,9 @@ internal static class NativeTestExecutor
         byte[]? observations = requiresObservations
             ? await SelectedNativeTestReport.ReadObservationsAsync(observationPath, privateWorkspace, attached?.RunId ?? session.Plan.RunId, handoffSecrets, processing.Token).ConfigureAwait(false)
             : null;
+        string? routingCatalogDrift = attached is not null && routingCatalogSnapshot.Count > 0
+            ? await VerifyAttachedRoutingCatalogAsync(session.Plan, routingCatalogSnapshot, processing.Token).ConfigureAwait(false)
+            : null;
         NativeTestExecutionResult evaluated;
         if (report.Diagnostic?.RuleId == "HXT008")
         {
@@ -843,6 +846,19 @@ internal static class NativeTestExecutor
             evaluated = evaluated with { Result = new ToolCommandResult(prior.Outcome.ExitCode == ToolExitCode.Success ? "failed" : prior.Status, prior.Outcome.Fail(closure.Phase, closure.Category, closure.RuleId, ToolExitCode.TopologyOrLifecycle), [.. prior.Diagnostics, closure]) };
         }
 
+        if (routingCatalogDrift is not null)
+        {
+            ToolDiagnostic drift = new("HXT008", ToolPhase.Evidence, ToolFailureCategory.EvidencePolicy, routingCatalogDrift, "routingCatalog", "Attached suites must leave the owner's routing-catalog proofs unchanged.");
+            ToolCommandResult prior = evaluated.Result;
+            evaluated = evaluated with
+            {
+                Result = new ToolCommandResult(
+                    prior.Outcome.ExitCode == ToolExitCode.Success ? "failed" : prior.Status,
+                    prior.Outcome.Fail(drift.Phase, drift.Category, drift.RuleId, ToolExitCode.EvidenceSchemaOrPolicy),
+                    [.. prior.Diagnostics, drift]),
+            };
+        }
+
         timing = timing with { ActualDurationSeconds = Math.Max(0, (DateTimeOffset.UtcNow - timing.StartedAtUtc).TotalSeconds - System.Diagnostics.Stopwatch.GetElapsedTime(stoppingTimestamp).TotalSeconds) };
         session.Plan = session.Plan with { ExecutionTiming = timing };
         NativeTestExecutionResult inspected = evaluated with { Report = report.Report, ReportBytes = bytes, ObservationBytes = observations, RoutingCatalogSnapshot = routingCatalogSnapshot, StoppingTimestamp = stoppingTimestamp, TerminalCause = process.TimedOut && !cancelled && !gate.Failed ? "execution-timeout" : null, SurvivingProcessIds = [.. survivors.Concat(process.SurvivingProcessIds).Distinct()], CredentialExpiresAtUtc = launchedProcessId is null ? null : credentialExpiry, DescriptorSnapshot = descriptorSnapshot, OwnerTermination = session.NativeTermination, Launched = launchedProcessId is not null, StopObserved = stopObserved, ObservedAtUtc = nativeObservedAt, ProcessIds = launchedProcessId is { } nativePid ? [nativePid] : [] };
@@ -855,6 +871,23 @@ internal static class NativeTestExecutor
         }
 
         return await ArchiveSelectedAsync(inspected, session, descriptorSnapshot, archiveDirectory, privateWorkspace, processing.Token).ConfigureAwait(false);
+    }
+
+    private static async Task<string?> VerifyAttachedRoutingCatalogAsync(CompositionRunPlan plan, IReadOnlyDictionary<string, byte[]> snapshot, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SelectedRoutingCatalogSnapshot.VerifyUnchangedAsync(plan, snapshot, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (InvalidDataException exception)
+        {
+            return exception.Message;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or OperationCanceledException)
+        {
+            return "Owner routing observations could not be re-verified after attached execution.";
+        }
     }
 
     private static bool ContainsRetainedSecret(byte[] reportBytes, IReadOnlyList<string> handoffSecrets)

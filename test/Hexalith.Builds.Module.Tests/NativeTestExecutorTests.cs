@@ -1004,6 +1004,73 @@ public sealed class NativeTestExecutorTests
         }
     }
 
+    /// <summary>An attached child that mutates, removes, adds or symlinks owner routing proofs fails closed even when it exits 0.</summary>
+    /// <param name="mutation">The post-launch owner proof mutation, or unchanged for the passing control.</param>
+    /// <returns>The fail-closed diagnostic, exit code and archived pre-launch snapshot assertions.</returns>
+    /// <exception cref="ArgumentNullException">The mutation name is absent.</exception>
+    [Theory]
+    [InlineData("unchanged")]
+    [InlineData("modified-proof")]
+    [InlineData("deleted-proof")]
+    [InlineData("added-proof")]
+    [InlineData("symlink-proof")]
+    [InlineData("modified-on-nonzero-exit")]
+    public async Task AttachedExecutionFailsClosedWhenChildMutatesOwnerRoutingProofsAsync(string mutation)
+    {
+        ArgumentNullException.ThrowIfNull(mutation);
+        if (OperatingSystem.IsWindows() && mutation == "symlink-proof")
+        {
+            return;
+        }
+
+        using PlatformManifestTestWorkspace workspace = new();
+        string runner = BuildAttachedRoutingMutationRunner(mutation);
+        (CompositionRunPlan plan, ModuleTestSelection selection, string manifest) = await PrepareSelectedRunAsync(workspace, runner).ConfigureAwait(true);
+        IReadOnlyDictionary<string, byte[]> originals = await WriteRequiredRoutingEvidenceAsync(plan).ConfigureAwait(true);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        string attachedRunId = CompositionRunPlanFactory.NewRunId();
+        string ownerDiagnostics = Path.Combine(workspace.Root, "diagnostics", plan.RunId);
+        string attachedDiagnostics = Path.Combine(workspace.Root, "diagnostics", attachedRunId);
+        CompositionAttachment hold = new(CompositionRunPlanFactory.NewRunId(), plan.EnvironmentId, plan.RunId, attachedRunId, 60, now, 60, now.AddSeconds(60));
+        CompositionWorkspace.CreatePrivateDirectory(ownerDiagnostics);
+        _ = await CompositionAttachmentStore.UpdateAsync(ownerDiagnostics, plan.RunId, _ => (true, (IReadOnlyList<CompositionAttachment>)[hold]), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        AttachedSuiteIdentity attached = new(
+            hold,
+            CompositionRunPlanFactory.NewRunId(),
+            AttachedSuiteIdentity.WorkspaceFor(plan.Workspace, attachedRunId),
+            attachedDiagnostics);
+        CompositionWorkspace.CreatePrivateDirectory(attached.Workspace);
+        CompositionWorkspace.CreatePrivateDirectory(attached.DiagnosticsDirectory);
+        using Process process = new();
+        CompositionRunSession session = new(plan, HealthyReadiness(plan) with { RoutingCatalogObservationsRequired = true }, "private-signing-key-value", process);
+
+        NativeTestExecutionResult result = await NativeTestExecutor.ExecuteAttachedAsync(session, selection, manifest, "python3", attached, null, null, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        result.RoutingCatalogSnapshot.ShouldNotBeNull().Count.ShouldBe(originals.Count);
+        (await File.ReadAllBytesAsync(Path.Combine(attachedDiagnostics, "routing-catalog", "catalog.json"), TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(originals["catalog.json"]);
+        if (mutation == "unchanged")
+        {
+            result.Result.Outcome.ExitCode.ShouldBe(ToolExitCode.Success);
+            result.Result.Status.ShouldBe("completed");
+            result.Result.Diagnostics.ShouldNotContain(diagnostic => diagnostic.RuleId == "HXT008");
+        }
+        else if (mutation == "modified-on-nonzero-exit")
+        {
+            result.Result.Outcome.ExitCode.ShouldBe(ToolExitCode.ProductOrTest);
+            result.Result.Status.ShouldBe("failed");
+            result.Result.Diagnostics.ShouldContain(diagnostic => diagnostic.RuleId == "HXT008" && diagnostic.Field == "routingCatalog");
+        }
+        else
+        {
+            result.Result.Outcome.ExitCode.ShouldBe(ToolExitCode.EvidenceSchemaOrPolicy);
+            result.Result.Outcome.RuleId.ShouldBe("HXT008");
+            result.Result.Outcome.Phase.ShouldBe(ToolPhase.Evidence);
+            result.Result.Outcome.Category.ShouldBe(ToolFailureCategory.EvidencePolicy);
+            result.Result.Status.ShouldBe("failed");
+            result.Result.Diagnostics.ShouldContain(diagnostic => diagnostic.RuleId == "HXT008" && diagnostic.Field == "routingCatalog");
+        }
+    }
+
     /// <summary>Opaque actual handoff values must not survive as decoded routing keys or string values before child launch.</summary>
     /// <param name="source">The handoff credential channel, or none for the launched control.</param>
     /// <param name="asKey">Whether the opaque value appears in a JSON property name.</param>
@@ -1056,6 +1123,26 @@ public sealed class NativeTestExecutorTests
             File.Exists(Path.Combine(workspace.Root, "child-executed")).ShouldBeFalse();
             Directory.Exists(Path.Combine(archive, "routing-catalog")).ShouldBeFalse();
         }
+    }
+
+    private static string BuildAttachedRoutingMutationRunner(string mutation)
+    {
+        string action = mutation switch
+        {
+            "modified-proof" or "modified-on-nonzero-exit" => "(catalog / 'catalog.json').write_text('{\"changedByAttached\":true}')",
+            "deleted-proof" => "(catalog / 'activation.json').unlink()",
+            "added-proof" => "(catalog / 'rogue.committed.json').write_text('{}')",
+            "symlink-proof" => "copy = root / 'activation-copy.json'; copy.write_bytes((catalog / 'activation.json').read_bytes()); (catalog / 'activation.json').unlink(); (catalog / 'activation.json').symlink_to(copy)",
+            _ => "pass",
+        };
+        string exit = mutation == "modified-on-nonzero-exit" ? "sys.exit(1)" : "sys.exit(0)";
+        return "import json, os, pathlib, sys\n"
+            + "plan = json.loads(pathlib.Path(os.environ['HEXALITH_G4_PLAN_PATH']).read_text())\n"
+            + "root = pathlib.Path(plan['workspace'])\n"
+            + "catalog = root / 'platform-components' / (plan['environmentId'] + '-catalog')\n"
+            + action + "\n"
+            + "pathlib.Path(os.environ['HEXALITH_G4_TEST_REPORT_PATH']).write_text('<TestRun><ResultSummary outcome=\"Completed\"><Counters total=\"1\" passed=\"1\" failed=\"0\" /></ResultSummary></TestRun>')\n"
+            + exit + "\n";
     }
 
     private static async Task<string> WriteRoutingProofShapeAsync(CompositionRunPlan plan, string fault)
