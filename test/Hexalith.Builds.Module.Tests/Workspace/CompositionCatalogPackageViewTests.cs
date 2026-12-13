@@ -482,6 +482,177 @@ public sealed class CompositionCatalogPackageViewTests
         }
     }
 
+    /// <summary>Unmaterialized default package lookups exclude conditional real-catalog entries.</summary>
+    [Fact]
+    public void UnmaterializedOwningCatalogExcludesConditionalPackages()
+    {
+        string root = Directory.CreateTempSubdirectory("catalog-unmaterialized-conditional-").FullName;
+        try
+        {
+            string catalog = Path.Combine(root, "references", "Hexalith.Builds", "Props", "Directory.Packages.props");
+            _ = Directory.CreateDirectory(Path.GetDirectoryName(catalog)!);
+            File.Copy(Path.Combine(CompositionTestFiles.RepositoryRoot(), "Props", "Directory.Packages.props"), catalog);
+            SourceMapping mapping = new(WorkspaceMode.Package, root, "Hexalith.Platform", [], false);
+            CompositionDeclarationOptions options = new(mapping, []);
+            XDocument document = XDocument.Load(catalog);
+            string expectedApplications = document.Root!
+                .Elements("ItemGroup")
+                .Where(group => string.IsNullOrWhiteSpace(group.Attribute("Condition")?.Value))
+                .Elements("PackageVersion")
+                .Single(element => element.Attribute("Include")?.Value == "Hexalith.Applications")
+                .Attribute("Version")!.Value.Trim();
+            string expectedTenants = document.Root
+                .Elements("PropertyGroup")
+                .Elements("HexalithTenantsVersion")
+                .Single()
+                .Value.Trim();
+
+            options.CatalogPackageVersion("Hexalith.Platform.TestExtension", "probe").ShouldBeNull();
+            options.CatalogPackageVersion("Hexalith.Applications", "probe").ShouldBe(expectedApplications);
+            options.CatalogPackageVersion("Hexalith.Tenants.Server", "probe").ShouldBe(expectedTenants);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    /// <summary>Unmaterialized default package lookups ignore conditional package entries and conditioned ancestors.</summary>
+    /// <param name="catalogXml">The synthetic catalog XML without unconditional entries for the probed package.</param>
+    [Theory]
+    [InlineData("""
+        <Project>
+          <ItemGroup Condition="'$(MSBuildProjectName)' == 'Hexalith.Platform.EventStoreHost'">
+            <PackageVersion Include="Package.Probe" Version="2.2.5" />
+          </ItemGroup>
+        </Project>
+        """)]
+    [InlineData("""
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="2.2.5" Condition="'$(Consumer)' == 'legacy'" />
+          </ItemGroup>
+        </Project>
+        """)]
+    [InlineData("""
+        <Project Condition="'$(Consumer)' == 'legacy'">
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="2.2.5" />
+          </ItemGroup>
+        </Project>
+        """)]
+    [InlineData("""
+        <Project>
+          <Choose>
+            <When Condition="'$(Consumer)' == 'legacy'">
+              <ItemGroup>
+                <PackageVersion Include="Package.Probe" Version="2.2.5" />
+              </ItemGroup>
+            </When>
+          </Choose>
+        </Project>
+        """)]
+    [InlineData("""
+        <Project>
+          <Target Name="Unexecuted">
+            <ItemGroup>
+              <PackageVersion Include="Package.Probe" Version="2.2.5" />
+            </ItemGroup>
+          </Target>
+        </Project>
+        """)]
+    public void UnmaterializedPackageLookupExcludesConditionalEntries(string catalogXml)
+    {
+        string root = Directory.CreateTempSubdirectory("catalog-conditional-package-").FullName;
+        try
+        {
+            CompositionDeclarationOptions options = UnmaterializedCatalogOptions(root, catalogXml);
+            options.CatalogPackageVersion("Package.Probe", "probe").ShouldBeNull();
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    /// <summary>Unmaterialized default package lookups resolve unconditional entries alongside conditional views.</summary>
+    /// <param name="catalogXml">The synthetic catalog XML combining conditional and unconditional entries.</param>
+    /// <param name="expected">The expected unconditional package version.</param>
+    [Theory]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup Condition="'$(MSBuildProjectName)' == 'Hexalith.Platform.EventStoreHost'">
+            <PackageVersion Include="Package.Probe" Version="2.2.5" />
+          </ItemGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" />
+          </ItemGroup>
+          <ItemGroup Condition="'$(MSBuildProjectName)' == 'Hexalith.Platform.EventStoreHost'">
+            <PackageVersion Include="Package.Probe" Version="2.2.5" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    [InlineData(
+        """
+        <Project>
+          <PropertyGroup>
+            <ProbeVersion Condition="'$(Consumer)' == 'legacy'">7.0.7</ProbeVersion>
+            <ProbeVersion Condition="'$(ProbeVersion)' == ''">8.0.1</ProbeVersion>
+          </PropertyGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="2.2.5" Condition="'$(Consumer)' == 'legacy'" />
+            <PackageVersion Include="Package.Probe" Version="$(ProbeVersion)" />
+          </ItemGroup>
+        </Project>
+        """,
+        "8.0.1")]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup Condition="   ">
+            <PackageVersion Include="Package.Probe" Version="1.2.3" Condition=" " />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.2.3")]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup Condition="'$(MSBuildProjectName)' == 'Hexalith.Platform.EventStoreHost'">
+            <PackageVersion Include="Package.Conditional" Version="2.2.5" />
+          </ItemGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    public void UnmaterializedPackageLookupResolvesUnconditionalEntryAlongsideConditionalViews(string catalogXml, string expected)
+    {
+        string root = Directory.CreateTempSubdirectory("catalog-unconditional-package-").FullName;
+        try
+        {
+            CompositionDeclarationOptions options = UnmaterializedCatalogOptions(root, catalogXml);
+            options.CatalogPackageVersion("Package.Probe", "probe").ShouldBe(expected);
+            options.CatalogPackageVersion("Package.Conditional", "probe").ShouldBeNull();
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     private static void AssertEventStoreFamily(IReadOnlyDictionary<string, string> versions, string expectedSdk, string consumer)
     {
         string[] packages =
@@ -505,6 +676,15 @@ public sealed class CompositionCatalogPackageViewTests
             versions.ContainsKey(package).ShouldBeTrue($"{consumer}: {package}");
             versions[package].ShouldBe(expectedSdk, $"{consumer}: {package}");
         }
+    }
+
+    private static CompositionDeclarationOptions UnmaterializedCatalogOptions(string root, string catalogXml)
+    {
+        string catalog = Path.Combine(root, "references", "Hexalith.Builds", "Props", "Directory.Packages.props");
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(catalog)!);
+        File.WriteAllText(catalog, catalogXml);
+        SourceMapping mapping = new(WorkspaceMode.Package, root, "Hexalith.Platform", [], false);
+        return new CompositionDeclarationOptions(mapping, []);
     }
 
     private static CompositionDeclarationOptions UnmaterializedOptions(string root, string declarations)

@@ -198,6 +198,9 @@ public sealed record CompositionDeclarationOptions(SourceMapping Mapping, IReadO
         return historical.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
+    private static bool HasUnconditionalAncestors(XElement element)
+        => element.Ancestors().All(ancestor => string.IsNullOrWhiteSpace(ancestor.Attribute("Condition")?.Value));
+
     private static string? ReadDefaultCatalogProperty(XDocument catalog, string property)
     {
         // Consumer conditions belong to materialized views. Process the bounded
@@ -206,7 +209,7 @@ public sealed record CompositionDeclarationOptions(SourceMapping Mapping, IReadO
         foreach (XElement element in catalog.Element("Project")?.Elements("PropertyGroup").Elements(property) ?? [])
         {
             string? condition = element.Attribute("Condition")?.Value;
-            if (element.Ancestors().All(ancestor => string.IsNullOrWhiteSpace(ancestor.Attribute("Condition")?.Value))
+            if (HasUnconditionalAncestors(element)
                 && (string.IsNullOrWhiteSpace(condition)
                     || (string.IsNullOrEmpty(value) && IsDefaultPropertyCondition(condition, property))))
             {
@@ -249,8 +252,10 @@ public sealed record CompositionDeclarationOptions(SourceMapping Mapping, IReadO
         }
 
         XDocument catalog = XDocument.Load(CatalogPath(packageId, source));
-        string? version = catalog.Descendants("PackageVersion")
-            .FirstOrDefault(element => string.Equals(element.Attribute("Include")?.Value, packageId, StringComparison.OrdinalIgnoreCase))
+        string? version = (catalog.Element("Project")?.Elements("ItemGroup").Elements("PackageVersion") ?? [])
+            .FirstOrDefault(element => string.Equals(element.Attribute("Include")?.Value, packageId, StringComparison.OrdinalIgnoreCase)
+                && string.IsNullOrWhiteSpace(element.Attribute("Condition")?.Value)
+                && HasUnconditionalAncestors(element))
             ?.Attribute("Version")?.Value.Trim();
         if (version?.StartsWith("$(", StringComparison.Ordinal) != true || !version.EndsWith(')'))
         {
