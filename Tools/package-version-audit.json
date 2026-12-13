@@ -1,25 +1,24 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "4a25b349695f830afc2c283c70f4af4dacc76a3a",
+  "generatedFromRevision": "ff45e876574d22115305f4a7615bec0171e02fb8",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "d26fae9bb57fc58c9f65d146bd9d2e57b29ef7a6729b141e92482ca0af961868",
-  "catalogRawSha256": "421887563ce7c3dfd566ec30b731df2b75eb9de2e1b493904b672346a35c7da2",
+  "catalogSha256": "e546bcdd178d3f68a6ab1e0c83e6e9e9857403ba648d7739b26a6a61b52c7a8f",
+  "catalogRawSha256": "1334fa056bfb3a1965fd17d9bd037e6ca5598370c2c0d5af89c01be2bccb8b53",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-12T15:55:24.9951187+00:00",
+    "auditedAtUtc": "2026-12-13T07:33:56.8611414+00:00",
     "refreshedFamilies": [
-      "hexalith-commons",
-      "hexalith-conversations",
-      "hexalith-polymorphicserializations"
+      "dotnet-10"
     ],
     "preservedFamilies": [
       "aspire",
       "bunit-html",
       "dapr",
-      "dotnet-10",
       "fluent-ui",
       "hexalith-applications",
       "hexalith-chatbot",
+      "hexalith-commons",
+      "hexalith-conversations",
       "hexalith-documents",
       "hexalith-domains",
       "hexalith-eventstore",
@@ -31,6 +30,7 @@
       "hexalith-memories",
       "hexalith-netaspire",
       "hexalith-parties",
+      "hexalith-polymorphicserializations",
       "hexalith-projects",
       "hexalith-security",
       "hexalith-tenants",
@@ -184,7 +184,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "4a25b349695f830afc2c283c70f4af4dacc76a3a",
+    "repositoryRevision": "ff45e876574d22115305f4a7615bec0171e02fb8",
     "sha256": "2d17fa03de9f375337ffb1b669fd2c9870ac3ade6ee4d0fdac1997c297588015",
     "entries": [
       {
@@ -4124,11 +4124,11 @@
         "Tools/PackagedSeedProbe/PackagedSeedProbe.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
-        "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
-        "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+        "auditedAtUtc": "2026-12-13T07:33:56.8611414+00:00",
+        "generatedFromRevision": "ff45e876574d22115305f4a7615bec0171e02fb8",
+        "familySelectionSha256": "ac20a2616a4e651ce94341123c372906241bf3da939f0c8c801377a259a98c23",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
-        "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+        "packageMetadataSha256": "8c195a84959dda12288501d148b1f08321727383826cfb5f67022727ad045e56",
         "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
       },
       "historicalContext": [
@@ -6518,6 +6518,78 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "packageIds": [
+            "Microsoft.AspNetCore.Authentication.Facebook",
+            "Microsoft.AspNetCore.Authentication.Google",
+            "Microsoft.AspNetCore.Authentication.JwtBearer",
+            "Microsoft.AspNetCore.Authentication.MicrosoftAccount",
+            "Microsoft.AspNetCore.Authentication.OpenIdConnect",
+            "Microsoft.AspNetCore.Authorization",
+            "Microsoft.AspNetCore.Components.Authorization",
+            "Microsoft.AspNetCore.Components.CustomElements",
+            "Microsoft.AspNetCore.Components.Web",
+            "Microsoft.AspNetCore.Components.WebAssembly",
+            "Microsoft.AspNetCore.Components.WebAssembly.Authentication",
+            "Microsoft.AspNetCore.Components.WebAssembly.DevServer",
+            "Microsoft.AspNetCore.Components.WebAssembly.Server",
+            "Microsoft.AspNetCore.DataProtection",
+            "Microsoft.AspNetCore.DataProtection.Abstractions",
+            "Microsoft.AspNetCore.Identity",
+            "Microsoft.AspNetCore.Mvc.Testing",
+            "Microsoft.AspNetCore.OpenApi",
+            "Microsoft.AspNetCore.SignalR.Client",
+            "Microsoft.AspNetCore.SignalR.Common",
+            "Microsoft.AspNetCore.SignalR.StackExchangeRedis",
+            "Microsoft.AspNetCore.TestHost",
+            "Microsoft.Extensions.Configuration",
+            "Microsoft.Extensions.Configuration.Abstractions",
+            "Microsoft.Extensions.Configuration.Binder",
+            "Microsoft.Extensions.Configuration.FileExtensions",
+            "Microsoft.Extensions.Configuration.UserSecrets",
+            "Microsoft.Extensions.DependencyInjection",
+            "Microsoft.Extensions.DependencyInjection.Abstractions",
+            "Microsoft.Extensions.Diagnostics.Abstractions",
+            "Microsoft.Extensions.Hosting",
+            "Microsoft.Extensions.Hosting.Abstractions",
+            "Microsoft.Extensions.Http",
+            "Microsoft.Extensions.Http.Resilience",
+            "Microsoft.Extensions.Identity.Stores",
+            "Microsoft.Extensions.Localization",
+            "Microsoft.Extensions.Localization.Abstractions",
+            "Microsoft.Extensions.Logging.Abstractions",
+            "Microsoft.Extensions.Options",
+            "Microsoft.Extensions.Options.ConfigurationExtensions",
+            "Microsoft.Extensions.Options.DataAnnotations",
+            "Microsoft.Extensions.ServiceDiscovery",
+            "Microsoft.Extensions.TimeProvider.Testing",
+            "Microsoft.Extensions.Validation",
+            "System.Collections.Immutable",
+            "System.Text.Json"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [
+            "Tools/PackagedSeedProbe/PackagedSeedProbe.csproj"
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -240544,6 +240616,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Authentication.Facebook",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -241662,6 +241770,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Authentication.Google",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -242786,6 +242930,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Authentication.JwtBearer",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -243904,6 +244084,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Authentication.MicrosoftAccount",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -245028,6 +245244,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Authentication.OpenIdConnect",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -246146,6 +246398,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Authorization",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -247270,6 +247558,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Components.Authorization",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -248388,6 +248712,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Components.CustomElements",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -249512,6 +249872,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Components.Web",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -250630,6 +251026,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Components.WebAssembly",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -251754,6 +252186,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Components.WebAssembly.Authentication",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -252872,6 +253340,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Components.WebAssembly.DevServer",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -253996,6 +254500,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Components.WebAssembly.Server",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -255114,6 +255654,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.DataProtection",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -256238,6 +256814,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.DataProtection.Abstractions",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -257356,6 +257968,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Identity",
+          "auditedVersion": "2.3.14",
+          "selectedVersion": "2.3.14",
+          "latestStable": "2.3.15",
+          "latestPrerelease": "2.2.0-preview3-35497",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 2.3.14 pending compatibility validation of listed stable candidate 2.3.15.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=2.3.15, prerelease=2.2.0-preview3-35497",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "2.3.15",
+              "latestPrerelease": "2.2.0-preview3-35497",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -258480,6 +259128,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.Mvc.Testing",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -259598,6 +260282,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.OpenApi",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -260722,6 +261442,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.SignalR.Client",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -261212,6 +261968,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.SignalR.Common",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -262336,6 +263128,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.SignalR.StackExchangeRedis",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -263454,6 +264282,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.AspNetCore.TestHost",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -268828,6 +269692,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Configuration",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -269946,6 +270846,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Configuration.Abstractions",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -271070,6 +272006,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Configuration.Binder",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -272188,6 +273160,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Configuration.FileExtensions",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -273312,6 +274320,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Configuration.UserSecrets",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -274430,6 +275474,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.DependencyInjection",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -275554,6 +276634,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.DependencyInjection.Abstractions",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -276672,6 +277788,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Diagnostics.Abstractions",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -277796,6 +278948,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Hosting",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -278914,6 +280102,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Hosting.Abstractions",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -280038,6 +281262,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Http",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -281156,6 +282416,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Http.Resilience",
+          "auditedVersion": "11.0.1",
+          "selectedVersion": "11.0.1",
+          "latestStable": "11.1.0",
+          "latestPrerelease": "9.0.0-preview.9.24507.7",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.1 pending compatibility validation of listed stable candidate 11.1.0.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.1.0, prerelease=9.0.0-preview.9.24507.7",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.1.0",
+              "latestPrerelease": "9.0.0-preview.9.24507.7",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -282280,6 +283576,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Identity.Stores",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -283398,6 +284730,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Localization",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -284522,6 +285890,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Localization.Abstractions",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -285640,6 +287044,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Logging.Abstractions",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -286764,6 +288204,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Options",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -287882,6 +289358,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Options.ConfigurationExtensions",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -289006,6 +290518,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Options.DataAnnotations",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -290124,6 +291672,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.ServiceDiscovery",
+          "auditedVersion": "11.0.1",
+          "selectedVersion": "11.0.1",
+          "latestStable": "11.1.0",
+          "latestPrerelease": "9.0.0-rc.1.24511.1",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.1 pending compatibility validation of listed stable candidate 11.1.0.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.1.0, prerelease=9.0.0-rc.1.24511.1",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.1.0",
+              "latestPrerelease": "9.0.0-rc.1.24511.1",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -291248,6 +292832,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.TimeProvider.Testing",
+          "auditedVersion": "11.0.1",
+          "selectedVersion": "11.0.1",
+          "latestStable": "11.1.0",
+          "latestPrerelease": "9.0.0-preview.9.24507.7",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.1 pending compatibility validation of listed stable candidate 11.1.0.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.1.0, prerelease=9.0.0-preview.9.24507.7",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.1.0",
+              "latestPrerelease": "9.0.0-preview.9.24507.7",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -291378,6 +292998,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "Microsoft.Extensions.Validation",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -335527,6 +337183,42 @@
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "System.Collections.Immutable",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
         }
       ]
     },
@@ -338371,15 +340063,15 @@
     },
     {
       "id": "System.Text.Json",
-      "auditedVersion": "11.0.0",
-      "selectedVersion": "11.0.0",
+      "auditedVersion": "11.0.1",
+      "selectedVersion": "11.0.1",
       "latestStable": "11.0.1",
       "latestPrerelease": "11.0.0-rc.3.26522.148",
       "listingState": "listed",
       "family": "dotnet-10",
       "disposition": "retained",
       "rollbackGroup": "dotnet-10",
-      "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
       "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
@@ -339484,6 +341176,42 @@
             "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "c109a8fd12bf9420841feef0544b53dec2c7ea09c418c803bce057377497e967",
+            "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+          "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+          "id": "System.Text.Json",
+          "auditedVersion": "11.0.0",
+          "selectedVersion": "11.0.0",
+          "latestStable": "11.0.1",
+          "latestPrerelease": "11.0.0-rc.3.26522.148",
+          "listingState": "listed",
+          "family": "dotnet-10",
+          "disposition": "retained",
+          "rollbackGroup": "dotnet-10",
+          "rationale": "Retain 11.0.0 pending compatibility validation of listed stable candidate 11.0.1.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=11.0.1, prerelease=11.0.0-rc.3.26522.148",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "11.0.1",
+              "latestPrerelease": "11.0.0-rc.3.26522.148",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
+            "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+            "familySelectionSha256": "bdedc62df2ce323858fadf6bcfa3539975c1600a1f724d3c07c6523bbd7fbaf2",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "db7850eefc1f3f02da42b792ebea3be05d8edc36a80b8435e510c4c6e6833553",
             "consumerEvidenceSha256": "30a3465741e07f0189ccb50613c66d66b06e1a6bb3abbe54d81396c6ec57d3c7"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
