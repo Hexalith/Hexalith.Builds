@@ -2614,5 +2614,14 @@ class IntegrationTests(unittest.TestCase):
                                                       attached_profiles=["attached-one"], attached_minimum_tests={"attached-one": 1})
 
 
+    def test_attachments_schema_matches_tooling_supported_schema(self):
+        self.assertEqual("hexalith.g4-run-attachments.v1", helper.ATTACHMENTS_SCHEMA)
+        doc_source = (
+            Path(__file__).resolve().parents[3]
+            / "src/libraries/Hexalith.Builds.Tooling/Runtime/CompositionAttachmentDocument.cs"
+        ).read_text(encoding="utf-8")
+        self.assertIn(f'SupportedSchema = "{helper.ATTACHMENTS_SCHEMA}"', doc_source)
+
+
 if __name__ == "__main__":
     unittest.main()
