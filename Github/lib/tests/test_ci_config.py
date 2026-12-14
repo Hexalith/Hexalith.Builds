@@ -144,6 +144,65 @@ class SharedContractTests(unittest.TestCase):
                 with self.assertRaises(CONFIG.ConfigError):
                     CONFIG.validate_config(candidate, repository=BUILDS)
 
+    def test_expected_packages_contract_agrees_in_schema_and_loader(self):
+        solution_base = next(copy.deepcopy(case["document"]) for case in CORPUS
+                             if case["valid"] and case["document"]["solution"] != "none")
+        none_base = next(copy.deepcopy(case["document"]) for case in CORPUS
+                         if case["valid"] and case["document"]["solution"] == "none")
+        self.assertNotIn("expectedPackages", SCHEMA["required"])
+        self.assertNotIn("default", SCHEMA["properties"]["expectedPackages"])
+        valid_cases = [
+            solution_base,
+            none_base,
+            dict(solution_base, expectedPackages=[]),
+            dict(none_base, expectedPackages=[]),
+            dict(solution_base, expectedPackages=[
+                "Hexalith.Tenants",
+                "Hexalith.Tenants.Abstractions",
+                "Hexalith_Core-1.2",
+                "a" * 100,
+            ]),
+        ]
+        for candidate in valid_cases:
+            original = copy.deepcopy(candidate)
+            with self.subTest(solution=candidate["solution"], expectedPackages=candidate.get("expectedPackages")):
+                self.validator.validate(candidate)
+                self.assertIs(candidate, CONFIG.validate_config(candidate, repository=BUILDS))
+                self.assertEqual(original, candidate)
+        invalid_cases = [
+            dict(none_base, expectedPackages=["Hexalith.Tenants"]),
+            dict(solution_base, expectedPackages="Hexalith.Tenants"),
+            dict(solution_base, expectedPackages=None),
+            dict(solution_base, expectedPackages={}),
+            dict(solution_base, expectedPackages=True),
+            dict(solution_base, expectedPackages=[123]),
+            dict(solution_base, expectedPackages=[None]),
+            dict(solution_base, expectedPackages=[True]),
+            dict(solution_base, expectedPackages=[""]),
+            dict(solution_base, expectedPackages=[".LeadingDot"]),
+            dict(solution_base, expectedPackages=["TrailingDot."]),
+            dict(solution_base, expectedPackages=["-LeadingDash"]),
+            dict(solution_base, expectedPackages=["TrailingDash-"]),
+            dict(solution_base, expectedPackages=["Double..Dot"]),
+            dict(solution_base, expectedPackages=["Dot.-Dash"]),
+            dict(solution_base, expectedPackages=["Has Space"]),
+            dict(solution_base, expectedPackages=["Has/Slash"]),
+            dict(solution_base, expectedPackages=["Has\\Backslash"]),
+            dict(solution_base, expectedPackages=["Has\nNewline"]),
+            dict(solution_base, expectedPackages=["${{ vars.PKG }}"]),
+            dict(solution_base, expectedPackages=["a" * 101]),
+            dict(solution_base, expectedPackages=["Hexalith.Tenants", "Hexalith.Tenants"]),
+        ]
+        for candidate in invalid_cases:
+            with self.subTest(solution=candidate["solution"], expectedPackages=candidate["expectedPackages"]):
+                self.assertFalse(self.validator.is_valid(candidate))
+                with self.assertRaises(CONFIG.ConfigError):
+                    CONFIG.validate_config(candidate, repository=BUILDS)
+        # Case-insensitive duplicate NuGet package IDs are rejected by the loader.
+        case_dup = dict(solution_base, expectedPackages=["Hexalith.Tenants", "hexalith.tenants"])
+        with self.assertRaisesRegex(CONFIG.ConfigError, "duplicate package identifier"):
+            CONFIG.validate_config(case_dup, repository=BUILDS)
+
     def test_unsafe_preparation_shapes_and_paths_fail_both_contracts(self):
         base = next(copy.deepcopy(case["document"]) for case in CORPUS
                     if case["valid"] and case["document"]["solution"] != "none")

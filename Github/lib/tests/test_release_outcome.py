@@ -404,7 +404,9 @@ class OutcomeAdapterTests(unittest.TestCase):
         failed, selected = resolver.invoke(repository="Example/ReleaseFixture", switch="false")
         self.assertEqual(1, failed.returncode, failed.stderr)
         self.assertIn("CI/CD is owned by Hexalith.CiCd.", failed.stderr)
-        self.assertNotIn("enabled", selected)
+        self.assertEqual({"sha": resolver.sha, "mode": "create"}, selected)
+        for absent in ("config-valid", "codeql", "nightly-hook", "enabled"):
+            self.assertNotIn(absent, selected)
         needs = prerequisites(resolve="failure", codeql="skipped", hook="skipped")
         result = self.adapter(RELEASE_DISPATCH_SHA=resolver.sha, RELEASE_SHA=selected["sha"],
                               RELEASE_MODE=selected["mode"], RELEASE_ENABLED=selected.get("enabled", ""),
@@ -521,6 +523,22 @@ class ReleaseWorkflowGraphTests(unittest.TestCase):
         graph = self.run_graph(resolve_result="failure", resolve={"enabled": "", "config-valid": "true"})
         self.assertEqual({}, graph["executed"])
         self.assertEqual(1, graph["process"].returncode)
+        self.assertEqual("failed", graph["recorded"]["outcome"])
+        self.assertEqual("false", graph["outputs"]["publish"])
+        self.assertTrue(graph["uploaded"])
+
+    def test_drifted_resolve_without_settings_skips_security_jobs_and_reports_failed(self):
+        drifted_needs = {"resolve": {"result": "failure", "outputs": {"sha": SELECTED_SHA, "mode": "create"}}}
+        evaluator = Evaluator({"needs": drifted_needs}, status={"success": False, "cancelled": False})
+        self.assertFalse(evaluator.condition(self.workflow["jobs"]["codeql"]["if"]))
+        self.assertFalse(evaluator.condition(self.workflow["jobs"]["nightly-hook"]["if"]))
+        graph = self.run_graph(resolve_result="failure",
+                               resolve={"enabled": "", "codeql": "", "nightly-hook": "", "config-valid": ""},
+                               codeql="skipped", hook="skipped")
+        self.assertEqual({}, graph["executed"])
+        self.assertEqual(1, graph["process"].returncode)
+        self.assertEqual({"schema": "hexalith.release-outcome.v1", "sha": SELECTED_SHA,
+                          "outcome": "failed"}, self.document())
         self.assertEqual("failed", graph["recorded"]["outcome"])
         self.assertEqual("false", graph["outputs"]["publish"])
         self.assertTrue(graph["uploaded"])

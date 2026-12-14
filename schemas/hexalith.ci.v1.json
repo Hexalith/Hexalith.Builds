@@ -803,6 +803,14 @@
           }
         }
       }
+    },
+    "expectedPackages": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/packageId"
+      },
+      "description": "Optional exact set of NuGet package IDs expected from release build project discovery. Omitted by default; when present, release build rejects missing or unexpected packable package IDs before restore, build, or pack. The loader additionally rejects case-insensitive duplicate package IDs."
     }
   },
   "allOf": [
@@ -902,6 +910,9 @@
             "const": null
           },
           "buildProjects": {
+            "const": []
+          },
+          "expectedPackages": {
             "const": []
           }
         },
@@ -1085,6 +1096,12 @@
       "type": "string",
       "maxLength": 63,
       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?![\\s\\S])"
+    },
+    "packageId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*(?![\\s\\S])"
     },
     "minutes": {
       "type": "integer",
