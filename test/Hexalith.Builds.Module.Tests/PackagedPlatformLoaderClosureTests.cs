@@ -24,7 +24,10 @@ using Xunit;
 /// Verifies the real packaged <c>Hexalith.Builds.Module.Cli</c> child AppHost resolves the current-catalog
 /// extension closure and fails closed when a required extension or packaged host assembly is missing.
 /// </summary>
-public sealed partial class PackagedPlatformLoaderClosureTests
+/// <param name="packagedFixture">The shared packaged CLI fixture initialized once for this test class.</param>
+[Collection(nameof(PlatformManifestTestGrouping))]
+public sealed partial class PackagedPlatformLoaderClosureTests(PackagedPlatformLoaderClosureTests.PackagedCliFixture packagedFixture)
+    : IClassFixture<PackagedPlatformLoaderClosureTests.PackagedCliFixture>
 {
     private const string _validationRunId = "0123456789abcdef0123456789abcdef";
 
@@ -57,22 +60,20 @@ public sealed partial class PackagedPlatformLoaderClosureTests
         string scratch = CompositionTestFiles.CreateDirectory();
         try
         {
-            PackagedFixture fixture = await PreparePackagedFixtureAsync(scratch, cancellationToken).ConfigureAwait(true);
-
-            string rootToolingHash = ComputeSha256Hex(fixture.RootToolingPath);
-            string hostToolingHash = ComputeSha256Hex(fixture.HostToolingPath);
+            string rootToolingHash = ComputeSha256Hex(packagedFixture.RootToolingPath);
+            string hostToolingHash = ComputeSha256Hex(packagedFixture.HostToolingPath);
             hostToolingHash.ShouldBe(rootToolingHash);
 
-            string expectedToolingIdentity = AssemblyName.GetAssemblyName(fixture.RootToolingPath).FullName;
+            string expectedToolingIdentity = AssemblyName.GetAssemblyName(packagedFixture.RootToolingPath).FullName;
             IReadOnlyList<ExpectedExtension> expectedClosure = await ResolveExpectedExtensionClosureAsync(
-                fixture.RepositoryRoot,
-                fixture.HostDirectory,
+                packagedFixture.RepositoryRoot,
+                packagedFixture.HostDirectory,
                 cancellationToken).ConfigureAwait(true);
 
             string workspace = Path.Combine(scratch, "workspace-positive");
             CompositionProcessResult validation = await InvokeValidatePlatformAsync(
-                fixture.HostDirectory,
-                fixture.ModelAssemblyPath,
+                packagedFixture.HostDirectory,
+                packagedFixture.ModelAssemblyPath,
                 workspace,
                 cancellationToken).ConfigureAwait(true);
 
@@ -84,7 +85,7 @@ public sealed partial class PackagedPlatformLoaderClosureTests
             {
                 contractDocument.RootElement.GetProperty("identity").GetString().ShouldBe(expectedToolingIdentity);
                 Path.GetFullPath(contractDocument.RootElement.GetProperty("path").GetString()!)
-                    .ShouldBe(Path.GetFullPath(fixture.HostToolingPath));
+                    .ShouldBe(Path.GetFullPath(packagedFixture.HostToolingPath));
             }
 
             string loadedExtensionsPath = Path.Combine(workspace, "loaded-extensions.json");
@@ -124,10 +125,8 @@ public sealed partial class PackagedPlatformLoaderClosureTests
         string scratch = CompositionTestFiles.CreateDirectory();
         try
         {
-            PackagedFixture fixture = await PreparePackagedFixtureAsync(scratch, cancellationToken).ConfigureAwait(true);
-
             string mutatedPayload = Path.Combine(scratch, "mutated-missing-extension");
-            CopyDirectory(fixture.PayloadDirectory, mutatedPayload);
+            CopyDirectory(packagedFixture.PayloadDirectory, mutatedPayload);
             string mutatedHostDirectory = Path.Combine(mutatedPayload, "g4-host");
 
             foreach (string id in _frameworkExtensionIds)
@@ -144,12 +143,12 @@ public sealed partial class PackagedPlatformLoaderClosureTests
                 "Microsoft.AspNetCore.App");
 
             _ = await Should.ThrowAsync<InvalidOperationException>(() =>
-                ResolveExpectedExtensionClosureAsync(fixture.RepositoryRoot, mutatedHostDirectory, cancellationToken)).ConfigureAwait(true);
+                ResolveExpectedExtensionClosureAsync(packagedFixture.RepositoryRoot, mutatedHostDirectory, cancellationToken)).ConfigureAwait(true);
 
             string workspace = Path.Combine(scratch, "workspace-missing-extension");
             CompositionProcessResult validation = await InvokeValidatePlatformAsync(
                 mutatedHostDirectory,
-                fixture.ModelAssemblyPath,
+                packagedFixture.ModelAssemblyPath,
                 workspace,
                 cancellationToken).ConfigureAwait(true);
 
@@ -179,10 +178,8 @@ public sealed partial class PackagedPlatformLoaderClosureTests
         string scratch = CompositionTestFiles.CreateDirectory();
         try
         {
-            PackagedFixture fixture = await PreparePackagedFixtureAsync(scratch, cancellationToken).ConfigureAwait(true);
-
             string mutatedPayload = Path.Combine(scratch, "mutated-missing-host-assembly");
-            CopyDirectory(fixture.PayloadDirectory, mutatedPayload);
+            CopyDirectory(packagedFixture.PayloadDirectory, mutatedPayload);
             string mutatedHostDirectory = Path.Combine(mutatedPayload, "g4-host");
 
             string removedAssembly = Path.Combine(mutatedHostDirectory, "CommunityToolkit.Aspire.Hosting.Dapr.dll");
@@ -192,7 +189,7 @@ public sealed partial class PackagedPlatformLoaderClosureTests
             string workspace = Path.Combine(scratch, "workspace-missing-host-assembly");
             CompositionProcessResult validation = await InvokeValidatePlatformAsync(
                 mutatedHostDirectory,
-                fixture.ModelAssemblyPath,
+                packagedFixture.ModelAssemblyPath,
                 workspace,
                 cancellationToken).ConfigureAwait(true);
 
@@ -221,9 +218,13 @@ public sealed partial class PackagedPlatformLoaderClosureTests
         string packageOutput = Path.Combine(scratch, "packages");
         string publishDirectory = Path.Combine(scratch, "cli-publish") + Path.DirectorySeparatorChar;
         string nuspecDirectory = Path.Combine(scratch, "cli-nuspec") + Path.DirectorySeparatorChar;
+        string intermediateDirectory = Path.Combine(scratch, "cli-obj") + Path.DirectorySeparatorChar;
         _ = Directory.CreateDirectory(packageOutput);
         _ = Directory.CreateDirectory(publishDirectory);
         _ = Directory.CreateDirectory(nuspecDirectory);
+
+        string sourceIntermediate = Path.Combine(repositoryRoot, "src", "libraries", "Hexalith.Builds.Module.Cli", "obj", "Release", "net11.0");
+        CopyDirectory(sourceIntermediate, intermediateDirectory);
 
         string cliProject = Path.Combine(repositoryRoot, "src", "libraries", "Hexalith.Builds.Module.Cli", "Hexalith.Builds.Module.Cli.csproj");
         CompositionProcessResult pack = await CompositionProcess.RunAsync(
@@ -239,6 +240,8 @@ public sealed partial class PackagedPlatformLoaderClosureTests
                     packageOutput,
                     "-p:GeneratePackageOnBuild=false",
                     "-p:IDEBuild=false",
+                    "-p:UseHexalithProjectReferences=false",
+                    "-p:IntermediateOutputPath=" + intermediateDirectory,
                     "-p:PublishDir=" + publishDirectory,
                     "-p:NuspecOutputPath=" + nuspecDirectory,
                     "-p:UseSharedCompilation=false",
@@ -292,11 +295,26 @@ public sealed partial class PackagedPlatformLoaderClosureTests
             return;
         }
 
+        string nugetCiConfig = Path.Combine(repositoryRoot, "NuGet.ci.Config");
+        List<string> commonBuildProperties =
+        [
+            "--configuration",
+            "Release",
+            "-p:UseHexalithProjectReferences=false",
+            "-p:UseSharedCompilation=false",
+            "-m:1",
+            "-nr:false",
+        ];
+        if (File.Exists(nugetCiConfig))
+        {
+            commonBuildProperties.Add("-p:RestoreConfigFile=" + nugetCiConfig);
+        }
+
         string appHostProject = Path.Combine(repositoryRoot, "src", "hosts", "Hexalith.Builds.Module.AppHost", "Hexalith.Builds.Module.AppHost.csproj");
         CompositionProcessResult hostBuild = await CompositionProcess.RunAsync(
             CompositionProcess.CreateStartInfo(
                 "dotnet",
-                ["build", appHostProject, "--configuration", "Release", "-p:UseSharedCompilation=false", "-m:1", "-nr:false"],
+                ["build", appHostProject, .. commonBuildProperties],
                 repositoryRoot,
                 null),
             TimeSpan.FromMinutes(3),
@@ -307,7 +325,7 @@ public sealed partial class PackagedPlatformLoaderClosureTests
         CompositionProcessResult cliBuild = await CompositionProcess.RunAsync(
             CompositionProcess.CreateStartInfo(
                 "dotnet",
-                ["build", cliProject, "--configuration", "Release", "-p:UseSharedCompilation=false", "-m:1", "-nr:false"],
+                ["build", cliProject, .. commonBuildProperties],
                 repositoryRoot,
                 null),
             TimeSpan.FromMinutes(3),
@@ -564,6 +582,65 @@ public sealed partial class PackagedPlatformLoaderClosureTests
     }
 
     private static string ComputeSha256Hex(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+
+    /// <summary>
+    /// Packs the real CLI tool once per test class into an isolated scratch directory and deletes it on disposal.
+    /// </summary>
+    public sealed class PackagedCliFixture : IAsyncLifetime
+    {
+        private string? _scratch;
+
+        /// <summary>Gets the repository root path.</summary>
+        public string RepositoryRoot { get; private set; } = string.Empty;
+
+        /// <summary>Gets the extracted CLI tool payload directory.</summary>
+        public string PayloadDirectory { get; private set; } = string.Empty;
+
+        /// <summary>Gets the extracted packaged <c>g4-host</c> directory.</summary>
+        public string HostDirectory { get; private set; } = string.Empty;
+
+        /// <summary>Gets the root packaged <c>Hexalith.Builds.Tooling.dll</c> path.</summary>
+        public string RootToolingPath { get; private set; } = string.Empty;
+
+        /// <summary>Gets the packaged <c>g4-host/Hexalith.Builds.Tooling.dll</c> path.</summary>
+        public string HostToolingPath { get; private set; } = string.Empty;
+
+        /// <summary>Gets the compiled offline platform-loader model assembly path.</summary>
+        public string ModelAssemblyPath { get; private set; } = string.Empty;
+
+        /// <inheritdoc/>
+        public async ValueTask InitializeAsync()
+        {
+            _scratch = CompositionTestFiles.CreateDirectory();
+            try
+            {
+                PackagedFixture prepared = await PreparePackagedFixtureAsync(_scratch, CancellationToken.None).ConfigureAwait(true);
+                RepositoryRoot = prepared.RepositoryRoot;
+                PayloadDirectory = prepared.PayloadDirectory;
+                HostDirectory = prepared.HostDirectory;
+                RootToolingPath = prepared.RootToolingPath;
+                HostToolingPath = prepared.HostToolingPath;
+                ModelAssemblyPath = prepared.ModelAssemblyPath;
+            }
+            catch
+            {
+                await DisposeAsync().ConfigureAwait(true);
+                throw;
+            }
+        }
+
+        /// <inheritdoc/>
+        public ValueTask DisposeAsync()
+        {
+            if (_scratch is not null)
+            {
+                CompositionTestFiles.Delete(_scratch);
+                _scratch = null;
+            }
+
+            return ValueTask.CompletedTask;
+        }
+    }
 
     private sealed record ExpectedExtension(string Name, string Identity, string Path);
 
