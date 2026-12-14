@@ -26,6 +26,7 @@ import time
 from typing import Any
 
 # -I excludes the script directory. Only this workflow-owned directory is added.
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_config import BUILDS_REPOSITORY, ConfigError, PROFILE_NAME, _read_json, load_config, validate_config
 import ci_reports
@@ -557,10 +558,11 @@ def restore_and_build(prepared: PreparedConfig, *, publish_native_build: bool = 
     if additional:
         members = set(solution_projects(prepared.root, solution))
         for project in sorted(set(additional) - members):
-            if not contained_path(prepared.root, project, kind="additional test project").is_file():
+            sdk_project = contained_path(prepared.root, project, kind="additional test project")
+            if not sdk_project.is_file():
                 raise PipelineError(f"additional test project does not exist: {project}")
-            run_command(["dotnet", "restore", project, *restore_options, *flags], prepared.root)
-            run_command(["dotnet", "build", project, "--no-restore", *flags], prepared.root)
+            run_command(["dotnet", "restore", str(sdk_project), *restore_options, *flags], prepared.root)
+            run_command(["dotnet", "build", str(sdk_project), "--no-restore", *flags], prepared.root)
         # Reject product/library paths admitted as tests in the stage-2 contract.
         discover_test_projects(prepared.root, solution, additional)
     if native_reuse and publish_native_build:
