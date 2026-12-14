@@ -679,12 +679,12 @@ while True:
 
     def test_timeout_clamps_to_remaining_job_budget_and_fails_closed_when_exhausted(self):
         hung_project = "test/A space/A.Tests.csproj"
-        # 1. Remaining job budget from CI_JOB_TIMEOUT_MINUTES + CI_JOB_STARTED_EPOCH clamps a larger per-project cap.
+        # 1. Remaining job budget (after teardown reserve) from CI_JOB_TIMEOUT_MINUTES + CI_JOB_STARTED_EPOCH clamps a larger per-project cap.
         self.data["hang_project"] = hung_project
         env = self.environment.copy()
         env[PIPE.TEST_PROJECT_TIMEOUT_ENV] = "30"
         env["CI_JOB_TIMEOUT_MINUTES"] = "1"
-        env["CI_JOB_STARTED_EPOCH"] = str(time.time() - 59.5)
+        env["CI_JOB_STARTED_EPOCH"] = str(time.time() - 56.5)
         original_env = self.environment
         self.environment = env
         started = time.monotonic()
@@ -704,24 +704,26 @@ while True:
         with self.assertRaises(ProcessLookupError):
             os.kill(descendant["pid"], 0)
 
-        # 2. Exhausted job budget fails closed immediately naming the project without launching dotnet test.
-        (self.root / "commands.jsonl").unlink(missing_ok=True)
+        # 2. Exhausted usable job budget (including inside the 5% teardown reserve) fails closed without launching dotnet test.
         self.data.pop("hang_project", None)
-        env = self.environment.copy()
-        env[PIPE.TEST_PROJECT_TIMEOUT_ENV] = "30"
-        env["CI_JOB_TIMEOUT_MINUTES"] = "1"
-        env["CI_JOB_STARTED_EPOCH"] = str(time.time() - 120)
-        self.environment = env
-        try:
-            result = self.invoke("--phase", "unit")
-        finally:
-            self.environment = original_env
-        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        self.assertIn("exceeded remaining job timeout budget", result.stderr)
-        self.assertIn(hung_project, result.stderr)
-        self.assertFalse(any(command[0] == "test" for command in self.commands()))
+        for elapsed_seconds in (58.0, 120.0):
+            with self.subTest(elapsed_seconds=elapsed_seconds):
+                (self.root / "commands.jsonl").unlink(missing_ok=True)
+                env = self.environment.copy()
+                env[PIPE.TEST_PROJECT_TIMEOUT_ENV] = "30"
+                env["CI_JOB_TIMEOUT_MINUTES"] = "1"
+                env["CI_JOB_STARTED_EPOCH"] = str(time.time() - elapsed_seconds)
+                self.environment = env
+                try:
+                    result = self.invoke("--phase", "unit")
+                finally:
+                    self.environment = original_env
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn("exceeded remaining job timeout budget", result.stderr)
+                self.assertIn(hung_project, result.stderr)
+                self.assertFalse(any(command[0] == "test" for command in self.commands()))
 
-        # 3. Document ciTimeoutMinutes clamps default per-project cap (900s) and shrinks across later projects.
+        # 3. Document ciTimeoutMinutes reserves teardown margin (min(120s, 5%)) and shrinks across later projects.
         recorded_timeouts: list[tuple[str, float]] = []
         self.document["ciTimeoutMinutes"] = 1
         prepared = PIPE.PreparedConfig(self.root, self.root, self.document, "Fixture.slnx", "global.json", ())
@@ -747,9 +749,71 @@ while True:
             PIPE.run_unit_tests(prepared, repository=BUILDS)
         self.assertEqual(2, len(recorded_timeouts))
         self.assertEqual("test/A space/A.Tests.csproj", recorded_timeouts[0][0])
-        self.assertAlmostEqual(60.0, recorded_timeouts[0][1], places=3)
+        self.assertAlmostEqual(57.0, recorded_timeouts[0][1], places=3)
         self.assertEqual("test/Z.Tests/Z.Tests.csproj", recorded_timeouts[1][0])
-        self.assertAlmostEqual(35.0, recorded_timeouts[1][1], places=3)
+        self.assertAlmostEqual(32.0, recorded_timeouts[1][1], places=3)
+
+        # 3b. A 60-minute job budget scales above 900s (3600 - 120 = 3480s), falls back to 900s when unbounded,
+        # and still honors an explicit HEXALITH_CI_TEST_PROJECT_TIMEOUT_SECONDS cap.
+        for label, doc_budget, env_overrides, expected_first in (
+            ("60m-scales-above-900", 60, {}, 3480.0),
+            ("unbounded-falls-back-to-900", None, {}, 900.0),
+            ("explicit-cap-under-60m", 60, {PIPE.TEST_PROJECT_TIMEOUT_ENV: "45"}, 45.0),
+            ("env-budget-overrides-doc", 180, {"CI_JOB_TIMEOUT_MINUTES": "60"}, 3480.0),
+        ):
+            with self.subTest(budget_case=label):
+                recorded_timeouts.clear()
+                clock[0] = 2000.0
+                doc = dict(self.document)
+                if doc_budget is None:
+                    doc.pop("ciTimeoutMinutes", None)
+                else:
+                    doc["ciTimeoutMinutes"] = doc_budget
+                case_prepared = PIPE.PreparedConfig(self.root, self.root, doc, "Fixture.slnx", "global.json", ())
+                with (mock.patch.dict(os.environ, env_overrides, clear=False),
+                      mock.patch.object(PIPE, "classified_projects", return_value=PIPE.TestProjects((hung_project,), (), ())),
+                      mock.patch.object(PIPE, "evaluated_properties", return_value=props),
+                      mock.patch.object(PIPE, "run_command", side_effect=fake_run),
+                      mock.patch.object(PIPE.time, "monotonic", side_effect=lambda: clock[0])):
+                    if "CI_JOB_TIMEOUT_MINUTES" not in env_overrides:
+                        os.environ.pop("CI_JOB_TIMEOUT_MINUTES", None)
+                    os.environ.pop("CI_JOB_STARTED_EPOCH", None)
+                    if PIPE.TEST_PROJECT_TIMEOUT_ENV not in env_overrides:
+                        os.environ.pop(PIPE.TEST_PROJECT_TIMEOUT_ENV, None)
+                    PIPE.run_unit_tests(case_prepared, repository=BUILDS)
+                self.assertEqual(1, len(recorded_timeouts))
+                self.assertAlmostEqual(expected_first, recorded_timeouts[0][1], places=3)
+
+        # 3c. job-timeout-minutes takes precedence over ciTimeoutMinutes in both unit and integration stages,
+        # and ci.yml Stage 3 forwards CI_JOB_TIMEOUT_MINUTES and CI_JOB_STARTED_EPOCH.
+        doc_precedence = dict(self.document, ciTimeoutMinutes=360)
+        doc_precedence["job-timeout-minutes"] = 30
+        prec_prepared = PIPE.PreparedConfig(self.root, self.root, doc_precedence, "Fixture.slnx", "global.json", ())
+        for stage_name, runner_fn, stage_classified in (
+            ("unit", lambda: PIPE.run_unit_tests(prec_prepared, repository=BUILDS),
+             PIPE.TestProjects((hung_project,), (), ())),
+            ("integration", lambda: PIPE.run_integration_tests(prec_prepared, repository=BUILDS),
+             PIPE.TestProjects((), ("test/Fixture.IntegrationTests.csproj",), ())),
+        ):
+            with self.subTest(precedence_stage=stage_name):
+                recorded_timeouts.clear()
+                clock[0] = 3000.0
+                with (mock.patch.dict(os.environ, {}, clear=False),
+                      mock.patch.object(PIPE, "classified_projects", return_value=stage_classified),
+                      mock.patch.object(PIPE, "evaluated_properties", return_value=props),
+                      mock.patch.object(PIPE, "run_command", side_effect=fake_run),
+                      mock.patch.object(PIPE.time, "monotonic", side_effect=lambda: clock[0])):
+                    os.environ.pop("CI_JOB_TIMEOUT_MINUTES", None)
+                    os.environ.pop("CI_JOB_STARTED_EPOCH", None)
+                    os.environ.pop(PIPE.TEST_PROJECT_TIMEOUT_ENV, None)
+                    runner_fn()
+                self.assertEqual(1, len(recorded_timeouts))
+                # 30m = 1800s; reserve = min(120, 1800 * 0.05) = 90s -> 1710s (not 360m -> 21480s).
+                self.assertAlmostEqual(1710.0, recorded_timeouts[0][1], places=3)
+        ci_workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        unit_stage_block = ci_workflow.split("- name: Stage 3 unit tests", 1)[1].split("- name: ", 1)[0]
+        self.assertIn("CI_JOB_TIMEOUT_MINUTES: ${{ inputs.job-timeout-minutes }}", unit_stage_block)
+        self.assertIn("CI_JOB_STARTED_EPOCH: ${{ steps.job-started.outputs.epoch }}", unit_stage_block)
 
         # 4. Invalid timeout or budget environment variables fail closed before launching tests.
         for env_updates in (
@@ -821,6 +885,83 @@ while True:
         self.assertIn("test/A space/A.Tests.csproj (net11.0)", hung.stderr)
         tests = [command for command in self.commands() if command[0] == "test"]
         self.assertEqual(["net11.0"], [command[command.index("--framework") + 1] for command in tests])
+
+    def test_multitarget_earlier_product_failure_preserved_on_subsequent_budget_or_timeout(self):
+        project = "test/A space/A.Tests.csproj"
+        outer_props = {"IsTestProject": "true", "TargetFramework": "", "TargetFrameworks": "net11.0;net11.0-windows",
+                       "IsCrossTargetingBuild": "true", "XunitTestProject": "true", "TargetPath": ""}
+        inner_props = {"IsTestProject": "true", "TargetFramework": "net11.0", "TargetFrameworks": "",
+                       "IsCrossTargetingBuild": "false", "XunitTestProject": "true",
+                       "TargetPath": str(self.root / "bin/Release/net11.0/A.Tests.dll")}
+
+        def fake_eval(root, proj, *, framework="", **kwargs):
+            return inner_props if framework else outer_props
+
+        # Path A: First TFM fails with exit code 23; before second TFM starts, job budget (and per-project budget) is exhausted.
+        for case, env_overrides, job_minutes, advance, expected_diag in (
+            ("job-budget-exhausted", {}, 1, 60.0, "exceeded remaining job timeout budget before starting"),
+            ("project-budget-exhausted", {PIPE.TEST_PROJECT_TIMEOUT_ENV: "10"}, 60, 15.0, "exceeded per-project timeout"),
+        ):
+            with self.subTest(case=case):
+                clock = [4000.0]
+                invoked_frameworks: list[str] = []
+
+                def run_budget(arguments, root, *, capture=False, timeout=None):
+                    fw = arguments[arguments.index("--framework") + 1]
+                    invoked_frameworks.append(fw)
+                    clock[0] += advance
+                    raise PIPE.PipelineError(f"{fw} product failure", 23)
+
+                stderr = io.StringIO()
+                with (mock.patch.dict(os.environ, env_overrides, clear=False),
+                      mock.patch.object(PIPE, "evaluated_properties", side_effect=fake_eval),
+                      mock.patch.object(PIPE, "run_command", side_effect=run_budget),
+                      mock.patch.object(PIPE.time, "monotonic", side_effect=lambda: clock[0]),
+                      contextlib.redirect_stderr(stderr)):
+                    os.environ.pop("CI_JOB_TIMEOUT_MINUTES", None)
+                    os.environ.pop("CI_JOB_STARTED_EPOCH", None)
+                    if PIPE.TEST_PROJECT_TIMEOUT_ENV not in env_overrides:
+                        os.environ.pop(PIPE.TEST_PROJECT_TIMEOUT_ENV, None)
+                    with self.assertRaises(PIPE.PipelineError) as raised:
+                        PIPE.execute_test_projects(
+                            self.root, (project,), runner="Microsoft.Testing.Platform", stage="Unit",
+                            reports={"trx": True}, job_timeout_minutes=job_minutes,
+                        )
+                self.assertEqual(23, raised.exception.returncode)
+                self.assertNotIsInstance(raised.exception, PIPE.CommandTimeoutError)
+                self.assertEqual(["net11.0"], invoked_frameworks)
+                self.assertIn(expected_diag, stderr.getvalue())
+                self.assertIn(f"{project} (net11.0-windows)", stderr.getvalue())
+
+        # Path B: First TFM fails with exit code 23; second TFM times out with CommandTimeoutError.
+        clock = [5000.0]
+        invoked_frameworks = []
+
+        def run_timeout(arguments, root, *, capture=False, timeout=None):
+            fw = arguments[arguments.index("--framework") + 1]
+            invoked_frameworks.append(fw)
+            if fw == "net11.0":
+                raise PIPE.PipelineError("net11.0 product failure", 23)
+            raise PIPE.CommandTimeoutError("second tfm hung")
+
+        stderr = io.StringIO()
+        with (mock.patch.dict(os.environ, {PIPE.TEST_PROJECT_TIMEOUT_ENV: "10"}, clear=False),
+              mock.patch.object(PIPE, "evaluated_properties", side_effect=fake_eval),
+              mock.patch.object(PIPE, "run_command", side_effect=run_timeout),
+              mock.patch.object(PIPE.time, "monotonic", side_effect=lambda: clock[0]),
+              contextlib.redirect_stderr(stderr)):
+            os.environ.pop("CI_JOB_TIMEOUT_MINUTES", None)
+            os.environ.pop("CI_JOB_STARTED_EPOCH", None)
+            with self.assertRaises(PIPE.PipelineError) as raised:
+                PIPE.execute_test_projects(
+                    self.root, (project,), runner="Microsoft.Testing.Platform", stage="Unit",
+                    reports={"trx": True}, job_timeout_minutes=60,
+                )
+        self.assertEqual(23, raised.exception.returncode)
+        self.assertNotIsInstance(raised.exception, PIPE.CommandTimeoutError)
+        self.assertEqual(["net11.0", "net11.0-windows"], invoked_frameworks)
+        self.assertIn("Unit tests timed out", stderr.getvalue())
+        self.assertIn(f"{project} (net11.0-windows)", stderr.getvalue())
 
     def test_reported_multitargets_are_isolated_and_complete_before_next_project(self):
         self.document["tests"]["reports"] = {"trx": True}

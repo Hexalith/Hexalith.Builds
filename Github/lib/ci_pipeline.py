@@ -128,21 +128,13 @@ def _format_timeout(seconds: float) -> str:
     return f"{seconds:g}s" if rounded <= 0 else f"{rounded:g}s"
 
 
-def test_project_timeout_seconds() -> float:
-    """Return the per-project test timeout cap in seconds."""
-    raw = os.environ.get(TEST_PROJECT_TIMEOUT_ENV, "").strip()
-    if not raw:
-        return DEFAULT_TEST_PROJECT_TIMEOUT_SECONDS
-    try:
-        value = float(raw)
-    except ValueError as error:
-        raise PipelineError(f"{TEST_PROJECT_TIMEOUT_ENV} must be a positive finite number: {raw!r}") from error
-    return _positive_timeout(value, TEST_PROJECT_TIMEOUT_ENV)
+def _teardown_reserve_seconds(budget_seconds: float) -> float:
+    """Reserve a small teardown margin from a configured job budget."""
+    return min(120.0, budget_seconds * 0.05)
 
 
-def _job_budget_deadline(job_timeout_minutes: int | float | None = None) -> float | None:
-    """Return a monotonic deadline for the remaining job budget, or None if unbounded."""
-    minutes: float | None = None
+def _job_budget_seconds(job_timeout_minutes: int | float | None = None) -> float | None:
+    """Resolve the configured job timeout budget in seconds, or None if unbounded."""
     raw_minutes = os.environ.get("CI_JOB_TIMEOUT_MINUTES", "").strip()
     if raw_minutes:
         try:
@@ -152,9 +144,33 @@ def _job_budget_deadline(job_timeout_minutes: int | float | None = None) -> floa
         minutes = _positive_timeout(parsed, "CI_JOB_TIMEOUT_MINUTES")
     elif job_timeout_minutes is not None:
         minutes = _positive_timeout(job_timeout_minutes, "job timeout minutes")
-    if minutes is None:
+    else:
         return None
-    budget_seconds = minutes * 60.0
+    return minutes * 60.0
+
+
+def test_project_timeout_seconds(budget_seconds: float | None = None) -> float:
+    """Return the per-project test timeout cap in seconds."""
+    raw = os.environ.get(TEST_PROJECT_TIMEOUT_ENV, "").strip()
+    if not raw:
+        if budget_seconds is not None:
+            return budget_seconds - _teardown_reserve_seconds(budget_seconds)
+        return DEFAULT_TEST_PROJECT_TIMEOUT_SECONDS
+    try:
+        value = float(raw)
+    except ValueError as error:
+        raise PipelineError(f"{TEST_PROJECT_TIMEOUT_ENV} must be a positive finite number: {raw!r}") from error
+    return _positive_timeout(value, TEST_PROJECT_TIMEOUT_ENV)
+
+
+def _job_budget_deadline(job_timeout_minutes: int | float | None = None, *,
+                         budget_seconds: float | None = None) -> float | None:
+    """Return a monotonic deadline for the remaining usable job budget, or None if unbounded."""
+    if budget_seconds is None:
+        budget_seconds = _job_budget_seconds(job_timeout_minutes)
+    if budget_seconds is None:
+        return None
+    usable_budget = budget_seconds - _teardown_reserve_seconds(budget_seconds)
     raw_started = os.environ.get("CI_JOB_STARTED_EPOCH", "").strip()
     if raw_started:
         try:
@@ -163,8 +179,8 @@ def _job_budget_deadline(job_timeout_minutes: int | float | None = None) -> floa
             raise PipelineError(f"CI_JOB_STARTED_EPOCH must be a positive finite number: {raw_started!r}") from error
         started = _positive_timeout(started, "CI_JOB_STARTED_EPOCH")
         elapsed = max(0.0, time.time() - started)
-        return time.monotonic() + (budget_seconds - elapsed)
-    return time.monotonic() + budget_seconds
+        return time.monotonic() + (usable_budget - elapsed)
+    return time.monotonic() + usable_budget
 
 
 def _stop_command_tree(process: subprocess.Popen) -> None:
@@ -712,8 +728,9 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
     coverage = (reports or {}).get("coverage", {})
     if coverage.get("collector") == "coverlet-mtp" and runner != "Microsoft.Testing.Platform":
         raise PipelineError("coverlet-mtp requires Microsoft.Testing.Platform")
-    per_project_limit = test_project_timeout_seconds()
-    budget_deadline = _job_budget_deadline(job_timeout_minutes)
+    budget_seconds = _job_budget_seconds(job_timeout_minutes)
+    per_project_limit = test_project_timeout_seconds(budget_seconds)
+    budget_deadline = _job_budget_deadline(job_timeout_minutes, budget_seconds=budget_seconds)
     session = ci_reports.ReportSession(root, stage, projects, reports) if reports is not None else None
     for project in sorted(projects):
         print(f"{stage} tests: {project}", flush=True)
@@ -745,12 +762,22 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
             now = time.monotonic()
             remaining_job = None if budget_deadline is None else budget_deadline - now
             if remaining_job is not None and remaining_job <= 0:
-                raise CommandTimeoutError(f"{stage} tests exceeded remaining job timeout budget before starting {target}")
+                budget_error = CommandTimeoutError(
+                    f"{stage} tests exceeded remaining job timeout budget before starting {target}"
+                )
+                if first_product_failure is not None:
+                    print(budget_error, file=sys.stderr)
+                    break
+                raise budget_error
             remaining_project = project_deadline - now
             if remaining_project <= 0:
-                raise CommandTimeoutError(
+                project_error = CommandTimeoutError(
                     f"{stage} tests exceeded per-project timeout ({_format_timeout(per_project_limit)}) before starting {target}"
                 )
+                if first_product_failure is not None:
+                    print(project_error, file=sys.stderr)
+                    break
+                raise project_error
             invocation_timeout = remaining_project if remaining_job is None else min(remaining_project, remaining_job)
             directory = session.directory_for(project, framework) if session else None
             reporting = session.options(project, directory, runner=runner, xunit=xunit) if session else []
@@ -771,6 +798,8 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
                 formatted_timeout.__cause__ = timeout_error
                 if first_product_failure is None:
                     first_product_failure = formatted_timeout
+                else:
+                    print(formatted_timeout, file=sys.stderr)
                 if session:
                     try:
                         session.record(project, framework, directory, success=False)
@@ -838,7 +867,7 @@ def run_unit_tests(prepared: PreparedConfig, *, repository: str, module_root: st
     execute_unit_projects(prepared.root, classified.unit, runner=test_runner(prepared.root),
                           minimum_expected_tests=prepared.document["tests"]["minimumExpectedTests"],
                           fail_skips=prepared.document["tests"]["failSkips"],
-                          job_timeout_minutes=prepared.document.get("ciTimeoutMinutes"),
+                          job_timeout_minutes=prepared.document.get("job-timeout-minutes", prepared.document.get("ciTimeoutMinutes")),
                           **({"reports": prepared.document["tests"]["reports"]} if "reports" in prepared.document["tests"] else {}))
     reports = prepared.document["tests"].get("reports")
     if reports is not None:
@@ -993,7 +1022,7 @@ def run_integration_tests(prepared: PreparedConfig, *, repository: str, module_r
         options = dict(runner=test_runner(prepared.root), stage="Integration",
                        minimum_expected_tests=prepared.document["tests"]["minimumExpectedTests"],
                        fail_skips=prepared.document["tests"]["failSkips"],
-                       job_timeout_minutes=prepared.document.get("ciTimeoutMinutes"),
+                       job_timeout_minutes=prepared.document.get("job-timeout-minutes", prepared.document.get("ciTimeoutMinutes")),
                        **({"reports": prepared.document["tests"]["reports"]} if "reports" in prepared.document["tests"] else {}))
         if owned is None:
             execute_test_projects(prepared.root, classified.integration, **options)

@@ -132,6 +132,8 @@ jobs:
         uses: $/Github/ci-unit-tests
         env:
           CI_STAGE_STATE: ${{ runner.temp }}/hexalith-ci-stage-state.json
+          CI_JOB_TIMEOUT_MINUTES: ${{ inputs.job-timeout-minutes }}
+          CI_JOB_STARTED_EPOCH: ${{ steps.job-started.outputs.epoch }}
 
       - name: Set up Builds npm runtime
         if: steps.prepare.outputs.solution != 'none' && steps.unit.outputs.npmWorkspaces != '[]' && env.CI_REPOSITORY == 'Hexalith/Hexalith.Builds' && env.CI_MODULE_ROOT == ''
