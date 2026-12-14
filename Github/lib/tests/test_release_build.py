@@ -253,6 +253,98 @@ class BuildTests(unittest.TestCase):
         with self.assertRaisesRegex(PipelineError, "evaluated release package inventory differs"):
             build.require_mcpcli_packages(root, default)
 
+    def test_expected_packages_exact_match_and_empty_enforcement(self):
+        root = self.prepared.root
+        project_specs = [
+            ("Hexalith.Alpha", True),
+            ("Hexalith.Beta", True),
+            ("Hexalith.Internal", False),
+        ]
+        paths = [f"{name}/{name}.csproj" for name, _ in project_specs]
+        (root / "PackageOnly.slnx").write_text("<Solution>" + "".join(
+            f'<Project Path="{path}" />' for path in paths) + "</Solution>")
+        for (name, packable), path in zip(project_specs, paths):
+            (root / path).parent.mkdir()
+            (root / path).with_name("Fixture.cs").write_text("internal class Fixture { }\n")
+            (root / path).write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+                f"<PackageId>{name}</PackageId><IsPackable>{str(packable).lower()}</IsPackable>"
+                "</PropertyGroup></Project>")
+        # Reversed order verifies set equality rather than list order, while non-packable project is ignored.
+        config_path = root / ".github/hexalith-ci.json"
+        config = json.loads(config_path.read_text())
+        config["expectedPackages"] = ["Hexalith.Beta", "Hexalith.Alpha"]
+        config_path.write_text(json.dumps(config))
+        prepared = prepare_config(root, repository=REPOSITORY)
+
+        output = self.root / "expected-match"
+        manifest = build.build_release(prepared, output, version=VERSION, sha=SHA, repository=REPOSITORY)
+        self.assertEqual(["Hexalith.Alpha", "Hexalith.Beta"], [item["id"] for item in manifest["packages"]])
+
+        # Empty expectedPackages succeeds only when zero projects are packable.
+        config["expectedPackages"] = []
+        config_path.write_text(json.dumps(config))
+        empty_expected = prepare_config(root, repository=REPOSITORY)
+        refused = self.root / "expected-empty-refused"
+        with patch.object(build, "audited_command", side_effect=AssertionError("unexpected restore, build or pack")), \
+                self.assertRaisesRegex(PipelineError, r"unexpected packable packages: Hexalith\.Alpha, Hexalith\.Beta"):
+            build.build_release(empty_expected, refused, version=VERSION, sha=SHA, repository=REPOSITORY)
+        self.assertEqual([], list(refused.iterdir()))
+
+        for name, packable in project_specs:
+            if packable:
+                csproj = root / f"{name}/{name}.csproj"
+                csproj.write_text(csproj.read_text().replace("<IsPackable>true</IsPackable>", "<IsPackable>false</IsPackable>"))
+        allowed_empty = self.root / "expected-empty-allowed"
+        manifest = build.build_release(empty_expected, allowed_empty, version=VERSION, sha=SHA, repository=REPOSITORY)
+        self.assertEqual([], manifest["packages"])
+
+    def test_expected_packages_mismatch_fails_before_restore_build_or_pack(self):
+        discovered = (
+            build.Project("src/A/A.csproj", "Hexalith.Alpha", "", "", ()),
+            build.Project("src/B/B.csproj", "Hexalith.Extra", "", "", ()),
+            build.Project("test/T/T.csproj", "", "", "", ()),
+        )
+        cases = (
+            ("missing", ["Hexalith.Alpha", "Hexalith.Extra", "Hexalith.Missing"],
+             r"missing expected packages: Hexalith\.Missing\)$"),
+            ("unexpected", ["Hexalith.Alpha"],
+             r"unexpected packable packages: Hexalith\.Extra\)$"),
+            ("missing-and-unexpected", ["Hexalith.Alpha", "Hexalith.Missing"],
+             r"missing expected packages: Hexalith\.Missing; unexpected packable packages: Hexalith\.Extra\)$"),
+            ("case-mismatch", ["hexalith.alpha", "Hexalith.Extra"],
+             r"missing expected packages: hexalith\.alpha; unexpected packable packages: Hexalith\.Alpha\)$"),
+        )
+        for index, (label, configured, pattern) in enumerate(cases):
+            with self.subTest(case=label):
+                prepared = build.PreparedConfig(
+                    self.prepared.workspace, self.prepared.root,
+                    {**self.prepared.document, "expectedPackages": configured},
+                    self.prepared.solution, self.prepared.global_json, self.prepared.submodules,
+                )
+                refused = self.root / f"expected-mismatch-{index}"
+                with patch.object(build, "discover_projects", return_value=discovered), \
+                        patch.object(build, "audited_command", side_effect=AssertionError("unexpected restore, build or pack")), \
+                        self.assertRaisesRegex(PipelineError, pattern):
+                    build.build_release(prepared, refused, version=VERSION, sha=SHA, repository=REPOSITORY)
+                self.assertEqual([], list(refused.iterdir()))
+
+        # Omitted expectedPackages preserves existing behavior without enforcement.
+        build.require_expected_packages(self.prepared, discovered)
+
+        # Synthetic solution == "none" with non-empty expectedPackages fails before creating output.
+        none_prepared = fixture(self.root / "expected-none", "none")
+        synthetic_none = build.PreparedConfig(
+            none_prepared.workspace, none_prepared.root,
+            {**none_prepared.document, "expectedPackages": ["Hexalith.Alpha"]},
+            none_prepared.solution, none_prepared.global_json, none_prepared.submodules,
+        )
+        refused_none = self.root / "expected-none-refused"
+        with patch.object(build, "discover_projects", side_effect=AssertionError("discovery")), \
+                patch.object(build, "audited_command", side_effect=AssertionError("SDK")), \
+                self.assertRaisesRegex(PipelineError, "expectedPackages must be empty when solution is none"):
+            build.build_release(synthetic_none, refused_none, version=VERSION, sha=SHA, repository=REPOSITORY)
+        self.assertFalse(refused_none.exists())
+
     def test_none_payload_does_not_execute_sdk_or_submodules(self):
         prepared = fixture(self.root / "none", "none")
         (prepared.root / "global.json").unlink()

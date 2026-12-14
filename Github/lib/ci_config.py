@@ -16,6 +16,8 @@ import re
 import sys
 from typing import Any
 
+sys.dont_write_bytecode = True
+
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas/hexalith.ci.v1.json"
 BUILDS_REPOSITORY = "Hexalith/Hexalith.Builds"
@@ -26,6 +28,7 @@ REQUIRED = frozenset(("schema", "solution", "dapr", "browsers", "registry", "cod
                       "tests", "hooks", "jobs", "submodules", "npmWorkspaces", "dotnetTools", "ciTimeoutMinutes"))
 ACTION_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 PROFILE_NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", re.ASCII)
+PACKAGE_ID = re.compile(r"[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*", re.ASCII)
 SECRET_NAME = re.compile(r"[A-Z_][A-Z0-9_]*")
 RESOURCE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 STABLE_TAG = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
@@ -178,7 +181,8 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
                                          "moduleManifest", "nativeBuildReuse", "nativeAttachedProfiles",
                                          "windowsCheckout", "additionalSdkVersion",
                                          "releaseTimeoutMinutes", "nightlyTimeoutMinutes", "prerequisites",
-                                         "publishedBuilds", "buildProjects", "docs", "preparedOci")), "$")
+                                         "publishedBuilds", "buildProjects", "docs", "preparedOci",
+                                         "expectedPackages")), "$")
     if "docs" in document and document["docs"] not in ("off", "warn", "fail"):
         fail("$/docs", "expected off, warn or fail")
     if "additionalSdkVersion" in document:
@@ -333,6 +337,19 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
                 fail(location, "duplicate container id or project")
             identifiers.add(archive["id"])
             projects.add(archive["project"].casefold())
+    if "expectedPackages" in document:
+        expected_packages = document["expectedPackages"]
+        array(expected_packages, "$/expectedPackages")
+        seen_packages = set()
+        for index, package_id in enumerate(expected_packages):
+            location = f"$/expectedPackages/{index}"
+            if (not isinstance(package_id, str) or len(package_id) > 100
+                    or PACKAGE_ID.fullmatch(package_id) is None):
+                fail(location, "expected a valid NuGet package identifier")
+            folded = package_id.casefold()
+            if folded in seen_packages:
+                fail(location, "duplicate package identifier")
+            seen_packages.add(folded)
     tests = document["tests"]
     closed(tests, frozenset(("integration", "exclude", "minimumExpectedTests", "failSkips")),
            frozenset(("additional", "reports", "debugSource")), "$/tests")
@@ -564,6 +581,8 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
                 fail(f"$/{key}", "must be null when solution is none")
         if cases:
             fail("$/buildProjects", "must be empty when solution is none")
+        if document.get("expectedPackages"):
+            fail("$/expectedPackages", "must be empty when solution is none")
         for key in ("dapr", "browsers", "hooks", "jobs", "npmWorkspaces", "dotnetTools"):
             if document[key]:
                 fail(f"$/{key}", "must be empty or false when solution is none")

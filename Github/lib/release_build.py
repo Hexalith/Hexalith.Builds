@@ -16,6 +16,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_pipeline import (NUGET_CONFIG, PipelineError, PreparedConfig, contained_path,
                          evaluated_properties, initialize_submodules, prepare_config,
@@ -221,6 +222,28 @@ def require_mcpcli_packages(root: Path, projects: tuple[Project, ...]) -> None:
         raise PipelineError(f"McpCli evaluated release package inventory differs from the approved pair: expected {expected!r}, evaluated {actual!r}")
 
 
+def require_expected_packages(prepared: PreparedConfig, projects: tuple[Project, ...]) -> None:
+    """Require exact set equality with configured expectedPackages when declared."""
+    configured = prepared.document.get("expectedPackages")
+    if configured is None:
+        return
+    expected = set(configured)
+    actual = {project.package for project in projects if project.package}
+    if actual == expected:
+        return
+    missing = sorted(expected - actual)
+    unexpected = sorted(actual - expected)
+    details = []
+    if missing:
+        details.append(f"missing expected packages: {', '.join(missing)}")
+    if unexpected:
+        details.append(f"unexpected packable packages: {', '.join(unexpected)}")
+    raise PipelineError(
+        "evaluated release package inventory does not match expectedPackages ("
+        + "; ".join(details) + ")"
+    )
+
+
 def validate_package(path: Path, *, identity: str, version: str, sha: str) -> None:
     try:
         with zipfile.ZipFile(path) as archive:
@@ -332,6 +355,8 @@ def build_release(prepared: PreparedConfig, output: Path, *, version: str, sha: 
     mcpcli = repository.casefold() == MCPCLI_REPOSITORY.casefold()
     if mcpcli and prepared.solution == "none":
         raise PipelineError("McpCli release requires a solution containing the approved package pair")
+    if prepared.solution == "none" and prepared.document.get("expectedPackages"):
+        raise PipelineError("expectedPackages must be empty when solution is none")
     output = output.resolve()
     if output.exists():
         raise PipelineError("release payload directory already exists")
@@ -347,6 +372,7 @@ def build_release(prepared: PreparedConfig, output: Path, *, version: str, sha: 
                 require_memories_projects(prepared, projects, sha)
             if mcpcli:
                 require_mcpcli_packages(prepared.root, projects)
+            require_expected_packages(prepared, projects)
             solution = str(contained_path(prepared.root, prepared.document["solution"], kind="solution"))
             runtimes = sorted({runtime for project in projects for runtime in project.restore_runtimes})
             # Prepare every selected container's assets in the one audited restore;
