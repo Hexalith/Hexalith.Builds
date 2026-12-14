@@ -489,20 +489,33 @@ class ReleaseStateTests(unittest.TestCase):
         self.assertEqual(self.dispatch, selected["sha"])
         self.assertEqual("false", emitted["enabled"])
 
-    def test_create_drift_fails_before_switch_or_ci_with_dispatch_security_settings(self):
+    def test_create_drift_fails_before_dispatch_settings_switch_or_ci(self):
         self.accept(configuration(codeql=["ruby"]))
         for switch in ("true", "false", "invalid"):
             with self.subTest(switch=switch):
                 api, emitted = ApiControl(runs=[[ci_run(self.dispatch)]]), {}
+                with patch.object(state, "dispatch_settings", side_effect=AssertionError("premature config read")):
+                    with self.assertRaisesRegex(state.ReleaseError, "CI/CD is owned by Hexalith.CiCd"):
+                        state.resolve(self.git, api, sha=self.dispatch, ref="refs/heads/main", switch=switch,
+                                      emit=emitted.update, transport=self.transport)
+                self.assertEqual({"sha": self.dispatch, "mode": "create"}, emitted)
+                for absent in ("config-valid", "codeql", "nightly-hook", "enabled", "accepted-delivered-sha"):
+                    self.assertNotIn(absent, emitted)
+                self.assertEqual(0, api.ci_reads)
+
+    def test_create_drift_blocks_tampered_codeql_and_nightly_hook_before_emission(self):
+        self.accept(configuration(codeql=["csharp"], nightly=False))
+        for label, tampered in (("clear-codeql", configuration(codeql=[], nightly=False)),
+                                ("add-nightly-hook", configuration(codeql=["csharp"], nightly=True))):
+            with self.subTest(case=label):
+                drifted_sha = self.commit(tampered, label)
+                api, emitted = ApiControl(runs=[[ci_run(drifted_sha)]]), {}
                 with self.assertRaisesRegex(state.ReleaseError, "CI/CD is owned by Hexalith.CiCd"):
-                    state.resolve(self.git, api, sha=self.dispatch, ref="refs/heads/main", switch=switch,
+                    state.resolve(self.git, api, sha=drifted_sha, ref="refs/heads/main", switch="true",
                                   emit=emitted.update, transport=self.transport)
-                self.assertEqual(self.dispatch, emitted["sha"])
-                self.assertEqual("create", emitted["mode"])
-                self.assertEqual('["csharp"]', emitted["codeql"])
-                self.assertEqual("true", emitted["nightly-hook"])
-                self.assertEqual("true", emitted["config-valid"])
-                self.assertNotIn("enabled", emitted)
+                self.assertEqual({"sha": drifted_sha, "mode": "create"}, emitted)
+                for absent in ("config-valid", "codeql", "nightly-hook", "enabled", "accepted-delivered-sha"):
+                    self.assertNotIn(absent, emitted)
                 self.assertEqual(0, api.ci_reads)
 
     def test_explicit_delivered_ancestor_uses_exact_tree_and_deepens_by_branch(self):
@@ -556,8 +569,9 @@ class ReleaseStateTests(unittest.TestCase):
             state.resolve(self.git, ApiControl(), sha=bad, ref="refs/heads/main", switch="false",
                           transport=self.transport, emit=emitted.update)
         self.assertNotIn("unsupported schema", str(caught.exception))
-        self.assertNotIn("enabled", emitted)
-        self.assertNotIn("config-valid", emitted)
+        self.assertEqual({"sha": bad, "mode": "create"}, emitted)
+        for absent in ("config-valid", "codeql", "nightly-hook", "enabled"):
+            self.assertNotIn(absent, emitted)
 
     def test_complete_mode_never_acquires_expected_state_even_with_changed_accepted_branch(self):
         self.accept(configuration(codeql=["ruby"]))

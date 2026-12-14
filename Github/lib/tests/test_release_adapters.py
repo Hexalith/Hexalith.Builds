@@ -306,12 +306,28 @@ raise SystemExit(subprocess.call([{REAL_GIT!r},*a]))
         result, values = self.invoke(repository='Example/ReleaseFixture', switch='false')
         self.assertEqual(1, result.returncode)
         self.assertIn('CI/CD is owned by Hexalith.CiCd. Fix the product code, not the pipeline.', result.stderr)
-        self.assertEqual(self.sha, values['sha'])
-        self.assertEqual('["ruby"]', values['codeql'])
-        self.assertEqual('true', values['config-valid'])
-        self.assertNotIn('enabled', values)
+        self.assertEqual({'sha': self.sha, 'mode': 'create'}, values)
+        for absent in ('config-valid', 'codeql', 'nightly-hook', 'enabled', 'accepted-delivered-sha'):
+            self.assertNotIn(absent, values)
         self.assertNotIn('publishing disabled', result.stdout)
         self.assertFalse(any('/actions/' in request for request in self.requests))
+
+    def test_module_create_drift_blocks_cleared_codeql_and_added_nightly_hook(self):
+        self.config.update(codeql=['csharp'], hooks=[])
+        self.normal_module()
+        for label, change in (('clear-codeql', {'codeql': [], 'hooks': []}),
+                              ('add-nightly-hook', {'codeql': ['csharp'], 'hooks': ['nightly']})):
+            with self.subTest(case=label):
+                self.config.update(change)
+                self.commit_config()
+                self.requests.clear()
+                result, values = self.invoke(repository='Example/ReleaseFixture', switch='true')
+                self.assertEqual(1, result.returncode)
+                self.assertIn('CI/CD is owned by Hexalith.CiCd.', result.stderr)
+                self.assertEqual({'sha': self.sha, 'mode': 'create'}, values)
+                for absent in ('config-valid', 'codeql', 'nightly-hook', 'enabled', 'accepted-delivered-sha'):
+                    self.assertNotIn(absent, values)
+                self.assertFalse(any('/actions/' in request for request in self.requests))
 
     def test_module_explicit_ancestor_is_compared_exactly_after_branch_history_acquisition(self):
         self.normal_module()
@@ -329,7 +345,7 @@ raise SystemExit(subprocess.call([{REAL_GIT!r},*a]))
         result, values = self.invoke(repository='Example/ReleaseFixture')
         self.assertEqual(1, result.returncode)
         self.assertIn('CI/CD is owned by Hexalith.CiCd.', result.stderr)
-        self.assertNotIn('enabled', values)
+        self.assertEqual({'sha': self.sha, 'mode': 'create'}, values)
         for invalid in ('f' * 40, self.sha):
             result, values = self.invoke(repository='Example/ReleaseFixture', delivered_sha=invalid)
             self.assertEqual(1, result.returncode)

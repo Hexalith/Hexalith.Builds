@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_config import BUILDS_REPOSITORY, ConfigError, load_config
 import expected_state
@@ -371,23 +372,13 @@ def resolve(git, api, *, sha, ref, switch, workflow="ci.yml", module_root="", de
             comparison = expected_state.compare_repository(expected_state.Git(git.directory), repository=api.repository,
                 ref=selected["sha"], module_root=module_root, expected_source=expected_source,
                 delivered_sha=delivered_sha, transport=transport)
-        except expected_state.ExpectedStateError as error:
-            raise _ExpectedReleaseError(error) from error
-    try:
-        settings = dispatch_settings(git, sha, api.repository, module_root)
-        emit(settings)
-    except (ConfigError, ReleaseError):
-        if comparison is not None and comparison.drift:
-            try:
+            if comparison is not None:
                 comparison.require_clean()
-            except expected_state.ExpectedStateError as error:
-                raise _ExpectedReleaseError(error) from error
-        raise
-    if comparison is not None:
-        try:
-            comparison.require_clean()
         except expected_state.ExpectedStateError as error:
             raise _ExpectedReleaseError(error) from error
+    settings = dispatch_settings(git, sha, api.repository, module_root)
+    emit(settings)
+    if comparison is not None:
         emit({"accepted-delivered-sha": comparison.delivered_sha})
     if switch not in ("true", "false"):
         raise ReleaseError("HEXALITH_RELEASE_PUBLISH_ENABLED must be exactly true or false")
