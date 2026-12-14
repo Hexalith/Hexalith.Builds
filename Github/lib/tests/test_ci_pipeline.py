@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
 import importlib.util
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
 from pathlib import Path
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 import xml.etree.ElementTree as ET
@@ -86,6 +91,29 @@ elif command=="msbuild":
 elif command=="test":
     project=args[2] if args[1]=="--project" else args[1]
     framework=args[args.index("--framework")+1] if "--framework" in args else ""
+    if data.get("hang_project")==project and (not data.get("hang_framework") or data["hang_framework"]==framework):
+        import signal, subprocess, time
+        worker = r"""
+import json, os, pathlib, signal, sys
+root = pathlib.Path(sys.argv[1])
+if sys.argv[2] == "1":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+signal.alarm(30)
+(root / "hung-descendant.json").write_text(json.dumps({"pid": os.getpid(), "group": os.getpgrp()}))
+while True:
+    signal.pause()
+"""
+        subprocess.Popen([sys.executable, "-S", "-c", worker, str(root), "1" if data.get("hang_ignore_sigterm") else "0"])
+        deadline = time.monotonic() + 5
+        while not (root / "hung-descendant.json").exists():
+            assert time.monotonic() < deadline, "hung descendant did not start"
+            time.sleep(0.01)
+        (root / "hung-parent.json").write_text(json.dumps({"pid": os.getpid(), "group": os.getpgrp()}))
+        if data.get("hang_ignore_sigterm"):
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.alarm(30)
+        while True:
+            signal.pause()
     if "--results-directory" in args:
         directory=pathlib.Path(args[args.index("--results-directory")+1])
         directory.mkdir(parents=True, exist_ok=True)
@@ -153,6 +181,9 @@ class SubprocessPipelineTests(unittest.TestCase):
         self.environment.pop("GITHUB_OUTPUT", None)
         self.environment.pop("CI_MODULE_ROOT", None)
         self.environment.pop("CI_EXPECTED_SOURCE", None)
+        self.environment.pop(PIPE.TEST_PROJECT_TIMEOUT_ENV, None)
+        self.environment.pop("CI_JOB_TIMEOUT_MINUTES", None)
+        self.environment.pop("CI_JOB_STARTED_EPOCH", None)
 
     def invoke(self, *arguments, isolation="-I"):
         (self.root / ".github/hexalith-ci.json").write_text(json.dumps(self.document))
@@ -550,6 +581,246 @@ class SubprocessPipelineTests(unittest.TestCase):
         self.assertEqual(["test/A space/A.Tests.csproj:failing-test-completed",
                           "test/A space/A.Tests.csproj:passing-test-completed"], completed)
         self.assertEqual(1, sum(command[0] == "test" for command in self.commands()))
+
+    def test_hung_test_project_times_out_reaps_process_tree_and_stops_successor(self):
+        self.assertEqual(PIPE.DEFAULT_TEST_PROJECT_TIMEOUT_SECONDS, 900.0)
+        hung_project = "test/A space/A.Tests.csproj"
+        self.data["hang_project"] = hung_project
+        for runner in ("Microsoft.Testing.Platform", "VSTest"):
+            with self.subTest(runner=runner):
+                for artifact in ("commands.jsonl", "hung-parent.json", "hung-descendant.json", "tests-completed"):
+                    (self.root / artifact).unlink(missing_ok=True)
+                (self.root / "global.json").write_text(json.dumps({
+                    "sdk": {"version": "11.0.100", "rollForward": "latestPatch"},
+                    "test": {"runner": runner},
+                }))
+                env = self.environment.copy()
+                env[PIPE.TEST_PROJECT_TIMEOUT_ENV] = "0.4"
+                original_env = self.environment
+                self.environment = env
+                started = time.monotonic()
+                try:
+                    result = self.invoke("--phase", "unit")
+                finally:
+                    self.environment = original_env
+                elapsed = time.monotonic() - started
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertLess(elapsed, 10.0)
+                self.assertIn("Unit tests timed out", result.stderr)
+                self.assertIn(hung_project, result.stderr)
+                parent = json.loads((self.root / "hung-parent.json").read_text())
+                descendant = json.loads((self.root / "hung-descendant.json").read_text())
+                self.assertEqual(descendant["group"], parent["pid"])
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(parent["pid"], 0)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(descendant["pid"], 0)
+                tests = [command for command in self.commands() if command[0] == "test"]
+                self.assertEqual(1, len(tests))
+                self.assertNotIn("--hangdump", tests[0])
+                if runner == "Microsoft.Testing.Platform":
+                    self.assertEqual(hung_project, tests[0][2])
+                    self.assertNotIn("-noAutoResponse", tests[0])
+                    self.assertNotIn("-warnaserror", tests[0])
+                    self.assertEqual(["--stop-on-fail", "off"], tests[0][-2:])
+                else:
+                    self.assertEqual(hung_project, tests[0][1])
+                    self.assertNotIn("--project", tests[0])
+                    self.assertEqual(["--", "xUnit.StopOnFail=false"], tests[0][-2:])
+
+    def test_run_command_timeout_escalates_to_sigkill_and_reaps_stubborn_descendant(self):
+        script = r"""
+import json, os, pathlib, signal, subprocess, sys, time
+root = pathlib.Path(sys.argv[1])
+worker = r'''
+import json, os, pathlib, signal, sys
+root = pathlib.Path(sys.argv[1])
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+signal.alarm(30)
+(root / "stubborn-descendant.json").write_text(json.dumps({"pid": os.getpid(), "group": os.getpgrp()}))
+while True:
+    signal.pause()
+'''
+subprocess.Popen([sys.executable, "-S", "-c", worker, str(root)])
+deadline = time.monotonic() + 5
+while not (root / "stubborn-descendant.json").exists():
+    assert time.monotonic() < deadline
+    time.sleep(0.01)
+(root / "stubborn-parent.json").write_text(json.dumps({"pid": os.getpid(), "group": os.getpgrp()}))
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+print("partial-stdout-before-hang", flush=True)
+print("partial-stderr-before-hang", file=sys.stderr, flush=True)
+signal.alarm(30)
+while True:
+    signal.pause()
+"""
+        stderr = io.StringIO()
+        previous = ctypes.c_int()
+        libc = ctypes.CDLL(None, use_errno=True) if sys.platform.startswith("linux") else None
+        if libc is not None:
+            self.assertEqual(0, libc.prctl(37, ctypes.byref(previous), 0, 0, 0))
+        with contextlib.redirect_stderr(stderr), self.assertRaises(PIPE.PipelineError) as raised:
+            PIPE.run_command([sys.executable, "-S", "-c", script, str(self.root)], self.root, capture=True, timeout=0.3)
+        self.assertIsInstance(raised.exception, PIPE.CommandTimeoutError)
+        self.assertRegex(str(raised.exception), r"timed out after 0\.3s")
+        self.assertIn("partial-stdout-before-hang", stderr.getvalue())
+        self.assertIn("partial-stderr-before-hang", stderr.getvalue())
+        parent = json.loads((self.root / "stubborn-parent.json").read_text())
+        descendant = json.loads((self.root / "stubborn-descendant.json").read_text())
+        self.assertEqual(descendant["group"], parent["pid"])
+        with self.assertRaises(ProcessLookupError):
+            os.kill(parent["pid"], 0)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(descendant["pid"], 0)
+        if libc is not None:
+            after = ctypes.c_int()
+            self.assertEqual(0, libc.prctl(37, ctypes.byref(after), 0, 0, 0))
+            self.assertEqual(previous.value, after.value)
+
+    def test_timeout_clamps_to_remaining_job_budget_and_fails_closed_when_exhausted(self):
+        hung_project = "test/A space/A.Tests.csproj"
+        # 1. Remaining job budget from CI_JOB_TIMEOUT_MINUTES + CI_JOB_STARTED_EPOCH clamps a larger per-project cap.
+        self.data["hang_project"] = hung_project
+        env = self.environment.copy()
+        env[PIPE.TEST_PROJECT_TIMEOUT_ENV] = "30"
+        env["CI_JOB_TIMEOUT_MINUTES"] = "1"
+        env["CI_JOB_STARTED_EPOCH"] = str(time.time() - 59.5)
+        original_env = self.environment
+        self.environment = env
+        started = time.monotonic()
+        try:
+            result = self.invoke("--phase", "unit")
+        finally:
+            self.environment = original_env
+        elapsed = time.monotonic() - started
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertLess(elapsed, 5.0)
+        self.assertIn("Unit tests timed out", result.stderr)
+        self.assertIn(hung_project, result.stderr)
+        parent = json.loads((self.root / "hung-parent.json").read_text())
+        descendant = json.loads((self.root / "hung-descendant.json").read_text())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(parent["pid"], 0)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(descendant["pid"], 0)
+
+        # 2. Exhausted job budget fails closed immediately naming the project without launching dotnet test.
+        (self.root / "commands.jsonl").unlink(missing_ok=True)
+        self.data.pop("hang_project", None)
+        env = self.environment.copy()
+        env[PIPE.TEST_PROJECT_TIMEOUT_ENV] = "30"
+        env["CI_JOB_TIMEOUT_MINUTES"] = "1"
+        env["CI_JOB_STARTED_EPOCH"] = str(time.time() - 120)
+        self.environment = env
+        try:
+            result = self.invoke("--phase", "unit")
+        finally:
+            self.environment = original_env
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("exceeded remaining job timeout budget", result.stderr)
+        self.assertIn(hung_project, result.stderr)
+        self.assertFalse(any(command[0] == "test" for command in self.commands()))
+
+        # 3. Document ciTimeoutMinutes clamps default per-project cap (900s) and shrinks across later projects.
+        recorded_timeouts: list[tuple[str, float]] = []
+        self.document["ciTimeoutMinutes"] = 1
+        prepared = PIPE.PreparedConfig(self.root, self.root, self.document, "Fixture.slnx", "global.json", ())
+        classified = PIPE.TestProjects(("test/A space/A.Tests.csproj", "test/Z.Tests/Z.Tests.csproj"), (), ())
+        props = {"IsTestProject": "true", "TargetFramework": "net11.0", "TargetFrameworks": "",
+                 "IsCrossTargetingBuild": "", "XunitTestProject": "true",
+                 "TargetPath": str(self.root / "bin/Release/net11.0/Test.dll")}
+        clock = [1000.0]
+
+        def fake_run(arguments, root, *, capture=False, timeout=None):
+            recorded_timeouts.append((arguments[3], timeout))
+            clock[0] += 25.0
+            return ""
+
+        with (mock.patch.dict(os.environ, {}, clear=False),
+              mock.patch.object(PIPE, "classified_projects", return_value=classified),
+              mock.patch.object(PIPE, "evaluated_properties", return_value=props),
+              mock.patch.object(PIPE, "run_command", side_effect=fake_run),
+              mock.patch.object(PIPE.time, "monotonic", side_effect=lambda: clock[0])):
+            os.environ.pop("CI_JOB_TIMEOUT_MINUTES", None)
+            os.environ.pop("CI_JOB_STARTED_EPOCH", None)
+            os.environ.pop(PIPE.TEST_PROJECT_TIMEOUT_ENV, None)
+            PIPE.run_unit_tests(prepared, repository=BUILDS)
+        self.assertEqual(2, len(recorded_timeouts))
+        self.assertEqual("test/A space/A.Tests.csproj", recorded_timeouts[0][0])
+        self.assertAlmostEqual(60.0, recorded_timeouts[0][1], places=3)
+        self.assertEqual("test/Z.Tests/Z.Tests.csproj", recorded_timeouts[1][0])
+        self.assertAlmostEqual(35.0, recorded_timeouts[1][1], places=3)
+
+        # 4. Invalid timeout or budget environment variables fail closed before launching tests.
+        for env_updates in (
+            {PIPE.TEST_PROJECT_TIMEOUT_ENV: "0"},
+            {PIPE.TEST_PROJECT_TIMEOUT_ENV: "-5"},
+            {PIPE.TEST_PROJECT_TIMEOUT_ENV: "nan"},
+            {PIPE.TEST_PROJECT_TIMEOUT_ENV: "inf"},
+            {PIPE.TEST_PROJECT_TIMEOUT_ENV: "abc"},
+            {"CI_JOB_TIMEOUT_MINUTES": "0"},
+            {"CI_JOB_TIMEOUT_MINUTES": "bad"},
+            {"CI_JOB_TIMEOUT_MINUTES": "1", "CI_JOB_STARTED_EPOCH": "0"},
+            {"CI_JOB_TIMEOUT_MINUTES": "1", "CI_JOB_STARTED_EPOCH": "bad"},
+        ):
+            with self.subTest(env_updates=env_updates):
+                (self.root / "commands.jsonl").unlink(missing_ok=True)
+                env = self.environment.copy()
+                env.update(env_updates)
+                self.environment = env
+                try:
+                    result = self.invoke("--phase", "unit")
+                finally:
+                    self.environment = original_env
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn("positive finite number", result.stderr)
+                self.assertFalse(any(command[0] == "test" for command in self.commands()))
+
+    def test_bounded_timeout_preserves_passing_failing_and_multitarget_timeout_stop(self):
+        # Passing MTP tests preserve test_flags filtering, --stop-on-fail off, and omit --hangdump.
+        env = self.environment.copy()
+        env[PIPE.TEST_PROJECT_TIMEOUT_ENV] = "30"
+        original_env = self.environment
+        self.environment = env
+        try:
+            passed = self.invoke("--phase", "unit")
+        finally:
+            self.environment = original_env
+        self.assertEqual(0, passed.returncode, passed.stdout + passed.stderr)
+        tests = [command for command in self.commands() if command[0] == "test"]
+        self.assertEqual(2, len(tests))
+        for command in tests:
+            self.assertNotIn("--hangdump", command)
+            self.assertNotIn("-noAutoResponse", command)
+            self.assertNotIn("-warnaserror", command)
+            self.assertEqual(["--stop-on-fail", "off"], command[-2:])
+
+        # Failing test project still preserves exact non-zero product exit code under bounded timeout.
+        (self.root / "commands.jsonl").unlink(missing_ok=True)
+        self.data["fail_project"] = "test/A space/A.Tests.csproj"
+        self.environment = env
+        try:
+            failed = self.invoke("--phase", "unit")
+        finally:
+            self.environment = original_env
+        self.assertEqual(23, failed.returncode, failed.stdout + failed.stderr)
+        self.assertEqual(1, sum(command[0] == "test" for command in self.commands()))
+
+        # Multi-target project that times out on its first TFM stops without starting the second TFM.
+        (self.root / "commands.jsonl").unlink(missing_ok=True)
+        self.data.pop("fail_project", None)
+        self.document["tests"]["reports"] = {"trx": True}
+        self.data.update(cross=True, hang_project="test/A space/A.Tests.csproj", hang_framework="net11.0")
+        env[PIPE.TEST_PROJECT_TIMEOUT_ENV] = "0.4"
+        self.environment = env
+        try:
+            hung = self.invoke("--phase", "unit")
+        finally:
+            self.environment = original_env
+        self.assertEqual(1, hung.returncode, hung.stdout + hung.stderr)
+        self.assertIn("test/A space/A.Tests.csproj (net11.0)", hung.stderr)
+        tests = [command for command in self.commands() if command[0] == "test"]
+        self.assertEqual(["net11.0"], [command[command.index("--framework") + 1] for command in tests])
 
     def test_reported_multitargets_are_isolated_and_complete_before_next_project(self):
         self.document["tests"]["reports"] = {"trx": True}

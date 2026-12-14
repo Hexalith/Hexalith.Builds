@@ -10,15 +10,19 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+import ctypes
 from dataclasses import dataclass
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import subprocess
 import sys
+import time
 from typing import Any
 
 # -I excludes the script directory. Only this workflow-owned directory is added.
@@ -30,6 +34,8 @@ import ci_reports
 NUGET_CONFIG = Path(__file__).resolve().parents[2] / "NuGet.ci.Config"
 OWNER_HELPER = Path(__file__).resolve().parents[1] / "run-module-integration" / "run_module_integration.py"
 PROPERTIES = ("IsTestProject", "TargetFramework", "TargetFrameworks", "IsCrossTargetingBuild", "XunitTestProject", "TargetPath")
+DEFAULT_TEST_PROJECT_TIMEOUT_SECONDS = 900.0
+TEST_PROJECT_TIMEOUT_ENV = "HEXALITH_CI_TEST_PROJECT_TIMEOUT_SECONDS"
 
 
 class PipelineError(ConfigError):
@@ -38,6 +44,10 @@ class PipelineError(ConfigError):
     def __init__(self, message: str, returncode: int = 1):
         super().__init__(message)
         self.returncode = returncode if returncode > 0 else 128 - returncode
+
+
+class CommandTimeoutError(PipelineError):
+    """A bounded product command exceeded its timeout and its process tree was reaped."""
 
 
 @dataclass(frozen=True)
@@ -104,22 +114,186 @@ def test_flags(runner: str) -> list[str]:
     return flags
 
 
-def run_command(arguments: list[str], root: Path, *, capture: bool = False) -> str:
+def _positive_timeout(value: Any, label: str) -> float:
+    """Validate that a timeout or budget input is a positive finite number."""
+    if (not isinstance(value, (int, float)) or isinstance(value, bool)
+            or not math.isfinite(value) or value <= 0):
+        raise PipelineError(f"{label} must be a positive finite number: {value!r}")
+    return float(value)
+
+
+def _format_timeout(seconds: float) -> str:
+    """Format a timeout duration cleanly for diagnostics."""
+    rounded = round(seconds, 3)
+    return f"{seconds:g}s" if rounded <= 0 else f"{rounded:g}s"
+
+
+def test_project_timeout_seconds() -> float:
+    """Return the per-project test timeout cap in seconds."""
+    raw = os.environ.get(TEST_PROJECT_TIMEOUT_ENV, "").strip()
+    if not raw:
+        return DEFAULT_TEST_PROJECT_TIMEOUT_SECONDS
+    try:
+        value = float(raw)
+    except ValueError as error:
+        raise PipelineError(f"{TEST_PROJECT_TIMEOUT_ENV} must be a positive finite number: {raw!r}") from error
+    return _positive_timeout(value, TEST_PROJECT_TIMEOUT_ENV)
+
+
+def _job_budget_deadline(job_timeout_minutes: int | float | None = None) -> float | None:
+    """Return a monotonic deadline for the remaining job budget, or None if unbounded."""
+    minutes: float | None = None
+    raw_minutes = os.environ.get("CI_JOB_TIMEOUT_MINUTES", "").strip()
+    if raw_minutes:
+        try:
+            parsed = float(raw_minutes)
+        except ValueError as error:
+            raise PipelineError(f"CI_JOB_TIMEOUT_MINUTES must be a positive finite number: {raw_minutes!r}") from error
+        minutes = _positive_timeout(parsed, "CI_JOB_TIMEOUT_MINUTES")
+    elif job_timeout_minutes is not None:
+        minutes = _positive_timeout(job_timeout_minutes, "job timeout minutes")
+    if minutes is None:
+        return None
+    budget_seconds = minutes * 60.0
+    raw_started = os.environ.get("CI_JOB_STARTED_EPOCH", "").strip()
+    if raw_started:
+        try:
+            started = float(raw_started)
+        except ValueError as error:
+            raise PipelineError(f"CI_JOB_STARTED_EPOCH must be a positive finite number: {raw_started!r}") from error
+        started = _positive_timeout(started, "CI_JOB_STARTED_EPOCH")
+        elapsed = max(0.0, time.time() - started)
+        return time.monotonic() + (budget_seconds - elapsed)
+    return time.monotonic() + budget_seconds
+
+
+def _stop_command_tree(process: subprocess.Popen) -> None:
+    """Stop the private process group/tree and reap adopted descendants."""
+    if os.name == "nt":
+        if process.poll() is None:
+            try:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            except OSError:
+                try:
+                    process.kill()
+                except OSError:
+                    pass
+        process.wait()
+        return
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        process.wait()
+        return
+    deadline = time.monotonic() + 0.5
+    while True:
+        if process.poll() is not None:
+            while True:
+                try:
+                    child, _status = os.waitpid(-process.pid, os.WNOHANG)
+                except ChildProcessError:
+                    break
+                if child == 0:
+                    break
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            process.wait()
+            return
+        if time.monotonic() >= deadline:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        time.sleep(0.01)
+
+
+def run_command(arguments: list[str], root: Path, *, capture: bool = False,
+                timeout: float | None = None) -> str:
     """Execute without a shell and preserve a failing product's exit status."""
     environment = os.environ.copy()
     environment.update(DOTNET_CLI_UI_LANGUAGE="en-US", DOTNET_NOLOGO="1")
+    if timeout is None:
+        try:
+            result = subprocess.run(arguments, cwd=root, env=environment, text=True,
+                                    stdout=subprocess.PIPE if capture else None,
+                                    stderr=subprocess.PIPE if capture else None, check=False)
+        except OSError as error:
+            raise PipelineError(f"cannot execute {arguments[0]}: {error}") from error
+        if result.returncode:
+            if capture:
+                print(result.stdout, end="", file=sys.stderr)
+                print(result.stderr, end="", file=sys.stderr)
+            raise PipelineError(f"{shlex.join(arguments)} failed ({result.returncode})", result.returncode)
+        return result.stdout if capture else ""
+
+    bounded_timeout = _positive_timeout(timeout, "command timeout")
+    libc = None
+    previous_subreaper = None
+    if sys.platform.startswith("linux"):
+        # Linux subreaping lets us wait for adopted grandchildren after their
+        # immediate parent exits; process-group signals alone leave orphan zombies.
+        libc = ctypes.CDLL(None, use_errno=True)
+        previous = ctypes.c_int()
+        if (libc.prctl(37, ctypes.byref(previous), 0, 0, 0) != 0
+                or libc.prctl(36, 1, 0, 0, 0) != 0):
+            raise OSError(ctypes.get_errno(), "cannot contain the command's forwarded children")
+        previous_subreaper = previous.value
+
+    process = None
+    stdout, stderr = "", ""
+    timeout_error: subprocess.TimeoutExpired | None = None
+    popen_kwargs: dict[str, Any] = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+                                    if os.name == "nt" else {"start_new_session": True})
     try:
-        result = subprocess.run(arguments, cwd=root, env=environment, text=True,
-                                stdout=subprocess.PIPE if capture else None,
-                                stderr=subprocess.PIPE if capture else None, check=False)
-    except OSError as error:
-        raise PipelineError(f"cannot execute {arguments[0]}: {error}") from error
-    if result.returncode:
+        try:
+            process = subprocess.Popen(arguments, cwd=root, env=environment, text=True,
+                                       stdout=subprocess.PIPE if capture else None,
+                                       stderr=subprocess.PIPE if capture else None,
+                                       **popen_kwargs)
+        except OSError as error:
+            raise PipelineError(f"cannot execute {arguments[0]}: {error}") from error
+        try:
+            stdout, stderr = process.communicate(timeout=bounded_timeout)
+        except subprocess.TimeoutExpired as error:
+            timeout_error = error
+    finally:
+        # A second cancellation must not interrupt tree cleanup or restore the
+        # subreaper state before all owned descendants have been observed gone.
+        mask = None
+        if hasattr(signal, "pthread_sigmask"):
+            mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT, signal.SIGHUP})
+        try:
+            if process is not None:
+                _stop_command_tree(process)
+                for stream in (process.stdout, process.stderr):
+                    if stream is not None:
+                        stream.close()
+        finally:
+            restored = 0
+            if libc is not None and previous_subreaper is not None:
+                restored = libc.prctl(36, previous_subreaper, 0, 0, 0)
+            if mask is not None:
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+            if restored != 0:
+                raise OSError(ctypes.get_errno(), "cannot restore command containment state")
+
+    if timeout_error is not None:
         if capture:
-            print(result.stdout, end="", file=sys.stderr)
-            print(result.stderr, end="", file=sys.stderr)
-        raise PipelineError(f"{shlex.join(arguments)} failed ({result.returncode})", result.returncode)
-    return result.stdout if capture else ""
+            for chunk in (timeout_error.stdout, timeout_error.stderr):
+                if chunk:
+                    text = chunk.decode("utf-8", errors="replace") if isinstance(chunk, bytes) else chunk
+                    print(text, end="", file=sys.stderr)
+        raise CommandTimeoutError(
+            f"{shlex.join(arguments)} timed out after {_format_timeout(bounded_timeout)}"
+        ) from timeout_error
+    if process.returncode:
+        if capture:
+            print(stdout, end="", file=sys.stderr)
+            print(stderr, end="", file=sys.stderr)
+        raise PipelineError(f"{shlex.join(arguments)} failed ({process.returncode})", process.returncode)
+    return stdout if capture else ""
 
 
 def contained_path(root: Path, value: str, *, kind: str) -> Path:
@@ -527,7 +701,8 @@ def validate_test_policy(root: Path, projects: tuple[str, ...], *, runner: str,
 
 def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str, stage: str,
                           minimum_expected_tests: dict[str, int] | None = None, fail_skips: bool = False,
-                          reports: dict | None = None) -> None:
+                          reports: dict | None = None,
+                          job_timeout_minutes: int | float | None = None) -> None:
     """Finish every test in a project; stop before the next failing-project successor."""
     if runner not in ("VSTest", "Microsoft.Testing.Platform"):
         raise PipelineError(f"unsupported test runner: {runner!r}")
@@ -537,6 +712,8 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
     coverage = (reports or {}).get("coverage", {})
     if coverage.get("collector") == "coverlet-mtp" and runner != "Microsoft.Testing.Platform":
         raise PipelineError("coverlet-mtp requires Microsoft.Testing.Platform")
+    per_project_limit = test_project_timeout_seconds()
+    budget_deadline = _job_budget_deadline(job_timeout_minutes)
     session = ci_reports.ReportSession(root, stage, projects, reports) if reports is not None else None
     for project in sorted(projects):
         print(f"{stage} tests: {project}", flush=True)
@@ -560,9 +737,21 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
         # A reported multi-target project gets an independent native invocation
         # and output directory for every TFM; complete tests still run unfiltered.
         frameworks = target_frameworks(properties) if session else []
+        project_deadline = time.monotonic() + per_project_limit
         first_failure = None
         first_product_failure = None
         for framework in frameworks or [""]:
+            target = f"{project} ({framework})" if framework else project
+            now = time.monotonic()
+            remaining_job = None if budget_deadline is None else budget_deadline - now
+            if remaining_job is not None and remaining_job <= 0:
+                raise CommandTimeoutError(f"{stage} tests exceeded remaining job timeout budget before starting {target}")
+            remaining_project = project_deadline - now
+            if remaining_project <= 0:
+                raise CommandTimeoutError(
+                    f"{stage} tests exceeded per-project timeout ({_format_timeout(per_project_limit)}) before starting {target}"
+                )
+            invocation_timeout = remaining_project if remaining_job is None else min(remaining_project, remaining_job)
             directory = session.directory_for(project, framework) if session else None
             reporting = session.options(project, directory, runner=runner, xunit=xunit) if session else []
             arguments = ["dotnet", "test", *selector, "--no-build", "--no-restore", *test_flags(runner)]
@@ -572,9 +761,24 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
             try:
                 if xunit and runner == "VSTest":
                     with complete_xunit_vstest_configuration(root, project, properties):
-                        run_command(arguments, root)
+                        run_command(arguments, root, timeout=invocation_timeout)
                 else:
-                    run_command(arguments, root)
+                    run_command(arguments, root, timeout=invocation_timeout)
+            except CommandTimeoutError as timeout_error:
+                formatted_timeout = CommandTimeoutError(
+                    f"{stage} tests timed out after {_format_timeout(invocation_timeout)}: {target}"
+                )
+                formatted_timeout.__cause__ = timeout_error
+                if first_product_failure is None:
+                    first_product_failure = formatted_timeout
+                if session:
+                    try:
+                        session.record(project, framework, directory, success=False)
+                    except ConfigError as report_error:
+                        print(f"Test report diagnostics: {report_error}", file=sys.stderr)
+                if first_failure is None:
+                    first_failure = formatted_timeout
+                break  # Stop immediately once a project invocation times out.
             except ConfigError as product_error:
                 if first_product_failure is None:
                     first_product_failure = product_error
@@ -602,11 +806,13 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
 
 def execute_unit_projects(root: Path, projects: tuple[str, ...], *, runner: str,
                           minimum_expected_tests: dict[str, int] | None = None, fail_skips: bool = False,
-                          reports: dict | None = None) -> None:
+                          reports: dict | None = None,
+                          job_timeout_minutes: int | float | None = None) -> None:
     """Keep the stages 1–3 Python API while sharing complete-project semantics."""
     execute_test_projects(root, projects, runner=runner, stage="Unit",
                           minimum_expected_tests=minimum_expected_tests, fail_skips=fail_skips,
-                          **({"reports": reports} if reports is not None else {}))
+                          **({"reports": reports} if reports is not None else {}),
+                          **({"job_timeout_minutes": job_timeout_minutes} if job_timeout_minutes is not None else {}))
 
 
 def classified_projects(prepared: PreparedConfig, *, repository: str, module_root: str = "") -> TestProjects:
@@ -632,6 +838,7 @@ def run_unit_tests(prepared: PreparedConfig, *, repository: str, module_root: st
     execute_unit_projects(prepared.root, classified.unit, runner=test_runner(prepared.root),
                           minimum_expected_tests=prepared.document["tests"]["minimumExpectedTests"],
                           fail_skips=prepared.document["tests"]["failSkips"],
+                          job_timeout_minutes=prepared.document.get("ciTimeoutMinutes"),
                           **({"reports": prepared.document["tests"]["reports"]} if "reports" in prepared.document["tests"] else {}))
     reports = prepared.document["tests"].get("reports")
     if reports is not None:
@@ -786,6 +993,7 @@ def run_integration_tests(prepared: PreparedConfig, *, repository: str, module_r
         options = dict(runner=test_runner(prepared.root), stage="Integration",
                        minimum_expected_tests=prepared.document["tests"]["minimumExpectedTests"],
                        fail_skips=prepared.document["tests"]["failSkips"],
+                       job_timeout_minutes=prepared.document.get("ciTimeoutMinutes"),
                        **({"reports": prepared.document["tests"]["reports"]} if "reports" in prepared.document["tests"] else {}))
         if owned is None:
             execute_test_projects(prepared.root, classified.integration, **options)
