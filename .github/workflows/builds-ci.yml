@@ -66,7 +66,9 @@ jobs:
   sample-macos:
     name: Sample macOS tests
     needs: sample
-    runs-on: macos-latest
+    # macos-latest is the arm64 pool, which GitHub cancels when no runner is acquired.
+    # Intel macOS 26 still executes the sample and uses a separate hosted pool.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     permissions:
       contents: read
