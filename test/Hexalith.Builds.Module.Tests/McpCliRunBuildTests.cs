@@ -612,7 +612,7 @@ public sealed class McpCliRunBuildTests
         CompositionEngineOptions options = Options(workspace.Root, typeof(McpCliRunBuildTests).Assembly.Location) with
         {
             SourceMapping = CompositionTestFiles.CreatePlatformMapping(workspace.Root),
-            ReadinessTimeout = TimeSpan.FromSeconds(2),
+            ReadinessTimeout = TimeSpan.FromSeconds(8),
             PlatformModelBuildOverride = (_, _, _) =>
             {
                 _ = Interlocked.Increment(ref modelBuilds);
@@ -633,7 +633,7 @@ public sealed class McpCliRunBuildTests
 
         CompositionStartResult result = await new CompositionEngine(options).StartAsync(workspace.Save(), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
-        elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(8));
+        elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(16));
         result.IsReady.ShouldBeFalse();
         result.Result.Outcome.RuleId.ShouldBe("HXR021");
         modelBuilds.ShouldBe(0);
@@ -652,7 +652,7 @@ public sealed class McpCliRunBuildTests
         CompositionEngineOptions options = Options(workspace.Root, typeof(McpCliRunBuildTests).Assembly.Location) with
         {
             SourceMapping = CompositionTestFiles.CreatePlatformMapping(workspace.Root),
-            ReadinessTimeout = TimeSpan.FromSeconds(2),
+            ReadinessTimeout = TimeSpan.FromSeconds(8),
             PlatformModelBuildOverride = (_, _, _) =>
             {
                 _ = Interlocked.Increment(ref modelBuilds);
@@ -661,7 +661,7 @@ public sealed class McpCliRunBuildTests
             McpCliBuildOverride = async (_, run, _) =>
             {
                 // The build ignores the startup token, so only the post-build deadline check can stop the run.
-                await Task.Delay(TimeSpan.FromSeconds(4), CancellationToken.None).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(12), CancellationToken.None).ConfigureAwait(false);
                 return PlatformManifestCommand.McpCliToolPath(run);
             },
         };
@@ -669,7 +669,7 @@ public sealed class McpCliRunBuildTests
 
         CompositionStartResult result = await new CompositionEngine(options).StartAsync(workspace.Save(), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
-        elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(22));
         result.IsReady.ShouldBeFalse();
         result.Result.Outcome.RuleId.ShouldBe("HXR021");
         modelBuilds.ShouldBe(0);

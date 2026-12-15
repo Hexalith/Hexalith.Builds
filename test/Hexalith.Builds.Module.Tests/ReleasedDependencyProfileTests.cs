@@ -66,7 +66,11 @@ public sealed class ReleasedDependencyProfileTests
         using PlatformManifestTestWorkspace workspace = new();
         CompositionDeclarationOptions options = ReleasedProfile(workspace.Root, "tests/Dependency.Tests.csproj");
         JsonNode snapshot = JsonNode.Parse(File.ReadAllText(Snapshot(workspace.Root)))!;
-        snapshot["modules"]![0]!["lifecycle"]!["tasks"] = workspace.Document["modules"]![0]!["lifecycle"]!["tasks"]!.DeepClone();
+        JsonArray tasks = workspace.Document["modules"]![0]!["lifecycle"]!["tasks"]!.DeepClone().AsArray();
+
+        // The isolated workspace root contains README.md, so the released check must name a file that is absent there.
+        tasks[0]?["executable"] = "tools/missing-released-startup.sh";
+        snapshot["modules"]![0]!["lifecycle"]!["tasks"] = tasks;
         File.WriteAllText(Snapshot(workspace.Root), snapshot.ToJsonString());
         options = AuthenticateFixtureSnapshot(options, workspace.Root);
         Should.Throw<InvalidDataException>(() => CompositionDeclarationClosure.Load(options)).Message.ShouldContain("lifecycle.tasks[0].executable");

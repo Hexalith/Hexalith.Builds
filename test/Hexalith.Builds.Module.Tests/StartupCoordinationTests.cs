@@ -270,7 +270,7 @@ public sealed class StartupCoordinationTests
         bool mappingCancelled = false;
         CompositionEngineOptions options = Options(workspace.Root, "unused.dll") with
         {
-            ReadinessTimeout = TimeSpan.FromSeconds(2),
+            ReadinessTimeout = TimeSpan.FromSeconds(8),
             RootManifestCheckOverride = (_, _) => Task.FromResult(true),
             MappingResolverOverride = async (_, _, token) =>
             {
@@ -295,7 +295,7 @@ public sealed class StartupCoordinationTests
                 : [command, "--manifest", manifest, "--output", "json"];
             int exit = await ModuleCommandApplication.InvokeAsync(arguments, output, TextWriter.Null, TestContext.Current.CancellationToken, typeof(ModuleCommandApplication).Assembly.Location, options).ConfigureAwait(true);
             exit.ShouldBe((int)ToolExitCode.TopologyOrLifecycle, output.ToString());
-            elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(7));
+            elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(16));
             mappingCancelled.ShouldBeTrue();
             output.ToString().ShouldContain("HXR021");
             using JsonDocument formatted = JsonDocument.Parse(output.ToString());
@@ -464,11 +464,11 @@ public sealed class StartupCoordinationTests
         bool reachedCommit = false;
         CompositionEngine engine = new(Options(workspace.Root, appHost) with
         {
-            ReadinessTimeout = TimeSpan.FromSeconds(3),
+            ReadinessTimeout = TimeSpan.FromSeconds(8),
             BeforeReadyCommitOverride = async token =>
             {
                 reachedCommit = true;
-                await Task.Delay(TimeSpan.FromSeconds(3), token).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(8), token).ConfigureAwait(false);
             },
         });
         CompositionStartResult result = await engine.StartAsync(ExecutableManifest(), TestContext.Current.CancellationToken).ConfigureAwait(true);

@@ -677,6 +677,67 @@ while True:
             self.assertEqual(0, libc.prctl(37, ctypes.byref(after), 0, 0, 0))
             self.assertEqual(previous.value, after.value)
 
+    def test_run_command_reaps_adopted_zombies_while_the_command_is_running(self):
+        if not sys.platform.startswith("linux"):
+            self.skipTest("adopted-zombie reaping is Linux-specific")
+        script = r"""
+import os, pathlib, sys, time
+root = pathlib.Path(sys.argv[1])
+intermediate = os.fork()
+if intermediate == 0:
+    grandchild = os.fork()
+    if grandchild == 0:
+        (root / "orphan.pid").write_text(str(os.getpid()))
+        time.sleep(120)
+        os._exit(0)
+    os._exit(0)
+os.waitpid(intermediate, 0)
+deadline = time.monotonic() + 10
+while not (root / "release").exists():
+    if time.monotonic() >= deadline:
+        os._exit(2)
+    time.sleep(0.05)
+os._exit(0)
+"""
+        failures: list[BaseException] = []
+
+        def invoke() -> None:
+            try:
+                PIPE.run_command([sys.executable, "-S", "-c", script, str(self.root)], self.root, timeout=20)
+            except BaseException as error:
+                failures.append(error)
+
+        worker = threading.Thread(target=invoke)
+        orphan = 0
+        worker.start()
+        try:
+            pid_path = self.root / "orphan.pid"
+            appeared = time.monotonic() + 5
+            while not pid_path.exists():
+                self.assertTrue(worker.is_alive())
+                self.assertLess(time.monotonic(), appeared)
+                time.sleep(0.02)
+            orphan = int(pid_path.read_text())
+            os.kill(orphan, signal.SIGKILL)
+            disappeared = time.monotonic() + 3
+            while os.path.exists(f"/proc/{orphan}") and time.monotonic() < disappeared:
+                time.sleep(0.05)
+            self.assertFalse(os.path.exists(f"/proc/{orphan}"), "adopted zombie remained visible while the command ran")
+        finally:
+            (self.root / "release").write_text("1")
+            worker.join(10)
+            if orphan and os.path.exists(f"/proc/{orphan}"):
+                try:
+                    os.kill(orphan, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                try:
+                    os.waitpid(orphan, os.WNOHANG)
+                except ChildProcessError:
+                    pass
+        self.assertFalse(worker.is_alive())
+        self.assertEqual([], failures)
+
     def test_timeout_clamps_to_remaining_job_budget_and_fails_closed_when_exhausted(self):
         hung_project = "test/A space/A.Tests.csproj"
         # 1. Remaining job budget (after teardown reserve) from CI_JOB_TIMEOUT_MINUTES + CI_JOB_STARTED_EPOCH clamps a larger per-project cap.

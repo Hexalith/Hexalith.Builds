@@ -87,7 +87,7 @@ internal static class CompositionTestFiles
         }
 
         string destinationManifest = Path.Combine(destinationRoot, "test", "fixtures", "module", "executable", Path.GetFileName(sourceManifest));
-        File.Copy(Path.Combine(root, "Hexalith.Builds.slnx"), Path.Combine(destinationRoot, "Hexalith.Builds.slnx"));
+        File.Copy(Path.Combine(root, "Hexalith.Builds.slnx"), Path.Combine(destinationRoot, "Hexalith.Builds.slnx"), overwrite: true);
         foreach (string relative in new[]
         {
             "artifacts/g4-fixture/bin/P0Fixture.Orders.Descriptor/P0Fixture.Orders.Descriptor.dll",

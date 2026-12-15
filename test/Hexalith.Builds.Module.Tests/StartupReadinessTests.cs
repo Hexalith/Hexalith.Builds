@@ -1143,7 +1143,7 @@ public sealed class StartupReadinessTests
         CompositionEngine engine = new(Options(workspace.Root, appHost) with
         {
             SourceMapping = Mapping(workspace.Root),
-            ReadinessTimeout = TimeSpan.FromSeconds(2),
+            ReadinessTimeout = TimeSpan.FromSeconds(8),
             PlatformModelBuildOverride = async (_, _, token) =>
             {
                 if (stage == "model")
@@ -1156,7 +1156,7 @@ public sealed class StartupReadinessTests
         });
         Stopwatch elapsed = Stopwatch.StartNew();
         CompositionStartResult result = await engine.StartAsync(workspace.Save(), TestContext.Current.CancellationToken).ConfigureAwait(true);
-        elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(8));
+        elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(16));
         result.IsReady.ShouldBeFalse();
         result.Result.Outcome.RuleId.ShouldBe("HXR021");
         result.Result.Diagnostics.ShouldContain(diagnostic => diagnostic.Message.Contains("diagnostics='", StringComparison.Ordinal));

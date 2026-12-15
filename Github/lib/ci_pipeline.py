@@ -22,6 +22,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 from typing import Any
 
@@ -184,6 +185,64 @@ def _job_budget_deadline(job_timeout_minutes: int | float | None = None, *,
     return time.monotonic() + usable_budget
 
 
+def _process_state(pid: int) -> str | None:
+    """Return the one-character /proc state, or None when the process is already gone."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as handle:
+            stat = handle.read()
+    except OSError:
+        return None
+    marker = stat.rfind(")")
+    if marker < 0 or marker + 2 >= len(stat):
+        return None
+    fields = stat[marker + 2:].split()
+    return fields[0] if fields else None
+
+
+def _reap_adopted_zombies(direct_pid: int) -> None:
+    """Collect exited adopted children so callers can observe that a kill finished.
+
+    The direct command is left for ``Popen.communicate``. A subreaper keeps every
+    other exited descendant as a zombie until this process waits for it, and .NET
+    ``HasExited`` stays false while that ``/proc`` entry exists.
+    """
+    if not sys.platform.startswith("linux"):
+        return
+    task_root = f"/proc/{os.getpid()}/task"
+    try:
+        threads = os.listdir(task_root)
+    except OSError:
+        return
+    seen: set[int] = set()
+    for tid in threads:
+        try:
+            with open(f"{task_root}/{tid}/children", encoding="ascii", errors="replace") as handle:
+                children = handle.read().split()
+        except OSError:
+            continue
+        for text in children:
+            if not text.isdigit():
+                continue
+            pid = int(text)
+            if pid == direct_pid or pid in seen:
+                continue
+            seen.add(pid)
+            if _process_state(pid) != "Z":
+                continue
+            try:
+                os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                pass
+
+
+def _reap_adopted_zombies_until(direct_pid: int, stop: threading.Event) -> None:
+    """Reap adopted zombies until bounded-command cleanup begins."""
+    while not stop.is_set():
+        _reap_adopted_zombies(direct_pid)
+        stop.wait(0.05)
+    _reap_adopted_zombies(direct_pid)
+
+
 def _stop_command_tree(process: subprocess.Popen) -> None:
     """Stop the private process group/tree and reap adopted descendants."""
     if os.name == "nt":
@@ -251,6 +310,8 @@ def run_command(arguments: list[str], root: Path, *, capture: bool = False,
     if sys.platform.startswith("linux"):
         # Linux subreaping lets us wait for adopted grandchildren after their
         # immediate parent exits; process-group signals alone leave orphan zombies.
+        # Those adopted exits are reaped while the command runs, so a killed
+        # orphan does not remain a zombie until this process itself exits.
         libc = ctypes.CDLL(None, use_errno=True)
         previous = ctypes.c_int()
         if (libc.prctl(37, ctypes.byref(previous), 0, 0, 0) != 0
@@ -259,6 +320,8 @@ def run_command(arguments: list[str], root: Path, *, capture: bool = False,
         previous_subreaper = previous.value
 
     process = None
+    reaper: threading.Thread | None = None
+    reaper_stop: threading.Event | None = None
     stdout, stderr = "", ""
     timeout_error: subprocess.TimeoutExpired | None = None
     popen_kwargs: dict[str, Any] = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
@@ -271,6 +334,14 @@ def run_command(arguments: list[str], root: Path, *, capture: bool = False,
                                        **popen_kwargs)
         except OSError as error:
             raise PipelineError(f"cannot execute {arguments[0]}: {error}") from error
+        if libc is not None:
+            reaper_stop = threading.Event()
+            reaper = threading.Thread(
+                target=_reap_adopted_zombies_until,
+                args=(process.pid, reaper_stop),
+                name="hexalith-ci-reaper",
+                daemon=True)
+            reaper.start()
         try:
             stdout, stderr = process.communicate(timeout=bounded_timeout)
         except subprocess.TimeoutExpired as error:
@@ -282,8 +353,13 @@ def run_command(arguments: list[str], root: Path, *, capture: bool = False,
         if hasattr(signal, "pthread_sigmask"):
             mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT, signal.SIGHUP})
         try:
+            if reaper_stop is not None:
+                reaper_stop.set()
+            if reaper is not None:
+                reaper.join()
             if process is not None:
                 _stop_command_tree(process)
+                _reap_adopted_zombies(process.pid)
                 for stream in (process.stdout, process.stderr):
                     if stream is not None:
                         stream.close()
