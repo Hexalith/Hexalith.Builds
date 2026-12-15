@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "0bcf17b775ea6aa7bb612e5f9e9efc38d690d5e9",
+  "generatedFromRevision": "5fda74cdd48852db2b824c99d927da157284ed75",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "d21a5edae4b93320f9c8bdc807dcfc83351ba43e987bee55fccfd1cd8f5482a7",
-  "catalogRawSha256": "204194ce173f48f95943cb06b7fae4773503acd69224ca6328d04deed6e483f6",
+  "catalogSha256": "ccc755deb002b6480b8414a259f98202507faa259783d025c7dee1133e773505",
+  "catalogRawSha256": "b1736b27c813b7bcda4344202fb141adee47654e0b8e5d0af1ead935cbebc16f",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-13T20:04:37.7267231+00:00",
+    "auditedAtUtc": "2026-12-15T11:50:39.3335450+00:00",
     "refreshedFamilies": [
       "hexalith-eventstore",
       "hexalith-folders",
@@ -184,7 +184,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "0bcf17b775ea6aa7bb612e5f9e9efc38d690d5e9",
+    "repositoryRevision": "5fda74cdd48852db2b824c99d927da157284ed75",
     "sha256": "2d17fa03de9f375337ffb1b669fd2c9870ac3ade6ee4d0fdac1997c297588015",
     "entries": [
       {
@@ -10846,8 +10846,8 @@
         "test/fixtures/module/executable/P0Fixture.Orders/P0Fixture.Orders.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-12-13T20:04:37.7267231+00:00",
-        "generatedFromRevision": "0bcf17b775ea6aa7bb612e5f9e9efc38d690d5e9",
+        "auditedAtUtc": "2026-12-15T11:50:39.3335450+00:00",
+        "generatedFromRevision": "5fda74cdd48852db2b824c99d927da157284ed75",
         "familySelectionSha256": "64977981cda22081f1783af3fe710fa23016b1555c425139fb5701360b84b1dc",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "e01e31edf195febafc6b464758fb03431e2108f66a89722d1968dda71046689a",
@@ -14294,8 +14294,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-12-14T22:56:05.1746008+00:00",
-        "generatedFromRevision": "bf09866930b5c47c65bfbbe640d26f9e7faf98b8",
+        "auditedAtUtc": "2026-12-15T11:50:39.3335450+00:00",
+        "generatedFromRevision": "5fda74cdd48852db2b824c99d927da157284ed75",
         "familySelectionSha256": "5f25bfe87b3660d01cd49ea8985d29099f90fb8f5756b2845e585441c2375cf6",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "283dc168ed432bd00c27152315a90cb0d4c83124ea77121d31cab81c04727eab",
@@ -15031,8 +15031,8 @@
         "test/fixtures/module/executable/P0Fixture.Ui/P0Fixture.Ui.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-12-14T22:55:57.5095707+00:00",
-        "generatedFromRevision": "d3baf8c8642a6dc07878f459367c99c889e64fb0",
+        "auditedAtUtc": "2026-12-15T11:50:39.3335450+00:00",
+        "generatedFromRevision": "5fda74cdd48852db2b824c99d927da157284ed75",
         "familySelectionSha256": "17e565f670a7c18d3372ebbff4abdfafb15819d41085924f0c22dfd1a6271bc6",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "027fc9ad254684cabd64e75587bdb24f01e7d8c018b655ede820cd276a39a572",
