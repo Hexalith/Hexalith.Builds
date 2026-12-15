@@ -44,6 +44,7 @@ ASSEMBLY_PROOF = "candidate-assembly.sha256"
 JOB_AUTHOR = "hexalith-private-validation-job"
 SIGNATURE = ".signature.p7s"
 TIMESTAMPER = "http://timestamp.digicert.com"
+COMMAND_TIMEOUT_SECONDS = 300
 
 
 class ValidationError(ValueError):
@@ -175,7 +176,8 @@ def stop_command_tree(process: subprocess.Popen) -> None:
         time.sleep(0.01)
 
 
-def run_command(arguments: list[str], root: Path, environment: dict[str, str], *, capture: bool = False) -> str:
+def run_command(arguments: list[str], root: Path, environment: dict[str, str], *,
+                capture: bool = False, timeout: float | None = None) -> str:
     """Use argv and contain/reap the command's process tree before returning."""
     # Linux subreaping lets us wait for forwarded grandchildren after their
     # immediate parent exits; process-group signals alone leave orphan zombies.
@@ -185,11 +187,16 @@ def run_command(arguments: list[str], root: Path, environment: dict[str, str], *
             or libc.prctl(36, 1, 0, 0, 0) != 0):
         raise OSError(ctypes.get_errno(), "cannot contain the command's forwarded children")
     process = None
+    stdout, stderr = "", ""
+    timeout_error: subprocess.TimeoutExpired | None = None
     try:
         process = subprocess.Popen(arguments, cwd=root, env=environment, text=True, start_new_session=True,
                                    stdout=subprocess.PIPE if capture else None,
                                    stderr=subprocess.PIPE if capture else None)
-        stdout, stderr = process.communicate()
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            timeout_error = error
     finally:
         # A second cancellation must not interrupt tree cleanup or restore the
         # subreaper state before all owned descendants have been observed gone.
@@ -205,11 +212,19 @@ def run_command(arguments: list[str], root: Path, environment: dict[str, str], *
             signal.pthread_sigmask(signal.SIG_SETMASK, mask)
             if restored != 0:
                 raise OSError(ctypes.get_errno(), "cannot restore command containment state")
+    label = " ".join(arguments[:3 if arguments[:2] == ["dotnet", "nuget"] else 2])
+    if timeout_error is not None:
+        if capture:
+            for chunk in (timeout_error.stdout, timeout_error.stderr):
+                if chunk:
+                    text = chunk.decode("utf-8", errors="replace") if isinstance(chunk, bytes) else chunk
+                    print(text, end="", file=sys.stderr)
+        raise ValidationError(f"{label} timed out after {timeout}s") from timeout_error
     if process.returncode:
         if capture:
             print(stdout, end="", file=sys.stderr)
             print(stderr, end="", file=sys.stderr)
-        raise ValidationError(f"{arguments[0]} {arguments[1]} failed ({process.returncode})")
+        raise ValidationError(f"{label} failed ({process.returncode})")
     return stdout if capture else ""
 
 
@@ -370,7 +385,7 @@ def sign_candidates(feed: Path, rows: list[dict], version: str, pfx: Path, finge
         run_command(["dotnet", "nuget", "sign", str(path), "--certificate-path", str(pfx),
                      "--hash-algorithm", "SHA256", "--allow-untrusted-root", "--timestamper", TIMESTAMPER,
                      "--timestamp-hash-algorithm", "SHA256", "--verbosity", "minimal"],
-                    feed.parent, environment, capture=True)
+                    feed.parent, environment, capture=True, timeout=COMMAND_TIMEOUT_SECONDS)
         authenticate_candidate(path, pfx.with_name("certificate.pem"), fingerprint, config, environment)
         signed = package_payload(path)
         if (set(signed) != set(payload) | {SIGNATURE}
@@ -388,9 +403,10 @@ def authenticate_candidate(path: Path, certificate: Path, fingerprint: str, conf
     # can also be warning NU3037. Job admission requires a currently valid
     # certificate as well as the exact authenticated package fingerprint.
     run_command(["openssl", "verify", "-trusted", str(certificate), "-check_ss_sig", str(certificate)],
-                path.parent.parent, environment, capture=True)
+                path.parent.parent, environment, capture=True, timeout=COMMAND_TIMEOUT_SECONDS)
     run_command(["dotnet", "nuget", "verify", str(path), "--all", "--certificate-fingerprint", fingerprint,
-                 "--configfile", str(config), "--verbosity", "minimal"], path.parent.parent, environment, capture=True)
+                 "--configfile", str(config), "--verbosity", "minimal"],
+                path.parent.parent, environment, capture=True, timeout=COMMAND_TIMEOUT_SECONDS)
 
 
 def consumer_config(destination: Path, feed: Path, rows: list[dict], base: Path, fingerprint: str, *,
@@ -570,10 +586,12 @@ def run(root: Path, contract_path: str, *, nuget_config: Path = NUGET_CONFIG,
         signing = dict(environment, DOTNET_CLI_HOME=str(scratch / "signing-cli-home"),
                        TMPDIR=str(signing_temp), TMP=str(signing_temp), TEMP=str(signing_temp))
         pfx, fingerprint = job_signer(scratch, signing)
-        config = scratch / "NuGet.Config"
-        consumer_config(config, feed, rows, nuget_config, fingerprint, exclusive=existing_feed is not None)
-        sign_candidates(feed, rows, version, pfx, fingerprint, config, signing)
-        shutil.rmtree(pfx.parent)
+        try:
+            config = scratch / "NuGet.Config"
+            consumer_config(config, feed, rows, nuget_config, fingerprint, exclusive=existing_feed is not None)
+            sign_candidates(feed, rows, version, pfx, fingerprint, config, signing)
+        finally:
+            shutil.rmtree(pfx.parent)
         frozen = fingerprints(feed)
         require_unchanged(feed, frozen, outputs)
         for number, (identity, assembly, source) in enumerate(consumers):

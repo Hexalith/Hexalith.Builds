@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -54,6 +56,27 @@ record = {"args":args, "cwd":str(cwd), "cache":os.environ.get("NUGET_PACKAGES"),
           "temps":{key:os.environ.get(key) for key in ("TMPDIR","TMP","TEMP")}}
 with (root / "commands.jsonl").open("a") as log:
     log.write(json.dumps(record)+"\n")
+def spawn_forwarded(pfx):
+    worker = r"""
+import json, os, pathlib, signal, sys
+root, pfx = map(pathlib.Path, sys.argv[1:])
+def terminating(_signum, _frame):
+    (root / "forwarded-child-termination.json").write_text(json.dumps({
+        "key_exists":pfx.is_file(), "scratch_exists":pfx.parent.parent.is_dir(),
+        "temp_exists":pathlib.Path(os.environ["TMPDIR"]).is_dir()}))
+signal.signal(signal.SIGTERM, terminating)
+signal.alarm(10)
+(root / "forwarded-child.json").write_text(json.dumps({
+    "pid":os.getpid(),"group":os.getpgrp(),"pfx":str(pfx),"signer":str(pfx.parent)}))
+while True:
+    signal.pause()
+"""
+    subprocess.Popen([sys.executable, "-S", "-c", worker, str(root), str(pfx)])
+    deadline=time.monotonic()+5
+    while not (root / "forwarded-child.json").exists():
+        assert time.monotonic()<deadline, "forwarded child did not become ready"
+        time.sleep(0.01)
+
 version = data.get("version", "2.3.4-preview.7")
 if args[0] == "nuget":
     private_temp=pathlib.Path(tempfile.gettempdir())
@@ -164,26 +187,12 @@ elif args[:2] == ["nuget", "sign"]:
     pfx=pathlib.Path(args[args.index("--certificate-path")+1])
     assert pfx.stat().st_mode & 0o777 == 0o600
     assert pfx.parent.stat().st_mode & 0o777 == 0o700
-    if data.get("terminate_signing"):
-        worker = r"""
-import json, os, pathlib, signal, sys
-root, pfx = map(pathlib.Path, sys.argv[1:])
-def terminating(_signum, _frame):
-    (root / "forwarded-child-termination.json").write_text(json.dumps({
-        "key_exists":pfx.is_file(), "scratch_exists":pfx.parent.parent.is_dir(),
-        "temp_exists":pathlib.Path(os.environ["TMPDIR"]).is_dir()}))
-signal.signal(signal.SIGTERM, terminating)
-signal.alarm(10)
-(root / "forwarded-child.json").write_text(json.dumps({"pid":os.getpid(),"group":os.getpgrp()}))
-while True:
-    signal.pause()
-"""
-        subprocess.Popen([sys.executable, "-c", worker, str(root), str(pfx)])
-        deadline=time.monotonic()+5
-        while not (root / "forwarded-child.json").exists():
-            assert time.monotonic()<deadline, "forwarded child did not become ready"
-            time.sleep(0.01)
-        os.kill(os.getppid(), signal.SIGTERM)
+    if data.get("terminate_signing") or data.get("stall_signing"):
+        spawn_forwarded(pfx)
+        if data.get("terminate_signing"):
+            os.kill(os.getppid(), signal.SIGTERM)
+        else:
+            signal.alarm(10)
         signal.pause()
     if not data.get("unsigned_candidate"):
         fingerprint=hashlib.sha256(pfx.read_bytes()).hexdigest().upper()
@@ -208,6 +217,10 @@ while True:
     if data.get("rewrite_output_during_signing"):
         next(root.glob("src/*/bin/Release/net11.0/*.dll")).write_bytes(b"changed original assembly")
 elif args[:2] == ["nuget", "verify"]:
+    if data.get("stall_verify"):
+        spawn_forwarded(cwd / "signer" / "signer.pfx")
+        signal.alarm(10)
+        signal.pause()
     try:
         with zipfile.ZipFile(args[2]) as archive:
             fingerprint=archive.read(".signature.p7s").decode()
@@ -542,7 +555,7 @@ sys.exit(31 if data.get("validator_failure") else 0)
         self.data["rewrite_output_during_signing"] = True
         self.assert_refused("existing Release assembly/symbol outputs changed")
 
-    def test_termination_during_signing_reaps_forwarded_child_before_removing_keys(self):
+    def enable_test_subreaper(self):
         # Adopt/reap a leaked fixture child on test failure too; a regression
         # must not leave an orphan behind in the test runner's environment.
         libc = RUNNER.ctypes.CDLL(None)
@@ -552,19 +565,23 @@ sys.exit(31 if data.get("validator_failure") else 0)
         self.addCleanup(libc.prctl, 36, previous.value, 0, 0, 0)
 
         def reap_fixture():
-            path = self.root / "forwarded-child.json"
-            if path.exists():
-                child = json.loads(path.read_text())["pid"]
-                try:
-                    os.kill(child, RUNNER.signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                try:
-                    os.waitpid(child, 0)
-                except ChildProcessError:
-                    pass
+            for name in ("forwarded-child.json", "direct-child.json"):
+                path = self.root / name
+                if path.exists():
+                    child = json.loads(path.read_text())["pid"]
+                    try:
+                        os.kill(child, RUNNER.signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        os.waitpid(child, 0)
+                    except ChildProcessError:
+                        pass
 
         self.addCleanup(reap_fixture)
+
+    def test_termination_during_signing_reaps_forwarded_child_before_removing_keys(self):
+        self.enable_test_subreaper()
         self.data["terminate_signing"] = True
         result = self.invoke()
         self.assertEqual(result.returncode, 143, result.stderr)
@@ -578,6 +595,102 @@ sys.exit(31 if data.get("validator_failure") else 0)
             os.kill(forwarded["pid"], 0)
         self.assertEqual(json.loads((self.root / "forwarded-child-termination.json").read_text()),
                          {"key_exists": True, "scratch_exists": True, "temp_exists": True})
+
+    def test_run_command_timeout_raises_validation_error_and_reaps_forwarded_child(self):
+        self.enable_test_subreaper()
+        parent_script = r"""
+import json, os, pathlib, signal, subprocess, sys, time
+root = pathlib.Path(sys.argv[1])
+worker = r'''
+import json, os, pathlib, signal, sys
+root = pathlib.Path(sys.argv[1])
+def terminating(_signum, _frame):
+    (root / "forwarded-child-termination.json").write_text(json.dumps({"received": _signum}))
+signal.signal(signal.SIGTERM, terminating)
+signal.alarm(10)
+(root / "forwarded-child.json").write_text(json.dumps({"pid": os.getpid(), "group": os.getpgrp()}))
+while True:
+    signal.pause()
+'''
+(root / "direct-child.json").write_text(json.dumps({"pid": os.getpid()}))
+print("partial-stdout", flush=True)
+print("partial-stderr", file=sys.stderr, flush=True)
+subprocess.Popen([sys.executable, "-S", "-c", worker, str(root)])
+deadline = time.monotonic() + 5
+while not (root / "forwarded-child.json").exists():
+    assert time.monotonic() < deadline, "forwarded child did not become ready"
+    time.sleep(0.01)
+signal.alarm(10)
+signal.pause()
+"""
+        captured_stderr = io.StringIO()
+        with contextlib.redirect_stderr(captured_stderr):
+            with self.assertRaisesRegex(RUNNER.ValidationError, r"-c timed out after 0\.5s"):
+                RUNNER.run_command([sys.executable, "-c", parent_script, str(self.root)],
+                                   self.root, self.environment, capture=True, timeout=0.5)
+        self.assertIn("partial-stdout", captured_stderr.getvalue())
+        self.assertIn("partial-stderr", captured_stderr.getvalue())
+        direct = json.loads((self.root / "direct-child.json").read_text())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(direct["pid"], 0)
+        forwarded = json.loads((self.root / "forwarded-child.json").read_text())
+        self.assertEqual(forwarded["group"], direct["pid"])
+        with self.assertRaises(ProcessLookupError):
+            os.kill(forwarded["pid"], 0)
+        self.assertEqual(json.loads((self.root / "forwarded-child-termination.json").read_text()),
+                         {"received": int(RUNNER.signal.SIGTERM)})
+
+    def test_signing_timeout_reaps_forwarded_child_and_removes_keys(self):
+        self.assertEqual(RUNNER.COMMAND_TIMEOUT_SECONDS, 300)
+        self.enable_test_subreaper()
+        self.data["stall_signing"] = True
+        (self.root / "contract.json").write_text(json.dumps(self.contract))
+        (self.root / "packages.json").write_text(json.dumps(self.manifest))
+        (self.root / "sdk.json").write_text(json.dumps(self.data))
+        with (patch.object(RUNNER, "COMMAND_TIMEOUT_SECONDS", 0.5),
+              patch.dict(os.environ, self.environment, clear=True),
+              patch.object(RUNNER.tempfile, "tempdir", str(self.scratch))):
+            with self.assertRaisesRegex(RUNNER.ValidationError, r"dotnet nuget sign timed out after 0\.5s"):
+                RUNNER.run(self.root, "contract.json")
+        self.assertFalse(list(self.scratch.glob("hexalith-product-validation-*")), "scratch leaked on timeout")
+        child = next(item["pid"] for item in self.commands() if item["args"][:2] == ["nuget", "sign"])
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child, 0)
+        forwarded = json.loads((self.root / "forwarded-child.json").read_text())
+        self.assertEqual(forwarded["group"], child)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(forwarded["pid"], 0)
+        self.assertFalse(Path(forwarded["pfx"]).exists(), "temporary PFX leaked on signing timeout")
+        self.assertFalse(Path(forwarded["signer"]).exists(), "signer key directory leaked on signing timeout")
+        self.assertEqual(json.loads((self.root / "forwarded-child-termination.json").read_text()),
+                         {"key_exists": True, "scratch_exists": True, "temp_exists": True})
+        self.assertFalse(any(item["args"][:2] == ["nuget", "verify"] or item["args"][0] == "restore"
+                             for item in self.commands()))
+
+    def test_authenticate_candidate_timeout_reaps_forwarded_child_and_removes_keys(self):
+        self.enable_test_subreaper()
+        self.data["stall_verify"] = True
+        (self.root / "contract.json").write_text(json.dumps(self.contract))
+        (self.root / "packages.json").write_text(json.dumps(self.manifest))
+        (self.root / "sdk.json").write_text(json.dumps(self.data))
+        with (patch.object(RUNNER, "COMMAND_TIMEOUT_SECONDS", 0.5),
+              patch.dict(os.environ, self.environment, clear=True),
+              patch.object(RUNNER.tempfile, "tempdir", str(self.scratch))):
+            with self.assertRaisesRegex(RUNNER.ValidationError, r"dotnet nuget verify timed out after 0\.5s"):
+                RUNNER.run(self.root, "contract.json")
+        self.assertFalse(list(self.scratch.glob("hexalith-product-validation-*")), "scratch leaked on timeout")
+        child = next(item["pid"] for item in self.commands() if item["args"][:2] == ["nuget", "verify"])
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child, 0)
+        forwarded = json.loads((self.root / "forwarded-child.json").read_text())
+        self.assertEqual(forwarded["group"], child)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(forwarded["pid"], 0)
+        self.assertFalse(Path(forwarded["pfx"]).exists(), "temporary PFX leaked on verify timeout")
+        self.assertFalse(Path(forwarded["signer"]).exists(), "signer key directory leaked on verify timeout")
+        self.assertEqual(json.loads((self.root / "forwarded-child-termination.json").read_text()),
+                         {"key_exists": True, "scratch_exists": True, "temp_exists": True})
+        self.assertFalse(any(item["args"][0] == "restore" for item in self.commands()))
 
     def test_missing_consumer_refuses_before_any_sdk_command(self):
         self.contract["consumers"].pop(self.ids[0])

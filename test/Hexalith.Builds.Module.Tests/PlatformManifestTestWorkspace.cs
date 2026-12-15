@@ -19,8 +19,17 @@ internal sealed class PlatformManifestTestWorkspace : IDisposable
 
     /// <summary>Initializes a new instance of the <see cref="PlatformManifestTestWorkspace"/> class.</summary>
     public PlatformManifestTestWorkspace()
+        : this(CompositionTestFiles.CreateDirectory())
     {
-        Root = CompositionTestFiles.CreateDirectory();
+    }
+
+    private PlatformManifestTestWorkspace(string root)
+    {
+        Root = root;
+
+        // Isolate the workspace from any enclosing Git repository or solution above TMPDIR
+        // without creating a fake .git marker that would trip WorkspaceRootResolver.HasGitMarker.
+        File.WriteAllText(Path.Combine(Root, "Hexalith.Builds.slnx"), "<Solution />");
         File.WriteAllText(Path.Combine(Root, "README.md"), "Validation must never execute this file.");
         Document = JsonNode.Parse(File.ReadAllText(Path.Combine(RepositoryRoot, "test/fixtures/module/platform/valid.json")))!.AsObject();
     }
@@ -87,6 +96,19 @@ internal sealed class PlatformManifestTestWorkspace : IDisposable
 
     /// <summary>Removes the isolated workspace.</summary>
     public void Dispose() => Directory.Delete(Root, true);
+
+    /// <summary>
+    /// Creates an isolated workspace beneath an explicit parent directory.
+    /// </summary>
+    /// <param name="parentDirectory">The parent directory that hosts the isolated workspace.</param>
+    /// <returns>The initialized isolated workspace.</returns>
+    internal static PlatformManifestTestWorkspace CreateUnder(string parentDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(parentDirectory);
+        string root = Path.Combine(parentDirectory, "hexalith-g4-unit-" + Guid.NewGuid().ToString("N"));
+        _ = Directory.CreateDirectory(root);
+        return new PlatformManifestTestWorkspace(root);
+    }
 
     /// <summary>Opens a FIFO for the callback so validation observes a non-seekable manifest.</summary>
     /// <param name="validate">The callback that receives the FIFO path.</param>

@@ -6,6 +6,7 @@
 namespace Hexalith.Builds.Tooling.Runtime;
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 
 /// <summary>
@@ -24,6 +25,12 @@ public sealed class CompositionRunResourceScanner(string dockerCommand)
 
     /// <summary>Gets a test-only observation after an owned process identity has been discovered.</summary>
     internal Action<int>? ProcessMatchedOverride { get; init; }
+
+    /// <summary>Gets the Linux procfs root directory used for process discovery.</summary>
+    internal string LinuxProcRoot { get; init; } = "/proc";
+
+    /// <summary>Gets an optional reader for Linux process environment files used in deterministic discovery tests.</summary>
+    internal Func<string, byte[]>? LinuxEnvironmentReaderOverride { get; init; }
 
     private Dictionary<int, long> PreexistingProcessStarts { get; init; } = [];
 
@@ -132,6 +139,71 @@ public sealed class CompositionRunResourceScanner(string dockerCommand)
     internal static bool WasRunningBefore(int processId, Dictionary<int, long> baseline) =>
         baseline.TryGetValue(processId, out long started) && ProcessStartTicks(processId) == started;
 
+    /// <summary>Parses the four Linux procfs status UID fields (Real, Effective, Saved, and FS).</summary>
+    /// <param name="statusLines">The lines read from a Linux <c>/proc/&lt;pid&gt;/status</c> or <c>/proc/self/status</c> file.</param>
+    /// <returns>The four parsed UID values when exactly one well-formed <c>Uid:</c> line is present; otherwise <see langword="null"/>.</returns>
+    internal static IReadOnlyList<uint>? TryParseStatusUids(IEnumerable<string> statusLines)
+    {
+        uint[]? parsed = null;
+        foreach (string line in statusLines)
+        {
+            if (!line.StartsWith("Uid:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (parsed is not null || line.Length <= 4 || (line[4] != '\t' && line[4] != ' '))
+            {
+                return null;
+            }
+
+            string[] fields = line[4..].Split(['\t', ' '], StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length != 4)
+            {
+                return null;
+            }
+
+            uint[] values = new uint[4];
+            for (int index = 0; index < 4; index++)
+            {
+                if (!uint.TryParse(fields[index], NumberStyles.None, CultureInfo.InvariantCulture, out values[index]))
+                {
+                    return null;
+                }
+            }
+
+            parsed = values;
+        }
+
+        return parsed;
+    }
+
+    /// <summary>Checks whether two four-field Linux UID sets are completely disjoint.</summary>
+    /// <param name="currentUids">The current process's Real, Effective, Saved, and FS UIDs.</param>
+    /// <param name="targetUids">The target process's Real, Effective, Saved, and FS UIDs.</param>
+    /// <returns><see langword="true"/> only when both sets have four entries and share no UID.</returns>
+    internal static bool HasNoMatchingUid(IReadOnlyList<uint> currentUids, IReadOnlyList<uint> targetUids)
+    {
+        if (currentUids.Count != 4 || targetUids.Count != 4)
+        {
+            return false;
+        }
+
+        for (int targetIndex = 0; targetIndex < 4; targetIndex++)
+        {
+            uint targetUid = targetUids[targetIndex];
+            for (int currentIndex = 0; currentIndex < 4; currentIndex++)
+            {
+                if (currentUids[currentIndex] == targetUid)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Lists only processes tagged with a run identity, such as an attached run's children.</summary>
     /// <param name="runId">The run identity carried by the process environment tag.</param>
     /// <param name="cancellationToken">The scan allowance.</param>
@@ -142,7 +214,80 @@ public sealed class CompositionRunResourceScanner(string dockerCommand)
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         _ = CompositionRunPlanFactory.IsRunId(runId) ? runId : throw new ArgumentException("The run identity must be 32 lowercase hexadecimal characters.", nameof(runId));
         return ProcessDiscoveryOverride?.Invoke(runId, cancellationToken)
-            ?? (OperatingSystem.IsLinux() ? FindProcesses(runId, ProcessEnvironmentVariable, PreexistingProcessStarts, ProcessMatchedOverride, cancellationToken) : CompositionProcessEnvironmentReader.Find(runId, cancellationToken, ProcessEnvironmentVariable, PreexistingProcessStarts));
+            ?? (OperatingSystem.IsLinux() ? FindLinuxProcesses(runId, cancellationToken) : CompositionProcessEnvironmentReader.Find(runId, cancellationToken, ProcessEnvironmentVariable, PreexistingProcessStarts));
+    }
+
+    /// <summary>Scans a Linux procfs directory tree for processes tagged with a run identity.</summary>
+    /// <param name="runId">The run identity carried by the process environment tag.</param>
+    /// <param name="cancellationToken">The scan allowance.</param>
+    /// <returns>The tagged processes and whether absence is verified.</returns>
+    internal (IReadOnlyList<int> ProcessIds, bool Verified) FindLinuxProcesses(string runId, CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(LinuxProcRoot))
+        {
+            return ([], false);
+        }
+
+        Func<string, byte[]> readEnvironment = LinuxEnvironmentReaderOverride ?? File.ReadAllBytes;
+        byte[] tag = Encoding.ASCII.GetBytes(ProcessEnvironmentVariable + "=" + runId);
+        int self = Environment.ProcessId;
+        List<int> matches = [];
+        bool verified = true;
+        IReadOnlyList<uint>? currentUids = null;
+        bool currentUidsLoaded = false;
+        foreach (string directory in Directory.EnumerateDirectories(LinuxProcRoot))
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return ([.. matches.Order()], false);
+            }
+
+            if (!int.TryParse(Path.GetFileName(directory), NumberStyles.None, CultureInfo.InvariantCulture, out int processId) || processId == self)
+            {
+                continue;
+            }
+
+            try
+            {
+                byte[] environment = readEnvironment(Path.Combine(directory, "environ"));
+                if (ContainsEntry(environment, tag))
+                {
+                    matches.Add(processId);
+                    ProcessMatchedOverride?.Invoke(processId);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                if (ProcessEnvironmentVariable == CompositionEnvironment.RunId)
+                {
+                    // Preserve the established owner scanner behavior for inaccessible foreign processes.
+                    continue;
+                }
+
+                if (WasRunningBefore(processId, PreexistingProcessStarts))
+                {
+                    // A process that predates the private tag cannot have inherited this native execution's identity.
+                    continue;
+                }
+
+                if (exception is UnauthorizedAccessException)
+                {
+                    if (!IsUnrelatedOrZombieLinuxProcess(directory, LinuxProcRoot, ref currentUids, ref currentUidsLoaded))
+                    {
+                        verified = false;
+                    }
+
+                    continue;
+                }
+
+                if (!IsExitedOrZombieLinuxProcess(directory))
+                {
+                    verified = false;
+                }
+            }
+        }
+
+        return ([.. matches.Order()], verified && !cancellationToken.IsCancellationRequested);
     }
 
     /// <summary>Kills processes tagged with a run identity with bounded retries, never touching other runs.</summary>
@@ -180,69 +325,60 @@ public sealed class CompositionRunResourceScanner(string dockerCommand)
         return (remaining, verified);
     }
 
-    private static (IReadOnlyList<int> ProcessIds, bool Verified) FindProcesses(string runId, string environmentVariable, Dictionary<int, long> preexistingProcessStarts, Action<int>? onMatched, CancellationToken cancellationToken)
+    private static bool IsUnrelatedOrZombieLinuxProcess(string processDirectory, string procRoot, ref IReadOnlyList<uint>? currentUids, ref bool currentUidsLoaded)
     {
-        if (!OperatingSystem.IsLinux() || !Directory.Exists("/proc"))
+        string[] status;
+        try
         {
-            return ([], false);
+            status = File.ReadAllLines(Path.Combine(processDirectory, "status"));
+        }
+        catch (Exception readFailure) when (readFailure is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
 
-        byte[] tag = Encoding.ASCII.GetBytes(environmentVariable + "=" + runId);
-        int self = Environment.ProcessId;
-        List<int> matches = [];
-        bool verified = true;
-        foreach (string directory in Directory.EnumerateDirectories("/proc"))
+        if (IsZombieStatus(status))
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return ([.. matches.Order()], false);
-            }
-
-            if (!int.TryParse(Path.GetFileName(directory), out int processId) || processId == self)
-            {
-                continue;
-            }
-
-            try
-            {
-                byte[] environment = File.ReadAllBytes(Path.Combine(directory, "environ"));
-                if (ContainsEntry(environment, tag))
-                {
-                    matches.Add(processId);
-                    onMatched?.Invoke(processId);
-                }
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                if (environmentVariable == CompositionEnvironment.RunId)
-                {
-                    // Preserve the established owner scanner behavior for inaccessible foreign processes.
-                    continue;
-                }
-
-                if (WasRunningBefore(processId, preexistingProcessStarts))
-                {
-                    // A process that predates the private tag cannot have inherited this native execution's identity.
-                    continue;
-                }
-
-                try
-                {
-                    string[] status = File.ReadAllLines(Path.Combine(directory, "status"));
-                    bool zombie = status.Any(line => line.StartsWith("State:", StringComparison.Ordinal) && line.Contains("Z (zombie)", StringComparison.Ordinal));
-                    if (!zombie)
-                    {
-                        verified = false;
-                    }
-                }
-                catch (Exception readFailure) when (readFailure is IOException or UnauthorizedAccessException)
-                {
-                    verified &= !Directory.Exists(directory);
-                }
-            }
+            return true;
         }
 
-        return ([.. matches.Order()], verified && !cancellationToken.IsCancellationRequested);
+        if (!currentUidsLoaded)
+        {
+            currentUidsLoaded = true;
+            currentUids = TryReadStatusUids(Path.Combine(procRoot, "self", "status"));
+        }
+
+        return currentUids is not null
+            && TryParseStatusUids(status) is { } targetUids
+            && HasNoMatchingUid(currentUids, targetUids);
+    }
+
+    private static bool IsExitedOrZombieLinuxProcess(string processDirectory)
+    {
+        try
+        {
+            string[] status = File.ReadAllLines(Path.Combine(processDirectory, "status"));
+            return IsZombieStatus(status);
+        }
+        catch (Exception readFailure) when (readFailure is IOException or UnauthorizedAccessException)
+        {
+            return !Directory.Exists(processDirectory);
+        }
+    }
+
+    private static bool IsZombieStatus(string[] status) =>
+        status.Any(line => line.StartsWith("State:", StringComparison.Ordinal) && line.Contains("Z (zombie)", StringComparison.Ordinal));
+
+    private static IReadOnlyList<uint>? TryReadStatusUids(string statusPath)
+    {
+        try
+        {
+            return TryParseStatusUids(File.ReadAllLines(statusPath));
+        }
+        catch (Exception readFailure) when (readFailure is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private static long? ProcessStartTicks(int processId)

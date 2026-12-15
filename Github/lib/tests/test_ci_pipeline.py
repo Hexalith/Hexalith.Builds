@@ -1068,9 +1068,38 @@ while True:
         result = self.invoke()
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         commands = self.commands()
-        self.assertEqual([str(self.root / "Fixture.slnx"), additional], [call[1] for call in commands if call[0] == "restore"])
-        self.assertEqual([str(self.root / "Fixture.slnx"), additional], [call[1] for call in commands if call[0] == "build"])
+        self.assertEqual([str(self.root / "Fixture.slnx"), str(self.root / additional)],
+                         [call[1] for call in commands if call[0] == "restore"])
+        self.assertEqual([str(self.root / "Fixture.slnx"), str(self.root / additional)],
+                         [call[1] for call in commands if call[0] == "build"])
         self.assertIn(additional, [call[2] for call in commands if call[0] == "test"])
+
+    def test_leading_dash_additional_test_project_is_passed_as_an_absolute_path(self):
+        additional = "-extra.csproj"
+        project = self.root / additional
+        project.write_text("<Project />")
+        self.data["projects"][additional] = True
+        self.document["tests"]["additional"] = [additional]
+        self.data["outside_solution"] = [additional]
+        result = self.invoke()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        commands = self.commands()
+        self.assertEqual([["restore", str(self.root / "Fixture.slnx")],
+                          ["build", str(self.root / "Fixture.slnx")],
+                          ["restore", str(project)],
+                          ["build", str(project)]],
+                         [call[:2] for call in commands if call[0] in {"restore", "build"}])
+
+    def test_missing_additional_test_project_raises_pipeline_error(self):
+        missing = "outside/Missing.Tests.csproj"
+        self.document["tests"]["additional"] = [missing]
+        prepared = PIPE.PreparedConfig(self.root, self.root, self.document, "Fixture.slnx", "global.json", ())
+        with (mock.patch.object(PIPE, "run_command") as run_mock,
+              mock.patch.object(PIPE, "solution_projects", return_value=())):
+            with self.assertRaises(PIPE.PipelineError) as raised:
+                PIPE.restore_and_build(prepared)
+        self.assertEqual(f"additional test project does not exist: {missing}", str(raised.exception))
+        self.assertEqual(["restore", "build"], [call.args[0][1] for call in run_mock.call_args_list])
 
     def test_additional_library_cannot_masquerade_as_a_test(self):
         self.document["tests"]["additional"] = ["src/Ordinary.csproj"]

@@ -45,6 +45,10 @@ public sealed class AttachedSuiteExecutionTests
             (root / ('reported-' + run)).write_text('reported')
         while not (root / ('release-' + run)).exists() and not (root / 'release-all').exists():
             time.sleep(0.02)
+        if (root / 'tamper-routing-once').exists():
+            (root / 'tamper-routing-once').unlink()
+            plan_doc = json.loads(pathlib.Path(os.environ['HEXALITH_G4_PLAN_PATH']).read_text())
+            (pathlib.Path(plan_doc['workspace']) / 'platform-components' / (plan_doc['environmentId'] + '-catalog') / 'catalog.json').write_text('{"tamperedByAttached":true}')
         pathlib.Path(report).write_text(passing)
         raise SystemExit(1 if (root / 'fail-all').exists() else 0)
         """;
@@ -123,6 +127,40 @@ public sealed class AttachedSuiteExecutionTests
         {
             ExitCiContext(previous);
         }
+    }
+
+    /// <summary>When a first attached suite tampers with owner routing proofs, a second attached suite on the same owner fails closed with HXT008 before launching its child.</summary>
+    /// <returns>The two-attachment immutable owner-baseline assertions.</returns>
+    [Fact]
+    public async Task SecondAttachedSuiteFailsClosedBeforeLaunchAfterFirstTampersOwnerRoutingProofsAsync()
+    {
+        using PlatformManifestTestWorkspace workspace = new();
+        Release(workspace, "all");
+        await File.WriteAllTextAsync(Path.Combine(workspace.Root, "tamper-routing-once"), "tamper", TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Owner owner = await Owner.StartAsync(workspace, TestContext.Current.CancellationToken, routing: true).ConfigureAwait(true);
+        await using System.Runtime.CompilerServices.ConfiguredAsyncDisposable ownerLifetime = owner.ConfigureAwait(true);
+        string catalogPath = Path.Combine(owner.Session!.Plan.Workspace, "platform-components", owner.Session.Plan.EnvironmentId + "-catalog", "catalog.json");
+        byte[] originalCatalog = await File.ReadAllBytesAsync(catalogPath, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        (int firstExit, JsonElement firstOutput) = await owner.AttachAsync([], TestContext.Current.CancellationToken).ConfigureAwait(true);
+        firstExit.ShouldBe((int)ToolExitCode.EvidenceSchemaOrPolicy, firstOutput.GetRawText());
+        firstOutput.GetProperty("outcome").GetProperty("ruleId").GetString().ShouldBe("HXT008");
+        string firstRunId = firstOutput.GetProperty("runId").GetString().ShouldNotBeNull();
+        _ = AssertAttachedResult(owner, firstRunId, "failed", "test-failure", "terminal-outcome");
+        File.Exists(Path.Combine(workspace.Root, "started-" + firstRunId)).ShouldBeTrue();
+        (await File.ReadAllBytesAsync(Path.Combine(owner.Options.StateDirectory, "diagnostics", firstRunId, "routing-catalog", "catalog.json"), TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(originalCatalog);
+        (await File.ReadAllTextAsync(catalogPath, TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe("{\"tamperedByAttached\":true}");
+
+        (int secondExit, JsonElement secondOutput) = await owner.AttachAsync([], TestContext.Current.CancellationToken).ConfigureAwait(true);
+        secondExit.ShouldBe((int)ToolExitCode.EvidenceSchemaOrPolicy, secondOutput.GetRawText());
+        secondOutput.GetProperty("outcome").GetProperty("ruleId").GetString().ShouldBe("HXT008");
+        string secondRunId = secondOutput.GetProperty("runId").GetString().ShouldNotBeNull();
+        _ = AssertAttachedResult(owner, secondRunId, "failed", "startup-failure", "terminal-outcome");
+        File.Exists(Path.Combine(workspace.Root, "started-" + secondRunId)).ShouldBeFalse("The second attached child must not launch after owner routing proofs drifted.");
+        (await File.ReadAllBytesAsync(Path.Combine(owner.Options.StateDirectory, "diagnostics", secondRunId, "routing-catalog", "catalog.json"), TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(originalCatalog);
+
+        Release(workspace, "owner");
+        (await owner.Running.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(0, owner.Output.ToString());
     }
 
     /// <summary>An attached failure fails only that run; a local owner retains its environment while CI never retains.</summary>

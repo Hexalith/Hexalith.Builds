@@ -482,6 +482,421 @@ public sealed class CompositionCatalogPackageViewTests
         }
     }
 
+    /// <summary>Unmaterialized default package lookups evaluate real-catalog default conditions and exclude consumer-only entries.</summary>
+    [Fact]
+    public void UnmaterializedOwningCatalogExcludesConditionalPackages()
+    {
+        string root = Directory.CreateTempSubdirectory("catalog-unmaterialized-conditional-").FullName;
+        try
+        {
+            string catalog = Path.Combine(root, "references", "Hexalith.Builds", "Props", "Directory.Packages.props");
+            _ = Directory.CreateDirectory(Path.GetDirectoryName(catalog)!);
+            File.Copy(Path.Combine(CompositionTestFiles.RepositoryRoot(), "Props", "Directory.Packages.props"), catalog);
+            SourceMapping mapping = new(WorkspaceMode.Package, root, "Hexalith.Platform", [], false);
+            CompositionDeclarationOptions options = new(mapping, []);
+            XDocument document = XDocument.Load(catalog);
+            string expectedApplications = document.Root!
+                .Elements("ItemGroup")
+                .Where(group => string.IsNullOrWhiteSpace(group.Attribute("Condition")?.Value))
+                .Elements("PackageVersion")
+                .Single(element => element.Attribute("Include")?.Value == "Hexalith.Applications")
+                .Attribute("Version")!.Value.Trim();
+            string expectedTenants = document.Root
+                .Elements("PropertyGroup")
+                .Elements("HexalithTenantsVersion")
+                .Single()
+                .Value.Trim();
+            string expectedEventStore = document.Root
+                .Elements("PropertyGroup")
+                .Elements("HexalithEventStoreVersion")
+                .Single()
+                .Value.Trim();
+            string expectedMsBuild = document.Root
+                .Elements("ItemGroup")
+                .Elements("PackageVersion")
+                .Single(element => element.Attribute("Include")?.Value == "Microsoft.Build")
+                .Attribute("Version")!.Value.Trim();
+            string expectedMsBuildFramework = document.Root
+                .Elements("ItemGroup")
+                .Elements("PackageVersion")
+                .Single(element => element.Attribute("Include")?.Value == "Microsoft.Build.Framework")
+                .Attribute("Version")!.Value.Trim();
+            string expectedMsBuildLocator = document.Root
+                .Elements("ItemGroup")
+                .Elements("PackageVersion")
+                .Single(element => element.Attribute("Include")?.Value == "Microsoft.Build.Locator")
+                .Attribute("Version")!.Value.Trim();
+
+            options.CatalogPackageVersion("Hexalith.Platform.TestExtension", "probe").ShouldBeNull();
+            options.CatalogPackageVersion("Hexalith.Applications", "probe").ShouldBe(expectedApplications);
+            options.CatalogPackageVersion("Hexalith.Tenants.Server", "probe").ShouldBe(expectedTenants);
+            options.CatalogPackageVersion("Hexalith.EventStore.Contracts", "probe").ShouldBe(expectedEventStore);
+            options.CatalogPackageVersion("Microsoft.Build", "probe").ShouldBe(expectedMsBuild);
+            options.CatalogPackageVersion("Microsoft.Build.Framework", "probe").ShouldBe(expectedMsBuildFramework);
+            options.CatalogPackageVersion("Microsoft.Build.Locator", "probe").ShouldBe(expectedMsBuildLocator);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    /// <summary>Unmaterialized default package lookups ignore conditional package entries and conditioned ancestors.</summary>
+    /// <param name="catalogXml">The synthetic catalog XML without unconditional entries for the probed package.</param>
+    [Theory]
+    [InlineData("""
+        <Project>
+          <ItemGroup Condition="'$(MSBuildProjectName)' == 'Hexalith.Platform.EventStoreHost'">
+            <PackageVersion Include="Package.Probe" Version="2.2.5" />
+          </ItemGroup>
+        </Project>
+        """)]
+    [InlineData("""
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="2.2.5" Condition="'$(Consumer)' == 'legacy'" />
+          </ItemGroup>
+        </Project>
+        """)]
+    [InlineData("""
+        <Project Condition="'$(Consumer)' == 'legacy'">
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="2.2.5" />
+          </ItemGroup>
+        </Project>
+        """)]
+    [InlineData("""
+        <Project>
+          <Choose>
+            <When Condition="'$(Consumer)' == 'legacy'">
+              <ItemGroup>
+                <PackageVersion Include="Package.Probe" Version="2.2.5" />
+              </ItemGroup>
+            </When>
+          </Choose>
+        </Project>
+        """)]
+    [InlineData("""
+        <Project>
+          <Target Name="Unexecuted">
+            <ItemGroup>
+              <PackageVersion Include="Package.Probe" Version="2.2.5" />
+            </ItemGroup>
+          </Target>
+        </Project>
+        """)]
+    public void UnmaterializedPackageLookupExcludesConditionalEntries(string catalogXml)
+    {
+        string root = Directory.CreateTempSubdirectory("catalog-conditional-package-").FullName;
+        try
+        {
+            CompositionDeclarationOptions options = UnmaterializedCatalogOptions(root, catalogXml);
+            options.CatalogPackageVersion("Package.Probe", "probe").ShouldBeNull();
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    /// <summary>Unmaterialized default package lookups resolve unconditional entries alongside conditional views.</summary>
+    /// <param name="catalogXml">The synthetic catalog XML combining conditional and unconditional entries.</param>
+    /// <param name="expected">The expected unconditional package version.</param>
+    [Theory]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup Condition="'$(MSBuildProjectName)' == 'Hexalith.Platform.EventStoreHost'">
+            <PackageVersion Include="Package.Probe" Version="2.2.5" />
+          </ItemGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" />
+          </ItemGroup>
+          <ItemGroup Condition="'$(MSBuildProjectName)' == 'Hexalith.Platform.EventStoreHost'">
+            <PackageVersion Include="Package.Probe" Version="2.2.5" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    [InlineData(
+        """
+        <Project>
+          <PropertyGroup>
+            <ProbeVersion Condition="'$(Consumer)' == 'legacy'">7.0.7</ProbeVersion>
+            <ProbeVersion Condition="'$(ProbeVersion)' == ''">8.0.1</ProbeVersion>
+          </PropertyGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="2.2.5" Condition="'$(Consumer)' == 'legacy'" />
+            <PackageVersion Include="Package.Probe" Version="$(ProbeVersion)" />
+          </ItemGroup>
+        </Project>
+        """,
+        "8.0.1")]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup Condition="   ">
+            <PackageVersion Include="Package.Probe" Version="1.2.3" Condition=" " />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.2.3")]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup Condition="'$(MSBuildProjectName)' == 'Hexalith.Platform.EventStoreHost'">
+            <PackageVersion Include="Package.Conditional" Version="2.2.5" />
+          </ItemGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    public void UnmaterializedPackageLookupResolvesUnconditionalEntryAlongsideConditionalViews(string catalogXml, string expected)
+    {
+        string root = Directory.CreateTempSubdirectory("catalog-unconditional-package-").FullName;
+        try
+        {
+            CompositionDeclarationOptions options = UnmaterializedCatalogOptions(root, catalogXml);
+            options.CatalogPackageVersion("Package.Probe", "probe").ShouldBe(expected);
+            options.CatalogPackageVersion("Package.Conditional", "probe").ShouldBeNull();
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    /// <summary>Unmaterialized default package lookups evaluate bounded MSBuild conditions and fail closed on unsupported syntax.</summary>
+    /// <param name="catalogXml">The synthetic catalog XML with default-view or unsupported conditions.</param>
+    /// <param name="expected">The expected resolved version, or null when excluded.</param>
+    [Theory]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="false or true and false" />
+          </ItemGroup>
+        </Project>
+        """,
+        null)]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="true or false and false" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="(true or false) and false" />
+          </ItemGroup>
+        </Project>
+        """,
+        null)]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="!(false or 'abc' != 'ABC') and True" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    [InlineData(
+        """
+        <Project>
+          <PropertyGroup>
+            <HostName>Hexalith.Works.Host</HostName>
+          </PropertyGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="$(HostName.StartsWith('Hexalith.Works')) and $(HostName.EndsWith('.Host')) and $(HostName.Equals('hexalith.works.host', System.StringComparison.OrdinalIgnoreCase))" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    [InlineData(
+        """
+        <Project>
+          <PropertyGroup>
+            <HostName>Hexalith.Works.Host</HostName>
+          </PropertyGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="$(HostName.Equals('hexalith.works.host', System.StringComparison.Ordinal))" />
+          </ItemGroup>
+        </Project>
+        """,
+        null)]
+    [InlineData(
+        """
+        <Project>
+          <PropertyGroup>
+            <HostName>Hexalith.Works.Host</HostName>
+          </PropertyGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="'$(HostName)'.StartsWith('Hexalith.Works') and '$(HostName)'.EndsWith('.Host') and '$(HostName)'.Equals('Hexalith.Works.Host', System.StringComparison.Ordinal)" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    [InlineData(
+        """
+        <Project>
+          <PropertyGroup>
+            <HostName>Hexalith.Works.Host</HostName>
+          </PropertyGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="$([System.String]::Copy('$(HostName)').StartsWith('Hexalith.Works'))" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="'$(UseHexalithProjectReferences)' != 'true' or !$(MSBuildProjectName.StartsWith('Hexalith.Works'))" />
+          </ItemGroup>
+        </Project>
+        """,
+        "1.0.0")]
+    [InlineData(
+        """
+        <Project>
+          <PropertyGroup Condition="'$(Override)' != 'true'">
+            <Flag>false</Flag>
+          </PropertyGroup>
+          <ItemGroup Condition="'$(Flag)' == 'true'">
+            <PackageVersion Include="Package.Probe" Version="9.9.9" />
+          </ItemGroup>
+          <ItemGroup Condition="'$(Flag)' != 'true'">
+            <PackageVersion Include="Package.Probe" Version="2.1.0" Condition="'$(Flag)' == 'false'" />
+          </ItemGroup>
+        </Project>
+        """,
+        "2.1.0")]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="Exists('Directory.Packages.props')" />
+          </ItemGroup>
+        </Project>
+        """,
+        null)]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="!Exists('Directory.Packages.props')" />
+          </ItemGroup>
+        </Project>
+        """,
+        null)]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="true or Exists('Directory.Packages.props')" />
+          </ItemGroup>
+        </Project>
+        """,
+        null)]
+    [InlineData(
+        """
+        <Project>
+          <PropertyGroup>
+            <HostName>Hexalith.Works.Host</HostName>
+          </PropertyGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="$(HostName.Contains('Works'))" />
+          </ItemGroup>
+        </Project>
+        """,
+        null)]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="'unterminated == 'x'" />
+          </ItemGroup>
+        </Project>
+        """,
+        null)]
+    [InlineData(
+        """
+        <Project>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="('a' == 'a'" />
+          </ItemGroup>
+        </Project>
+        """,
+        null)]
+    [InlineData(
+        """
+        <Project>
+          <PropertyGroup>
+            <NonLiteral>$([MSBuild]::GetPathOfFileAbove('a', 'b'))</NonLiteral>
+          </PropertyGroup>
+          <ItemGroup>
+            <PackageVersion Include="Package.Probe" Version="1.0.0" Condition="'$(NonLiteral)' == ''" />
+          </ItemGroup>
+        </Project>
+        """,
+        null)]
+    public void UnmaterializedPackageLookupEvaluatesDefaultViewConditions(string catalogXml, string? expected)
+    {
+        string root = Directory.CreateTempSubdirectory("catalog-default-condition-").FullName;
+        try
+        {
+            CompositionDeclarationOptions options = UnmaterializedCatalogOptions(root, catalogXml);
+            options.CatalogPackageVersion("Package.Probe", "probe").ShouldBe(expected);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    /// <summary>Unmaterialized default package lookups fail closed when conditions exceed length or nesting limits.</summary>
+    [Fact]
+    public void UnmaterializedPackageLookupFailsClosedOnExcessiveConditionBounds()
+    {
+        string root = Directory.CreateTempSubdirectory("catalog-condition-bounds-").FullName;
+        try
+        {
+            string longCondition = new string(' ', 2100) + "true";
+            CompositionDeclarationOptions longOptions = UnmaterializedCatalogOptions(
+                root,
+                $"<Project><ItemGroup><PackageVersion Include=\"Package.Probe\" Version=\"1.0.0\" Condition=\"{longCondition}\" /></ItemGroup></Project>");
+            longOptions.CatalogPackageVersion("Package.Probe", "probe").ShouldBeNull();
+
+            string deepCondition = new string('(', 40) + "true" + new string(')', 40);
+            CompositionDeclarationOptions deepOptions = UnmaterializedCatalogOptions(
+                root,
+                $"<Project><ItemGroup><PackageVersion Include=\"Package.Probe\" Version=\"1.0.0\" Condition=\"{deepCondition}\" /></ItemGroup></Project>");
+            deepOptions.CatalogPackageVersion("Package.Probe", "probe").ShouldBeNull();
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     private static void AssertEventStoreFamily(IReadOnlyDictionary<string, string> versions, string expectedSdk, string consumer)
     {
         string[] packages =
@@ -505,6 +920,15 @@ public sealed class CompositionCatalogPackageViewTests
             versions.ContainsKey(package).ShouldBeTrue($"{consumer}: {package}");
             versions[package].ShouldBe(expectedSdk, $"{consumer}: {package}");
         }
+    }
+
+    private static CompositionDeclarationOptions UnmaterializedCatalogOptions(string root, string catalogXml)
+    {
+        string catalog = Path.Combine(root, "references", "Hexalith.Builds", "Props", "Directory.Packages.props");
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(catalog)!);
+        File.WriteAllText(catalog, catalogXml);
+        SourceMapping mapping = new(WorkspaceMode.Package, root, "Hexalith.Platform", [], false);
+        return new CompositionDeclarationOptions(mapping, []);
     }
 
     private static CompositionDeclarationOptions UnmaterializedOptions(string root, string declarations)
