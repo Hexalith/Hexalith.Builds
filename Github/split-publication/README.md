@@ -228,9 +228,9 @@ publication permission, or retry decision.
 
 The isolated worktree starts at candidate implementation base
 `aff101d6f16d60db1af2a7a770ed0a219d995dc7`, a verified descendant of the
-AD-16 lineage anchor `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a`. Identify
-the implementation by the commit containing this record. The SHA-256
-values below identify the implementation files. They are not an admitted
+AD-16 lineage anchor `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a`. The
+SHA-256 values below identify the historical verifier files at commit
+`efb3d9fab584525ff4c156a4a93891ae78723bea`. They are not an admitted
 verifier pin, FrontComposer authorization, or acceptance of EXT-BUILDS-1.
 
 | Action or helper blob | SHA-256 |
@@ -263,3 +263,166 @@ run-with-temp bash -eu -c 'python3 Tools/ci/lint_workflows.py --cache "$TMPDIR/p
 The pinned workflow check requires a read-only GitHub credential for its
 online composite audits. An offline composite scan is supplemental and
 does not satisfy that check.
+
+## Incident preservation and independent read-back
+
+`Hexalith/Hexalith.Builds/Github/preserve-release-incident@<full-builds-commit>`
+implements the candidate-free FrontComposer AD-12/15/18 recovery role. The
+caller is `.github/workflows/release-incident-preservation.yml` on current
+`main`, dispatched by a policy-authorized Release Owner and protected by the
+`production` environment. The caller must be separately admitted, with the
+exact action pin, in the recovery head's first-parent policy as one matching
+`incident_recovery` row with `reusable: null`. This is independent of the
+original Release's historical policy. A recovery job runs on GitHub-hosted
+`ubuntu-24.04`. Production approval is rechecked immediately before every write. Recovery
+reruns are refused because GitHub's review history is run-ID-scoped. A new
+owner dispatch has a different reservation. An original Release rerun can
+still qualify as an incident.
+
+| Composite input | Value |
+| --- | --- |
+| `release-coordinates` | Required closed JSON `{ "run_id": 40, "run_attempt": 1 }` bound to `release_run_id` and `release_run_attempt` in the authenticated dispatch. |
+| `verification-coordinates` | Optional closed JSON with the same two positive-integer members, bound to the paired `verification_run_id` and `verification_run_attempt` dispatch fields. Omit both when recovering directly from a crash. |
+
+No input supplies a candidate, destination, credentials, disposition,
+clearance, or write strategy. The hosted entry point is **write-disabled**.
+It does not call the preparer, clearance reader or writer and reports
+`{"status":"incomplete"}` with a nonzero exit. The signed receipt adapter
+and mutation guard are exercised offline. A valid AD-18 production review
+and live Security clearance are separate requirements. If any prospective
+byte cannot be reviewed or disclosed to the full GitHub Release audience,
+including quarantined originals and bytes embedded in inventory JSON, hold
+the entire packet in owner-controlled restricted custody.
+
+The recovery evaluator observes the original completed attempt and uses only
+AD-15 Priority 1 to decide eligibility. It does not classify the other
+outcomes, make a ledger row, or authorize a retry. The mandatory
+`incident-evidence.json` binds 12 slots. The four original run ZIPs remain
+ZIPs, even if authentication fails. Exact JSON members include the original
+CI handoff and any selected machine observation. An optional `push` replay's
+ledger is preserved as quarantined when run metadata cannot prove its
+authenticated `event.before`. A selected verifier run is not an authenticated
+relationship without its exact ledger and successful run-bound producer
+proof. If a delivered CI or ledger ZIP cannot be read, the GitHub inventory
+captures its byte identity and the exact ZIP as bounded base64, or holds
+preservation if custody exceeds the bound. An expired archive or an
+unavailable API is not verified absence. Qualification distinguishes zero visible external bytes
+from verified absence of external effects.
+
+Offline, `incident_recovery_action.prepare` checks production authority
+and inventories earlier recovery runs, drafts and orphan refs before
+clearance. It collects the originals once and returns the immutable
+`PreparedIncident` including the observation time, `scope.document()` and
+the exact asset buffers. It publishes nothing for review. The offline
+`preserve` function takes that same in-process packet, verifies the live
+receipt, and reserves only
+`release-evidence/incident/<release-id>-<attempt>/<recovery-id>-<attempt>`,
+creates one draft prerelease with `make_latest: "false"`, and compares all
+uploaded bytes before finalizing that draft's ID. At every mutation it
+verifies the original receipt and live revocations, then rechecks the
+production approval, target, live main, and repository identity and
+visibility before the final Security ref and UTC clock checks. The target
+checks cover vacancy before reservation or draft creation and the draft
+and exact tag before uploads and finalization. Finalization also rechecks
+the complete asset set after verifying the exact uploaded bytes. At upload
+it checks the exact request name, size and SHA-256 of the current buffer.
+Separate GitHub GET and mutation requests are not atomic and cannot recall
+an in-flight write. A denial, conflict or failed write stops the operation,
+keeps the already-written prefix, and never retries or cleans up. A later
+dispatch needs a new receipt and accounts for earlier attempts, including
+those with no visible release or ref. Unreadable, changing, or over-limit
+inventories stop preservation.
+There are no product writes, NuGet mutation credentials, OIDC requests, or
+candidate execution.
+
+### Security receipt v1
+
+From the admitted recovery head's exact AD-12 first parent, read
+`eng/dependency-graph-policy.json` for both the recovery authorization and
+its `incident_clearance` trust member. That closed member has
+`schema: "hexalith.incident-clearance-trust.v1"` and `keys`. Each key has `issuer`, `key_id`, and `public_key` (standard,
+padded Base64 of the raw 32-byte Ed25519 public key). Key names are lowercase
+ASCII identifiers of up to 64 characters. Keys are sorted by ordinal
+`(issuer, key_id)` and cannot share identifiers or public key material.
+Neither the recovery head nor the receipt branch can introduce a trusted key.
+
+The adapter resolves `refs/heads/security/incident-clearance` using an
+authenticated no-cache GET and reads the two regular Git blobs below at
+that exact commit. It confirms the ref still names that commit before
+accepting the result. A missing or unreadable document denies the write.
+
+| Git path | Exact contents |
+| --- | --- |
+| `clearances/v1/<release-id>-<attempt>/<recovery-id>-<attempt>.json` | `signed` and `signature`. The latter is standard, padded Base64 of the 64-byte Ed25519 signature over the canonical UTF-8 bytes of `signed`. |
+| `clearances/v1/revoked-keys.json` | `schema: "hexalith.incident-clearance-revocations.v1"` and `revoked_keys`. The list contains closed `{issuer, key_id}` entries sorted by ordinal pair without duplicates, or `[]` when no keys are revoked. |
+
+`signed` has exactly `schema` (`"hexalith.incident-clearance-receipt.v1"`),
+`issuer`, `key_id`, `decision` (`"approve"`), `issued_at`, `expires_at`,
+`scope`, and `scope_sha256` (lowercase hexadecimal SHA-256 over canonical
+`scope`). The time bounds are `prepared_at <= issued_at <= now < expires_at`
+and a signed lifetime of at most 30 minutes. Times are UTC with second
+precision as `YYYY-MM-DDTHH:MM:SSZ`. The closed `scope` contains:
+
+| Field | Exact bound value |
+| --- | --- |
+| `github_host`, `repository_slug`, `repository_id`, `owner_id` | `github.com`, the canonical GitHub repository slug, and the numeric repository and owner IDs. |
+| `audience` | `class: "github-release"` and exact live `visibility` (`public`, `private` or `internal`). The class covers the full Release audience. |
+| `release_run`, `recovery_run` | Each has the normalized `repository`, fixed `workflow_path`, `run_id` and `run_attempt`. |
+| `recovery_head`, `recovery_closure_sha256` | The authenticated recovery head and the digest from the selected first-parent authorization row. |
+| `candidate`, `tag`, `prepared_at` | The original preserved candidate, exact reserved tag, and the original observation timestamp also written into `incident-evidence.json`. |
+| `assets` | Every `{name, size, sha256}` in ordinal name order, including `incident-evidence.json`. Names must be unique ignoring case. `size` is the byte count and `sha256` is lowercase hexadecimal. |
+
+The two live documents use AD-5 canonical JSON (UTF-8, sorted object keys,
+ASCII escapes, no insignificant whitespace, no duplicate members and no
+trailing newline). The writer pins the first validated raw receipt's
+SHA-256. A Security ref advance between boundaries can only continue
+if the exact same receipt remains valid and unrevoked. A new valid
+signature, changed expiry or different receipt at the same path cannot
+replace it within a running operation.
+
+Security review delivery and terminal revocation enforcement remain open,
+as do prior-base policy schema support and admission, Security ref protection, and hosted
+immutability and draft-visibility qualifications. In particular, this
+offline guard does not prevent an authorized ref rollback from erasing a
+revocation before the run observes it, and does not retract evidence after
+finalization. None of this implementation activates hosted preservation.
+
+### Independent read-back
+
+`preserve` requires a separate read-only `Reads` with its own read-scoped
+GitHub transport. After finalization it calls
+`incident_recovery_store.read_back(reads, expected)` with the original
+immutable `Incident` from preparation. The GET-only helper resolves the
+release by the expected tag without a writer-provided release ID. It requires the tag ref
+to point to the candidate, the release to be a non-draft immutable
+prerelease, and every asset name, metadata field used for byte identity,
+and raw byte to match. It independently validates the closed incident
+manifest and rejects missing or extra assets. A successful finalize
+response does not establish completion. If read-back fails, preservation
+does not return success and leaves any existing state untouched. The in-memory GitHub replay exercises the
+helper with a distinct read-only port. It is not live immutability
+qualification or permission to retry.
+
+### Recovery implementation evidence
+
+The original recovery implementation base was
+`efb3d9fab584525ff4c156a4a93891ae78723bea`, a verified descendant of the AD-16
+lineage anchor `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a`. The table
+records the historical scope-only implementation at
+`41a120c28b9d2963ea5ce193488d24a6df847217`, not the live-receipt adapter
+described above. Neither the base nor these hashes are an admitted action
+pin or approval to activate the hosted writer.
+
+| Candidate action or helper blob | SHA-256 |
+| --- | --- |
+| `Github/preserve-release-incident/action.yml` | `c1956db2ceb85c0709f3436457727facc3d5cbfa5d1a9111d515c2729e7efeec` |
+| `Github/split-publication/incident_recovery_action.py` | `c4383dc812fc43440877739356a6889cd15cd92ac83492884544c2e5693b7099` |
+| `Github/split-publication/incident_recovery.py` | `72c6855b790f3d13611877007759abb78c8d3496b095989e752ac6b09209e2d9` |
+| `Github/split-publication/incident_recovery_store.py` | `f4f3c29a5fff1b553ade46fe5029af7675d59a39867ab3723f49819e5e3c94a1` |
+| `Github/split-publication/post_release.py` | `57244e4d71a5986ea08f8bd09d7c76721852e9d7b8bdb970364003efd591439c` |
+| `Github/split-publication/post_release_reads.py` | `ab4ecb001dca1f0b1d48c20499d64b67a2ca214bfd06b6a270def264290b427d` |
+
+```bash
+run-with-temp env PYTHONDONTWRITEBYTECODE=1 uv run --no-cache --python 3.12 --with PyYAML==6.0.3 python -m unittest discover -s Github/split-publication/tests -p 'test_incident_recovery*.py'
+run-with-temp env PYTHONDONTWRITEBYTECODE=1 uv run --no-cache --python 3.12 --with PyYAML==6.0.3 python -m unittest discover -s Github/split-publication/tests
+```

@@ -185,13 +185,17 @@ class Reads:
         return Artifact(row["name"], expect_safe_integer(row["id"], "artifact ID", minimum=1),
                         expect_sha256(digest.removeprefix(_SHA_PREFIX), "archive digest"), created, row["expired"])
 
+    def artifact_bytes(self, artifact_id: int, limit: int) -> bytes:
+        artifact_id = expect_safe_integer(artifact_id, "artifact ID", minimum=1)
+        return self.github(f"{_ACTIONS}/artifacts/{artifact_id}/zip", binary=True, limit=limit).body
+
     def archive(self, artifact: Artifact, limit: int) -> bytes:
         if artifact.expired:
             raise Unavailable("selected original artifact is expired")
-        response = self.github(f"{_ACTIONS}/artifacts/{artifact.artifact_id}/zip", binary=True, limit=limit)
-        if sha256_bytes(response.body) != artifact.digest:
+        raw = self.artifact_bytes(artifact.artifact_id, limit)
+        if sha256_bytes(raw) != artifact.digest:
             raise ContractError("archive does not match the authenticated artifact digest")
-        return response.body
+        return raw
 
     @staticmethod
     def repo(identity: str) -> str:
