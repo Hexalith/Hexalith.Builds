@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 from copy import deepcopy
 import ctypes
+from datetime import UTC, datetime, timedelta
 import hashlib
 import json
 import os
@@ -350,13 +351,32 @@ def job_signer(scratch: Path, environment: dict[str, str]) -> tuple[Path, str]:
     directory = scratch / "signer"
     directory.mkdir(mode=0o700)
     key, certificate, der, pfx = (directory / name for name in ("key.pem", "certificate.pem", "certificate.der", "signer.pfx"))
+    request = directory / "request.pem"
+    config = directory / "openssl.cnf"
+    (directory / "index.txt").touch(mode=0o600)
+    config.write_text(
+        "[ca]\ndefault_ca = signer\n"
+        "[signer]\ndatabase = signer/index.txt\nnew_certs_dir = signer\nserial = signer/serial\n"
+        "default_md = sha256\npolicy = subject\nx509_extensions = code_signing\n"
+        "[subject]\ncommonName = supplied\n"
+        "[code_signing]\nbasicConstraints = critical,CA:FALSE\n"
+        "keyUsage = critical,digitalSignature\nextendedKeyUsage = codeSigning\n",
+        encoding="utf-8",
+    )
     # Pre-create owner-only outputs, including the PFX, before tools write them.
     for path in (key, certificate, der, pfx):
         path.touch(mode=0o600)
-    run_command(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-noenc", "-sha256", "-days", "1",
-                 "-subj", "/CN=Hexalith private candidate validation", "-keyout", str(key), "-out", str(certificate),
-                 "-addext", "basicConstraints=critical,CA:FALSE", "-addext", "keyUsage=critical,digitalSignature",
-                 "-addext", "extendedKeyUsage=codeSigning"], scratch, environment, capture=True)
+    run_command(["openssl", "req", "-new", "-newkey", "rsa:3072", "-noenc", "-sha256",
+                 "-subj", "/CN=Hexalith private candidate validation", "-keyout", str(key), "-out", str(request)],
+                scratch, environment, capture=True)
+    now = datetime.now(UTC)
+    # NuGet checks the whole RFC 3161 accuracy interval, which can start before
+    # the runner's signing time. Allow bounded clock skew without moving expiry.
+    start = (now - timedelta(minutes=5)).strftime("%Y%m%d%H%M%SZ")
+    end = (now + timedelta(days=1)).strftime("%Y%m%d%H%M%SZ")
+    run_command(["openssl", "ca", "-selfsign", "-batch", "-notext", "-rand_serial", "-config", str(config),
+                 "-keyfile", str(key), "-in", str(request), "-out", str(certificate), "-startdate", start, "-enddate", end],
+                scratch, environment, capture=True)
     run_command(["openssl", "pkcs12", "-export", "-inkey", str(key), "-in", str(certificate),
                  "-out", str(pfx), "-passout", "pass:"], scratch, environment, capture=True)
     run_command(["openssl", "x509", "-in", str(certificate), "-outform", "DER", "-out", str(der)],
@@ -399,14 +419,18 @@ def sign_candidates(feed: Path, rows: list[dict], version: str, pfx: Path, finge
 
 def authenticate_candidate(path: Path, certificate: Path, fingerprint: str, config: Path,
                            environment: dict[str, str]) -> None:
-    # Timestamped signatures outlive their certificate; untimestamped expiration
-    # can also be warning NU3037. Job admission requires a currently valid
-    # certificate as well as the exact authenticated package fingerprint.
+    # A trusted timestamp can outlive the job certificate. Check both the
+    # certificate at the current time and the package at its signing timestamp.
     run_command(["openssl", "verify", "-trusted", str(certificate), "-check_ss_sig", str(certificate)],
                 path.parent.parent, environment, capture=True, timeout=COMMAND_TIMEOUT_SECONDS)
-    run_command(["dotnet", "nuget", "verify", str(path), "--all", "--certificate-fingerprint", fingerprint,
-                 "--configfile", str(config), "--verbosity", "minimal"],
-                path.parent.parent, environment, capture=True, timeout=COMMAND_TIMEOUT_SECONDS)
+    verification = run_command(
+        ["dotnet", "nuget", "verify", str(path), "--all", "--certificate-fingerprint", fingerprint,
+         "--configfile", str(config), "--verbosity", "minimal"],
+        path.parent.parent, environment, capture=True, timeout=COMMAND_TIMEOUT_SECONDS,
+    )
+    # NuGet can report invalid timestamp bounds as a warning for the job author.
+    if re.search(r"\bNU3037\b", verification):
+        raise ValidationError(f"{path.name}: NU3037: author signature timestamp is outside certificate validity")
 
 
 def consumer_config(destination: Path, feed: Path, rows: list[dict], base: Path, fingerprint: str, *,

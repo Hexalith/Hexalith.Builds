@@ -48,7 +48,9 @@ for consumer restores and builds.
 
 After the module validates the unsigned archive inventory, payloads, dependencies
 and ledger, the runner creates one self-signed RSA/SHA-256 code-signing identity
-for this private validation job. Its certificate lasts one day; its private key,
+for this private validation job. The certificate expires one day after issuance
+and starts five minutes before issuance to accommodate runner/TSA clock skew
+and the RFC 3161 timestamp accuracy interval. Its private key,
 certificate and empty-password PFX stay in an owner-only scratch directory, with
 owner-only files. No private material or password is put in logs, environment
 variables or command arguments. OpenSSL and the selected .NET SDK supply the
@@ -68,9 +70,11 @@ under the retained warnings-as-errors policy. Symbol packages remain
 byte-identical. The runner authenticates each package with
 `dotnet nuget verify --all`, pinned to the job certificate's
 SHA-256 fingerprint. OpenSSL separately verifies the job certificate's validity
-and self-signature: a valid timestamp can extend a signature beyond its
-certificate's lifetime, and untimestamped expiration can be warning `NU3037`.
-Job admission requires a currently valid job certificate. Unsigned, altered,
+and self-signature because a valid timestamp can extend a signature beyond its
+certificate's lifetime. NuGet checks that the full timestamp interval falls
+within the certificate's validity window. Job admission rejects `NU3037` even
+when `dotnet nuget verify` emits it as a warning with a zero exit code.
+Unsigned, altered,
 expired and wrong-signer candidates fail before consumer execution. Every
 original ZIP entry must retain its payload;
 only authenticated `.signature.p7s` metadata may be added. Product archive

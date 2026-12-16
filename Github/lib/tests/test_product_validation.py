@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from datetime import UTC, datetime, timedelta
 import importlib.util
 import io
 import json
@@ -228,6 +229,8 @@ elif args[:2] == ["nuget", "verify"]:
         sys.exit(43)
     if fingerprint != args[args.index("--certificate-fingerprint")+1]:
         sys.exit(43)
+    if data.get("signature_validity_warning"):
+        print("warn : NU3037: The author primary signature validity period has expired.")
 elif args[0] == "build":
     assert cwd != root, "main module must never be rebuilt"
     package=ET.parse(cwd / "Consumer.csproj").find(".//PackageReference").get("Include")
@@ -534,6 +537,11 @@ sys.exit(31 if data.get("validator_failure") else 0)
                 self.assert_refused("failed (43)")
                 self.assertFalse(any(item["args"][0] == "restore" for item in self.commands()))
 
+    def test_signature_validity_warning_stops_before_restore_even_when_verify_exits_zero(self):
+        self.data["signature_validity_warning"] = True
+        self.assert_refused("NU3037: author signature timestamp is outside certificate validity")
+        self.assertFalse(any(item["args"][0] == "restore" for item in self.commands()))
+
     def test_signing_cannot_change_validated_payload(self):
         self.data["rewrite_payload"] = True
         self.assert_refused("signing changed candidate ZIP payload")
@@ -829,6 +837,29 @@ signal.pause()
                 with self.assertRaisesRegex(RUNNER.ValidationError, "strict NuGet signature"):
                     RUNNER.consumer_config(self.scratch / "candidate.config", self.scratch / "feed",
                                            self.manifest["packages"], base, fingerprint)
+
+
+class JobSignerTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("openssl"), "Linux and OpenSSL are required")
+    def test_signing_certificate_covers_clock_skew_without_extending_expiration(self):
+        now = datetime(2026, 12, 16, 8, 24, tzinfo=UTC)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.object(RUNNER, "datetime") as clock:
+                clock.now.return_value = now
+                pfx, _ = RUNNER.job_signer(root, dict(os.environ))
+            cert = pfx.with_name("certificate.pem")
+            for offset, valid in ((timedelta(minutes=-5, seconds=-1), False),
+                                  (timedelta(minutes=-4), True),
+                                  (timedelta(days=1, seconds=-1), True),
+                                  (timedelta(days=1, seconds=1), False)):
+                with self.subTest(offset=offset):
+                    result = subprocess.run(
+                        ["openssl", "verify", "-trusted", str(cert), "-check_ss_sig",
+                         "-attime", str(int((now + offset).timestamp())), str(cert)],
+                        capture_output=True, text=True, timeout=30, check=False,
+                    )
+                    self.assertEqual(result.returncode == 0, valid, result.stdout + result.stderr)
 
 
 class RealSdkExistingFeedTests(unittest.TestCase):
