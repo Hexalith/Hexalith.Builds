@@ -178,6 +178,7 @@ public sealed class CompositionRedactionTests
         payload.RootElement.GetProperty("eventstore:surface").GetString().ShouldBe(surface);
         payload.RootElement.EnumerateObject().Count(property => property.Name == "eventstore:surface").ShouldBe(1);
         payload.RootElement.TryGetProperty("role", out _).ShouldBeFalse();
+        payload.RootElement.TryGetProperty("global_admin", out _).ShouldBeFalse();
         payload.RootElement.GetProperty("domains").GetString().ShouldBe("party tenants");
         payload.RootElement.GetProperty("eventstore:tenant").EnumerateArray().Select(value => value.GetString()).ShouldBe(["synthetic", "system"]);
         payload.RootElement.GetProperty("eventstore:domain").EnumerateArray().Select(value => value.GetString()).ShouldBe(["party", "tenants"]);
@@ -230,6 +231,7 @@ public sealed class CompositionRedactionTests
         payload.RootElement.GetProperty("eventstore:domain").EnumerateArray().Select(value => value.GetString()).ShouldBe(["p0-orders"]);
         payload.RootElement.GetProperty("eventstore:permission").EnumerateArray().Select(value => value.GetString()).ShouldBe(["command:submit", "query:read"]);
         payload.RootElement.GetProperty("role").GetString().ShouldBe("GlobalAdministrator");
+        payload.RootElement.GetProperty("global_admin").ValueKind.ShouldBe(JsonValueKind.True);
         payload.RootElement.GetProperty("exp").GetInt64().ShouldBe(now.AddMinutes(5).ToUnixTimeSeconds());
     }
 
@@ -239,7 +241,7 @@ public sealed class CompositionRedactionTests
     {
         string token = CompositionTokenFactory.Create(CompositionSigningKey.Create(), new("native", [], [], [], false, TimeSpan.FromMinutes(1)), DateTimeOffset.UtcNow);
         using JsonDocument payload = JsonDocument.Parse(Decode(token.Split('.')[1]));
-        foreach (string claim in new[] { "tenants", "domains", "permissions", "eventstore:tenant", "eventstore:domain", "eventstore:permission", "role", "eventstore:surface", "jti" })
+        foreach (string claim in new[] { "tenants", "domains", "permissions", "eventstore:tenant", "eventstore:domain", "eventstore:permission", "role", "global_admin", "eventstore:surface", "jti" })
         {
             payload.RootElement.TryGetProperty(claim, out _).ShouldBeFalse();
         }
