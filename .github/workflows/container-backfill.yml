@@ -1,0 +1,94 @@
+name: Shared container backfill
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Existing immutable stable release version without v prefix.
+        type: string
+        required: true
+      sha:
+        description: Exact 40-character lowercase commit SHA of the existing immutable release.
+        type: string
+        required: true
+      project:
+        description: Repository-relative .csproj path of the single container project to backfill.
+        type: string
+        required: true
+      container-repository:
+        description: Target OCI repository name under registry.hexalith.com.
+        type: string
+        required: true
+      runtimes:
+        description: Semicolon-separated .NET container RIDs to publish.
+        type: string
+        required: false
+        default: 'linux-x64'
+      timeout-minutes:
+        description: Maximum audited container backfill build duration.
+        type: number
+        required: false
+        default: 45
+    outputs:
+      version:
+        description: Verified stable release version without v prefix.
+        value: ${{ jobs.build.outputs.version }}
+      sha:
+        description: Verified exact source commit SHA.
+        value: ${{ jobs.build.outputs.sha }}
+      container-repository:
+        description: Verified target OCI repository name.
+        value: ${{ jobs.build.outputs.container-repository }}
+      runtimes:
+        description: Verified semicolon-separated RIDs.
+        value: ${{ jobs.build.outputs.runtimes }}
+      artifact-id:
+        description: Authenticated backfill artifact ID.
+        value: ${{ jobs.build.outputs.artifact-id }}
+      artifact-digest:
+        description: Authenticated backfill artifact SHA-256 digest with sha256 prefix.
+        value: ${{ jobs.build.outputs.artifact-digest }}
+      artifact-run:
+        description: Run ID that uploaded the backfill artifact.
+        value: ${{ jobs.build.outputs.artifact-run }}
+      root-digest:
+        description: Assembled OCI index digest.
+        value: ${{ jobs.build.outputs.root-digest }}
+      child-digests:
+        description: Comma-separated OCI child manifest digests.
+        value: ${{ jobs.build.outputs.child-digests }}
+      platforms:
+        description: Comma-separated OCI platforms.
+        value: ${{ jobs.build.outputs.platforms }}
+
+permissions: {}
+cache-mode: none
+
+jobs:
+  build:
+    name: Build audited container backfill
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ inputs.version }}
+      sha: ${{ inputs.sha }}
+      container-repository: ${{ inputs.container-repository }}
+      runtimes: ${{ inputs.runtimes }}
+      artifact-id: ${{ steps.backfill.outputs.artifact-id }}
+      artifact-digest: ${{ steps.backfill.outputs.artifact-digest }}
+      artifact-run: ${{ github.run_id }}
+      root-digest: ${{ steps.backfill.outputs.root-digest }}
+      child-digests: ${{ steps.backfill.outputs.child-digests }}
+      platforms: ${{ steps.backfill.outputs.platforms }}
+    steps:
+      - name: Build exact-source container archive
+        id: backfill
+        uses: $/Github/container-backfill-build
+        with:
+          version: ${{ inputs.version }}
+          sha: ${{ inputs.sha }}
+          project: ${{ inputs.project }}
+          container-repository: ${{ inputs.container-repository }}
+          runtimes: ${{ inputs.runtimes }}

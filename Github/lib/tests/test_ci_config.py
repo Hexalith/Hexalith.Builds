@@ -92,6 +92,28 @@ class SharedContractTests(unittest.TestCase):
             self.assertIsNone(SCHEMA["properties"][key]["default"])
             self.assertNotIn(key, SCHEMA["required"])
 
+    def test_container_backfill_contract_agrees_in_schema_and_loader(self):
+        self.assertNotIn("containerBackfill", SCHEMA["required"])
+        self.assertNotIn("default", SCHEMA["properties"]["containerBackfill"])
+        base = next(copy.deepcopy(case["document"]) for case in CORPUS
+                    if case["valid"] and case["document"]["solution"] != "none")
+        none_doc = next(copy.deepcopy(case["document"]) for case in CORPUS
+                        if case["valid"] and case["document"]["solution"] == "none")
+        for candidate, expected in (
+            (dict(base, containerBackfill=True), True),
+            (dict(base, containerBackfill=False), True),
+            (dict(none_doc, containerBackfill=False), True),
+            (dict(none_doc, containerBackfill=True), False),
+            (dict(base, containerBackfill="true"), False),
+        ):
+            with self.subTest(candidate=candidate.get("solution"), value=candidate.get("containerBackfill")):
+                self.assertEqual(expected, self.validator.is_valid(candidate))
+                if expected:
+                    CONFIG.validate_config(candidate, repository=BUILDS)
+                else:
+                    with self.assertRaises(CONFIG.ConfigError):
+                        CONFIG.validate_config(candidate, repository=BUILDS)
+
     def test_native_attached_profiles_contract_agrees_in_schema_and_loader(self):
         base = next(copy.deepcopy(case["document"]) for case in CORPUS
                     if case["valid"] and case["document"]["solution"] != "none")

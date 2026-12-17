@@ -182,7 +182,7 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
                                          "windowsCheckout", "additionalSdkVersion",
                                          "releaseTimeoutMinutes", "nightlyTimeoutMinutes", "prerequisites",
                                          "publishedBuilds", "buildProjects", "docs", "preparedOci",
-                                         "expectedPackages")), "$")
+                                         "expectedPackages", "containerBackfill")), "$")
     if "docs" in document and document["docs"] not in ("off", "warn", "fail"):
         fail("$/docs", "expected off, warn or fail")
     if "additionalSdkVersion" in document:
@@ -274,6 +274,8 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
             fail(f"$/{key}", "expected a boolean")
     if "aspire" in document and type(document["aspire"]) is not bool:
         fail("$/aspire", "expected a boolean")
+    if "containerBackfill" in document and type(document["containerBackfill"]) is not bool:
+        fail("$/containerBackfill", "expected a boolean")
     if document.get("aspire") and not document["dapr"]:
         fail("$/aspire", "requires dapr=true")
     if "job-timeout-minutes" in document:
@@ -583,6 +585,8 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
             fail("$/buildProjects", "must be empty when solution is none")
         if document.get("expectedPackages"):
             fail("$/expectedPackages", "must be empty when solution is none")
+        if document.get("containerBackfill"):
+            fail("$/containerBackfill", "must be false when solution is none")
         for key in ("dapr", "browsers", "hooks", "jobs", "npmWorkspaces", "dotnetTools"):
             if document[key]:
                 fail(f"$/{key}", "must be empty or false when solution is none")

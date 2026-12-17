@@ -811,6 +811,10 @@
         "$ref": "#/$defs/packageId"
       },
       "description": "Optional exact set of NuGet package IDs expected from release build project discovery. Omitted by default; when present, release build rejects missing or unexpected packable package IDs before restore, build, or pack. The loader additionally rejects case-insensitive duplicate package IDs."
+    },
+    "containerBackfill": {
+      "type": "boolean",
+      "description": "Opt in to delivering the manual exact-source container backfill workflow for an existing immutable release. Omission disables delivery."
     }
   },
   "allOf": [
@@ -914,6 +918,9 @@
           },
           "expectedPackages": {
             "const": []
+          },
+          "containerBackfill": {
+            "const": false
           }
         },
         "not": {

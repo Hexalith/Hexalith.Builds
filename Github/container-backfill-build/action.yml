@@ -1,0 +1,78 @@
+name: Build container backfill
+description: Audit, build, and upload an exact-source OCI container archive for an existing immutable release without publication credentials.
+inputs:
+  version:
+    description: Existing immutable stable release version without v prefix.
+    required: true
+  sha:
+    description: Exact 40-character lowercase commit SHA of the existing immutable release.
+    required: true
+  project:
+    description: Repository-relative .csproj path of the single container project to backfill.
+    required: true
+  container-repository:
+    description: Target OCI repository name under registry.hexalith.com.
+    required: true
+  runtimes:
+    description: Semicolon-separated .NET container RIDs to publish.
+    default: 'linux-x64'
+outputs:
+  artifact-id:
+    description: Authenticated backfill artifact identity.
+    value: ${{ steps.upload.outputs.artifact-id }}
+  artifact-digest:
+    description: SHA-256 digest of the uploaded backfill ZIP with sha256 prefix.
+    value: ${{ format('sha256:{0}', steps.upload.outputs.artifact-digest) }}
+  root-digest:
+    description: OCI index digest of the assembled container archive.
+    value: ${{ steps.build.outputs.root-digest }}
+  child-digests:
+    description: Comma-separated OCI child manifest digests.
+    value: ${{ steps.build.outputs.child-digests }}
+  platforms:
+    description: Comma-separated OCI platforms in the assembled archive.
+    value: ${{ steps.build.outputs.platforms }}
+runs:
+  using: composite
+  steps:
+    - name: Checkout exact immutable release source
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ inputs.sha }}
+        submodules: false
+        persist-credentials: false
+    - name: Verify existing immutable release and backfill inputs
+      id: prepare
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        BACKFILL_VERSION: ${{ inputs.version }}
+        BACKFILL_SHA: ${{ inputs.sha }}
+        BACKFILL_PROJECT: ${{ inputs.project }}
+        BACKFILL_CONTAINER_REPOSITORY: ${{ inputs.container-repository }}
+        BACKFILL_RUNTIMES: ${{ inputs.runtimes }}
+      run: python3 -I "$GITHUB_ACTION_PATH/../lib/container_backfill.py" --phase prepare
+    - name: Set up frozen source SDK
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        global-json-file: ${{ steps.prepare.outputs.global-json }}
+    - name: Build and verify audited container archive
+      id: build
+      shell: bash
+      env:
+        BACKFILL_VERSION: ${{ inputs.version }}
+        BACKFILL_SHA: ${{ inputs.sha }}
+        BACKFILL_PROJECT: ${{ inputs.project }}
+        BACKFILL_CONTAINER_REPOSITORY: ${{ inputs.container-repository }}
+        BACKFILL_RUNTIMES: ${{ inputs.runtimes }}
+        BACKFILL_OUTPUT: ${{ runner.temp }}/hexalith-container-backfill-payload
+      run: python3 -I "$GITHUB_ACTION_PATH/../lib/container_backfill.py" --phase build
+    - name: Upload container backfill artifact
+      id: upload
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: hexalith-container-backfill
+        path: ${{ runner.temp }}/hexalith-container-backfill-payload/
+        retention-days: 90
+        if-no-files-found: error
+        compression-level: 0

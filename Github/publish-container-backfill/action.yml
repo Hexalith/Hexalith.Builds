@@ -1,0 +1,66 @@
+name: Publish authenticated container backfill
+description: Authenticate a built container backfill artifact, push its verified OCI graph via pinned Skopeo, and verify registry digests without modifying tags, releases, or NuGet packages.
+inputs:
+  version:
+    description: Existing immutable stable release version without v prefix.
+    required: true
+  sha:
+    description: Exact 40-character lowercase commit SHA of the existing immutable release.
+    required: true
+  container-repository:
+    description: Target OCI repository name under registry.hexalith.com.
+    required: true
+  runtimes:
+    description: Semicolon-separated .NET container RIDs expected in the artifact.
+    default: 'linux-x64'
+  artifact-id:
+    description: Backfill artifact identity from the build job.
+    required: true
+  artifact-digest:
+    description: Backfill artifact SHA-256 digest with sha256 prefix.
+    required: true
+  artifact-run:
+    description: Producing workflow run ID.
+    required: true
+  registry-username:
+    description: Scoped registry push username for this repository's images.
+    required: true
+  registry-password:
+    description: Scoped registry push password for this repository's images.
+    required: true
+outputs:
+  immutable-reference:
+    description: Verified immutable registry reference (registry.hexalith.com/<repo>@sha256:...).
+    value: ${{ steps.publish.outputs.immutable-reference }}
+  root-digest:
+    description: Verified OCI index digest on registry.hexalith.com.
+    value: ${{ steps.publish.outputs.root-digest }}
+  child-digests:
+    description: Comma-separated verified OCI child manifest digests.
+    value: ${{ steps.publish.outputs.child-digests }}
+runs:
+  using: composite
+  steps:
+    - name: Authenticate backfill artifact, publish to registry, and verify digests
+      id: publish
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        BACKFILL_VERSION: ${{ inputs.version }}
+        BACKFILL_SHA: ${{ inputs.sha }}
+        BACKFILL_CONTAINER_REPOSITORY: ${{ inputs.container-repository }}
+        BACKFILL_RUNTIMES: ${{ inputs.runtimes }}
+        BACKFILL_ARTIFACT_ID: ${{ inputs.artifact-id }}
+        BACKFILL_ARTIFACT_DIGEST: ${{ inputs.artifact-digest }}
+        BACKFILL_ARTIFACT_RUN: ${{ inputs.artifact-run }}
+        REGISTRY_USERNAME: ${{ inputs.registry-username }}
+        REGISTRY_PASSWORD: ${{ inputs.registry-password }}
+      run: python3 -I "$GITHUB_ACTION_PATH/../lib/container_backfill.py" --phase publish
+    - name: Upload container backfill outcome
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: hexalith-container-backfill-outcome
+        path: ${{ steps.publish.outputs.outcome-path }}
+        retention-days: 90
+        if-no-files-found: error
+        overwrite: true
