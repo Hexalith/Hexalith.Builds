@@ -71,6 +71,7 @@ public static class CompositionTokenFactory
         if (request.GlobalAdministrator)
         {
             claims["role"] = "GlobalAdministrator";
+            claims["global_admin"] = true;
         }
 
         if (request.Surface is not null)
