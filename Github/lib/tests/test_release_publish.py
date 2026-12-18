@@ -641,10 +641,22 @@ class NuGetVerificationTests(unittest.TestCase):
             identity = "Fixture.One" if "/fixture.one/" in url else "Fixture.Two"
             return self.response(package(self.sha, package_id=identity))
         publish.verify_packages(self.values, open_url=read, attempts=1)
-        self.assertEqual([url for url, _ in requests], [
+        self.assertCountEqual([url for url, _ in requests], [
             f"https://api.nuget.org/v3-flatcontainer/{name}/{VERSION}/{name}.{VERSION}.nupkg"
             for name in ("fixture.one", "fixture.two")])
         self.assertTrue(all(set(arguments) == {"timeout"} for _, arguments in requests))
+
+    def test_pending_reads_overlap_and_publication_records_stay_ordered(self):
+        both_reading = threading.Barrier(2, timeout=5)
+
+        def read(url, **_kwargs):
+            both_reading.wait()
+            identity = "Fixture.One" if "/fixture.one/" in url else "Fixture.Two"
+            return self.response(package(self.sha, package_id=identity))
+
+        publish.verify_packages(self.values, open_url=read, attempts=1)
+        self.assertEqual(["Fixture.One", "Fixture.Two"],
+                         [record["id"] for record in self.values["package-publication"]["packages"]])
 
     def test_indexing_delay_and_transient_errors_retry_only_pending_packages(self):
         requests, pauses = [], []

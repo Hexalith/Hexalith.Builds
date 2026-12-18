@@ -202,7 +202,8 @@ raise SystemExit(subprocess.call([{REAL_GIT!r},*a]))
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn('publishing disabled', result.stdout)
         self.assertEqual({'sha': self.sha, 'mode': 'create', 'enabled': 'false', 'codeql': '["csharp"]',
-                          'nightly-hook': 'true', 'config-valid': 'true', 'ci-wait-minutes': '45'}, values)
+                          'nightly-hook': 'true', 'nightly-shards': '[""]', 'config-valid': 'true',
+                          'ci-wait-minutes': '45'}, values)
         self.assertEqual(1, len(self.requests))
 
     def test_invalid_switch_and_wrong_ref_retain_valid_current_settings(self):

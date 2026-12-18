@@ -722,6 +722,22 @@ again. It reads only dispatch settings, and both nightly jobs always use the
 dispatch SHA. Fixture controls are validated even in complete mode and cannot
 enable a normal module to bypass comparison.
 
+In create mode, version analysis and the audited build can overlap CodeQL
+and the nightly hook once resolve succeeds. These jobs only prepare the
+candidate. The draft still requires all enabled checks and the authenticated
+build result. Complete mode still reuses the saved artifact.
+
+An enabled hook may declare `.github/actions/nightly/shards.json` in the
+dispatch commit. Use a regular non-executable UTF-8 file of at most 1024 bytes
+containing a JSON array of 2 to 8 distinct names matching `[a-z][a-z0-9-]{0,31}`.
+Each name gets its own prepared hosted runner. The hook receives
+`HEXALITH_NIGHTLY_SHARD` and `HEXALITH_NIGHTLY_SHARD_COUNT` and must validate
+the partition, run its share of the product checks and use distinct artifact
+names. Without the file the hook runs once with an empty shard name. Matrix
+failures allow siblings to finish and block the draft. The entire inventory
+must also pass public NuGet verification before finalization. Up to four
+pending packages are checked concurrently per retry round.
+
 The final always-scheduled reporter writes only `outcome.json` in artifact
 `hexalith-release-outcome`, with overwrite enabled for reruns. Its closed v1
 schema is in `schemas/hexalith.release-outcome.v1.json`; runtime validation is

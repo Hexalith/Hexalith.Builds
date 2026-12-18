@@ -323,6 +323,25 @@ def outputs(values):
             output.write(f"{key}={value}\n")
 
 
+def nightly_shards(git, sha, module_root):
+    """Read the enabled action's optional matrix as data from the dispatch commit."""
+    path = (module_root + "/" if module_root else "") + ".github/actions/nightly/shards.json"
+    entry = git.run("ls-tree", "-z", "-l", sha, "--", path).stdout
+    if not entry:
+        return '[""]'  # One invocation of the complete hook.
+    if not entry.startswith(b"100644 blob ") or int(entry.split()[3]) > 1024:
+        raise ReleaseError("expected a regular nightly shard manifest of at most 1024 bytes")
+    try:
+        names = json.loads(git.blob(sha, path).decode("utf-8"))
+    except (ValueError, RecursionError) as error:
+        raise ReleaseError("invalid nightly shard manifest") from error
+    if (not isinstance(names, list) or not 2 <= len(names) <= 8
+            or any(not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", name)
+                   for name in names) or len(set(names)) != len(names)):
+        raise ReleaseError("expected 2 to 8 distinct nightly shard names")
+    return json.dumps(names, separators=(",", ":"))
+
+
 def dispatch_settings(git, sha, repository, module_root=""):
     if module_root and (repository != BUILDS_REPOSITORY or module_root != "Samples/Hexalith.Sample"):
         raise ReleaseError("module-root is a test-only Builds sample input")
@@ -336,7 +355,8 @@ def dispatch_settings(git, sha, repository, module_root=""):
             # ConfigError has already escaped any control characters in the path.
             temporary_path = str(ConfigError(str(path)))
             raise ConfigError(str(error).replace(temporary_path, relative)) from error
-    return {"codeql": json.dumps(config["codeql"], separators=(",", ":")),
+    shards = nightly_shards(git, sha, module_root) if "nightly" in config["hooks"] else '[""]'
+    return {"codeql": json.dumps(config["codeql"], separators=(",", ":")), "nightly-shards": shards,
             "nightly-hook": str("nightly" in config["hooks"]).lower(), "config-valid": "true",
             "ci-wait-minutes": min(config["ciTimeoutMinutes"], 350)}
 

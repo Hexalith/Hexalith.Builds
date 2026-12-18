@@ -32,6 +32,9 @@ outputs:
   nightly-hook:
     description: Validated dispatch-SHA nightly hook flag.
     value: ${{ steps.resolve.outputs.nightly-hook }}
+  nightly-shards:
+    description: Validated dispatch-SHA nightly matrix, with one unnamed entry for a complete hook.
+    value: ${{ steps.resolve.outputs.nightly-shards }}
   config-valid:
     description: Whether dispatch configuration was validated.
     value: ${{ steps.resolve.outputs.config-valid }}

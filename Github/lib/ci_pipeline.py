@@ -487,7 +487,7 @@ def initialize_submodules(prepared: PreparedConfig) -> None:
                 or entries[0].partition("\t")[2] != path):
             raise PipelineError(f"declared submodule is not a direct root gitlink: {path}")
     run_command(["git", "--literal-pathspecs", "-c", "protocol.file.allow=never", "-c", "submodule.recurse=false",
-                 "submodule", "update", "--init", "--checkout", "--",
+                 "submodule", "update", "--init", "--checkout", "--jobs=4", "--",
                  *prepared.submodules], prepared.workspace)
 
 

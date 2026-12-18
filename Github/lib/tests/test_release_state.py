@@ -449,6 +449,31 @@ class ReleaseStateTests(unittest.TestCase):
         self.assertEqual('["csharp"]', result["codeql"])
         self.assertFalse(marker.exists())
 
+    def test_nightly_matrix_reads_only_the_enabled_dispatch_action(self):
+        path = self.root / ".github/actions/nightly/shards.json"
+        path.parent.mkdir(parents=True)
+        path.write_text('["first", "second"]')
+        self.command("add", ".github/actions")
+        sha = self.commit(configuration(nightly=True), "partitioned")
+        path.write_text("invalid working copy")
+        self.assertEqual('["first","second"]', state.dispatch_settings(self.git, sha, REPOSITORY)["nightly-shards"])
+        self.assertEqual('[""]', state.dispatch_settings(self.git, self.dispatch, REPOSITORY)["nightly-shards"])
+        self.command("add", ".github/actions")
+        disabled = self.commit(configuration(), "disabled")
+        self.assertEqual("false", state.dispatch_settings(self.git, disabled, REPOSITORY)["nightly-hook"])
+
+    def test_malformed_or_unbounded_nightly_matrix_is_rejected(self):
+        path = self.root / ".github/actions/nightly/shards.json"
+        path.parent.mkdir(parents=True)
+        for i, raw in enumerate(("not json", "[]", '["only"]', '["a","a"]', '["a",null]',
+                                 '["a","../b"]', '["a","b"]' + " " * 1024, json.dumps(list("abcdefghi")))):
+            with self.subTest(case=i):
+                path.write_text(raw)
+                self.command("add", ".github/actions")
+                sha = self.commit(configuration(nightly=True), str(i))
+                with self.assertRaisesRegex(state.ReleaseError, "nightly shard"):
+                    state.dispatch_settings(self.git, sha, REPOSITORY)
+
     def test_fixture_and_workflow_overrides_are_restricted(self):
         for repository, workflow in [(REPOSITORY, "builds-ci.yml"), (REPOSITORY, "arbitrary.yml"),
                                      (BUILDS, "arbitrary.yml"), (BUILDS, "../ci.yml")]:

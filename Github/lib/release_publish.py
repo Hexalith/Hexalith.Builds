@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import hashlib
 import io
@@ -342,51 +343,61 @@ def verify_packages(values, *, open_url=urllib.request.urlopen, clock=time.monot
         raise ReleaseError("original package payload inventory mismatch")
     records = []
     deadline = clock() + 1800
-    for attempt in range(attempts):
-        for package_id in sorted(pending):
-            name, version = package_id.lower(), values["version"]
-            url = f"https://api.nuget.org/v3-flatcontainer/{name}/{version}/{name}.{version}.nupkg"
-            def download():
-                with open_url(url, timeout=min(30, max(0.001, deadline - clock()))) as response:
-                    if response.status != 200:
-                        raise ReleaseError("NuGet verification did not return HTTP 200")
-                    return limited_read(response, MAX_ARCHIVE)
+
+    def verify_one(package_id):
+        name, version = package_id.lower(), values["version"]
+        url = f"https://api.nuget.org/v3-flatcontainer/{name}/{version}/{name}.{version}.nupkg"
+        def download():
+            with open_url(url, timeout=min(30, max(0.001, deadline - clock()))) as response:
+                if response.status != 200:
+                    raise ReleaseError("NuGet verification did not return HTTP 200")
+                return limited_read(response, MAX_ARCHIVE)
+        try:
+            data = bounded(download, deadline=deadline, clock=clock)
+        except urllib.error.HTTPError as error:
+            status = error.code
+            error.close()
+            if status not in (404, 408, 429) and not 500 <= status <= 599:
+                raise ReleaseError(f"NuGet verification returned HTTP {status}") from error
+            return None
+        except (OSError, http.client.HTTPException):
+            return None
+        package_identity(data, package_id=package_id, version=version, sha=values["sha"])
+        if package_id in values.get("package-policies", {}):
+            from package_archive import body_inventory, verify_signature
             try:
-                data = bounded(download, deadline=deadline, clock=clock)
-            except urllib.error.HTTPError as error:
-                status = error.code
-                error.close()
-                if status not in (404, 408, 429) and not 500 <= status <= 599:
-                    raise ReleaseError(f"NuGet verification returned HTTP {status}") from error
-                continue
-            except (OSError, http.client.HTTPException):
-                continue
-            package_identity(data, package_id=package_id, version=version, sha=values["sha"])
-            if package_id in values.get("package-policies", {}):
-                from package_archive import body_inventory, verify_signature
-                try:
-                    if body_inventory(data) != values["package-policies"][package_id]:
-                        raise ValueError("public package nonsignature body differs from original artifact")
-                    verify_signature(data, run=run)
-                except ValueError as error:
-                    raise ReleaseError(str(error)) from error
-            try:
-                records.append(publication.record(package_id, data, values["package-payloads"][package_id]))
-            except publication.PublicationError as error:
+                if body_inventory(data) != values["package-policies"][package_id]:
+                    raise ValueError("public package nonsignature body differs from original artifact")
+                verify_signature(data, run=run)
+            except ValueError as error:
                 raise ReleaseError(str(error)) from error
-            pending.remove(package_id)
-            print(f"Verified NuGet package {package_id} {version}", flush=True)
-        if not pending:
-            values["package-publication"] = publication.validate({"schema": publication.SCHEMA,
-                "repository": values["repository"], "sha": values["sha"], "version": values["version"],
-                "artifactRun": positive(values["artifact-run"]), "artifactId": positive(values["artifact-id"]),
-                "artifactDigest": values["artifact-digest"], "packages": sorted(records, key=lambda item: item["id"])})
-            return
-        if attempt + 1 < attempts:
-            remaining = deadline - clock()
-            if remaining <= interval:
-                break
-            sleep(interval)
+        try:
+            return publication.record(package_id, data, values["package-payloads"][package_id])
+        except publication.PublicationError as error:
+            raise ReleaseError(str(error)) from error
+
+    # Only public reads and independent validations overlap. Keep the retry
+    # budget, inventory and publication decision in the coordinating thread.
+    with ThreadPoolExecutor(max_workers=4) as readers:
+        for attempt in range(attempts):
+            names = sorted(pending)
+            for package_id, record in zip(names, readers.map(verify_one, names), strict=True):
+                if record is None:
+                    continue
+                records.append(record)
+                pending.remove(package_id)
+                print(f"Verified NuGet package {package_id} {values['version']}", flush=True)
+            if not pending:
+                values["package-publication"] = publication.validate({"schema": publication.SCHEMA,
+                    "repository": values["repository"], "sha": values["sha"], "version": values["version"],
+                    "artifactRun": positive(values["artifact-run"]), "artifactId": positive(values["artifact-id"]),
+                    "artifactDigest": values["artifact-digest"], "packages": sorted(records, key=lambda item: item["id"])})
+                return
+            if attempt + 1 < attempts:
+                remaining = deadline - clock()
+                if remaining <= interval:
+                    break
+                sleep(interval)
     raise ReleaseError("NuGet publication incomplete: " + ", ".join(sorted(pending)))
 
 
