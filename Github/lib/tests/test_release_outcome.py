@@ -622,6 +622,33 @@ class ReleaseWorkflowGraphTests(unittest.TestCase):
                                                                 "artifact-digest", "artifact-run")}
                 self.assertEqual(expected | {"sha": SELECTED_SHA, "mode": "create", "publish": "true"}, graph["outputs"])
 
+    def test_nightly_matrix_passes_individual_names_and_total_to_the_hook(self):
+        job = self.workflow["jobs"]["nightly-hook"]
+        for names in ([""], ["one", "two", "three", "four"]):
+            context = {"needs": {"resolve": {"outputs": {"nightly-shards": json.dumps(names)}}}}
+            evaluator = Evaluator(context)
+            evaluator.functions["fromJSON"] = json.loads
+            shards = json.loads(evaluator.template(job["strategy"]["matrix"]["shard"]))
+            received = []
+            for shard in shards:
+                worker = Evaluator({"matrix": {"shard": shard}, "strategy": {"job-total": len(shards)}})
+                environment = {key: worker.template(value) for key, value in job["steps"][-1]["env"].items()}
+                received.append((environment["HEXALITH_NIGHTLY_SHARD"], environment["HEXALITH_NIGHTLY_SHARD_COUNT"]))
+            self.assertEqual([(name, str(len(names))) for name in names], received)
+
+    def test_parallel_build_cannot_authorize_publication_after_a_required_gate_fails_or_skips(self):
+        for gate in ("codeql", "hook"):
+            for result in ("failure", "cancelled", "skipped"):
+                with self.subTest(gate=gate, result=result):
+                    gates = {"codeql": "success", "hook": "success", gate: result}
+                    graph = self.run_graph(resolve={"codeql": '["csharp"]', "nightly-hook": "true"},
+                        stages={"version": lambda _: ("success", handoff()["version"]["outputs"]),
+                                "build": lambda _: ("success", handoff()["build"]["outputs"])}, **gates)
+                    self.assertEqual({"version", "build"}, set(graph["executed"]))
+                    self.assertEqual("skipped", graph["needs"]["draft"]["result"])
+                    self.assertEqual("failed", self.document()["outcome"])
+                    self.assertEqual("false", graph["outputs"]["publish"])
+
     def test_build_failure_retains_the_version_and_never_authorizes_the_publisher(self):
         graph = self.run_graph(stages={"version": lambda values: (
             "success", {"version": "2.0.0", "notes": "notes", "last-tag": "v1.9.0", "no-version": "false"}),

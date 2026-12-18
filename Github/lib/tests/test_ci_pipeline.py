@@ -1762,7 +1762,7 @@ class ClassifierAndSubmoduleTests(unittest.TestCase):
             with mock.patch.object(PIPE, "run_command", side_effect=command):
                 PIPE.initialize_submodules(prepared)
             self.assertEqual(["git", "--literal-pathspecs", "-c", "protocol.file.allow=never", "-c", "submodule.recurse=false",
-                              "submodule", "update", "--init", "--checkout", "--",
+                              "submodule", "update", "--init", "--checkout", "--jobs=4", "--",
                               "references/Builds", "references/Extra"], calls[-1])
             self.assertFalse(any("--recursive" in call for call in calls))
             self.assertNotIn("references/Unused", calls[-1])

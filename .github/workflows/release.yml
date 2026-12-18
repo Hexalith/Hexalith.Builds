@@ -85,6 +85,7 @@ jobs:
       enabled: ${{ steps.resolve.outputs.enabled }}
       codeql: ${{ steps.resolve.outputs.codeql }}
       nightly-hook: ${{ steps.resolve.outputs.nightly-hook }}
+      nightly-shards: ${{ steps.resolve.outputs.nightly-shards }}
       config-valid: ${{ steps.resolve.outputs.config-valid }}
       version: ${{ steps.resolve.outputs.version }}
       draft-id: ${{ steps.resolve.outputs.draft-id }}
@@ -152,6 +153,10 @@ jobs:
     if: ${{ !cancelled() && needs.resolve.outputs.config-valid == 'true' && needs.resolve.outputs.nightly-hook == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.nightly-timeout-minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.resolve.outputs.nightly-shards || '[""]') }}
     permissions:
       contents: read
     steps:
@@ -164,15 +169,16 @@ jobs:
 
       - name: Run enabled nightly hook
         uses: ./.github/actions/nightly
+        env:
+          HEXALITH_NIGHTLY_SHARD: ${{ matrix.shard }}
+          HEXALITH_NIGHTLY_SHARD_COUNT: ${{ strategy.job-total }}
 
   version:
     name: Compute release version
-    needs: [resolve, codeql, nightly-hook]
+    needs: [resolve]
     if: >-
       ${{ !cancelled() && needs.resolve.result == 'success' &&
-          needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.mode == 'create' &&
-          (needs.codeql.result == 'success' || needs.codeql.result == 'skipped') &&
-          (needs.nightly-hook.result == 'success' || needs.nightly-hook.result == 'skipped') }}
+          needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.mode == 'create' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -193,12 +199,10 @@ jobs:
 
   build:
     name: Build audited release payload
-    needs: [resolve, codeql, nightly-hook, version]
+    needs: [resolve, version]
     if: >-
       ${{ !cancelled() && needs.resolve.result == 'success' &&
           needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.mode == 'create' &&
-          (needs.codeql.result == 'success' || needs.codeql.result == 'skipped') &&
-          (needs.nightly-hook.result == 'success' || needs.nightly-hook.result == 'skipped') &&
           needs.version.result == 'success' && needs.version.outputs.no-version == 'false' &&
           needs.version.outputs.version != '' }}
     runs-on: ubuntu-latest
