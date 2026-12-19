@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "52943ca8a0b7c95517a48678059d01d45aa1bf9f",
+  "generatedFromRevision": "b9232bce883abc4f30a0c70da88a376956c0fe9b",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "3862b6e90bb3cf2bb812845f85f7a5fea9124ff3eb8f6015c23e1584e555aeaf",
-  "catalogRawSha256": "df7db02e2f9513db0e8cffa29bfd0875caa7ebcffe346e0a98dba7558ba3ce8a",
+  "catalogSha256": "a96dc2d9ebf1ea9d2b557abb64f0b53a47cfa9014629b68497ff88ad126055c2",
+  "catalogRawSha256": "6fca81d6f61fa14e30955acd71ebc1af70d59bd60076cc83e00591599ccffba0",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-19T10:53:48.3830612+00:00",
+    "auditedAtUtc": "2026-12-19T12:32:46.7527035+00:00",
     "refreshedFamilies": [
       "hexalith-eventstore",
       "hexalith-mcpcli"
@@ -184,7 +184,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "52943ca8a0b7c95517a48678059d01d45aa1bf9f",
+    "repositoryRevision": "b9232bce883abc4f30a0c70da88a376956c0fe9b",
     "sha256": "2d17fa03de9f375337ffb1b669fd2c9870ac3ade6ee4d0fdac1997c297588015",
     "entries": [
       {
@@ -10909,8 +10909,8 @@
         "test/fixtures/module/executable/P0Fixture.Orders/P0Fixture.Orders.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-12-19T10:53:48.3830612+00:00",
-        "generatedFromRevision": "52943ca8a0b7c95517a48678059d01d45aa1bf9f",
+        "auditedAtUtc": "2026-12-19T12:32:46.7527035+00:00",
+        "generatedFromRevision": "b9232bce883abc4f30a0c70da88a376956c0fe9b",
         "familySelectionSha256": "430bf870333699bfe47442b450b2d9b8960838069552c71c5987ce2c02125e87",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "d20f582067db902ed4449a3373e00219b524e6e872d239b5d9b76c07d0bacf39",
@@ -17236,8 +17236,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-12-19T10:53:29.2152122+00:00",
-        "generatedFromRevision": "d73bf16d9fdec3247ed18ce238efcd4aacb6d2cf",
+        "auditedAtUtc": "2026-12-19T12:32:46.7527035+00:00",
+        "generatedFromRevision": "b9232bce883abc4f30a0c70da88a376956c0fe9b",
         "familySelectionSha256": "540002d935eead48afa3d43add5aa6984a1884b746956ad231482c834d116463",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "637081da919947596d8b30359bf23c6a032f539eebab6c6f9f6425e3f82f81c4",
