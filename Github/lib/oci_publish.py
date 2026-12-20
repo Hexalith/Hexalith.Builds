@@ -35,10 +35,11 @@ def tool_environment():
 class Registry:
     """Read only one repository at the intended endpoint, never following redirects."""
 
-    def __init__(self, name, username, password):
+    def __init__(self, name, username, password, *, require_absent=False):
         if not CONTAINER_NAME.fullmatch(name) or not username or not password:
             raise ReleaseError("container name and both scoped registry credentials are required")
         self.name = name
+        self.require_absent = require_absent
         self.authorization = "Basic " + base64.b64encode((username + ":" + password).encode()).decode()
         self.opener = urllib.request.build_opener(NoRedirect())
 
@@ -101,6 +102,8 @@ class Registry:
         existing = self.read("manifests", version, missing_ok=True)
         if existing is not None and "sha256:" + hashlib.sha256(existing).hexdigest() != graph["root"]:
             raise ReleaseError("destination version conflicts with original artifact: " + self.name)
+        if existing is not None and self.require_absent:
+            raise ReleaseError("destination already exists; recover its provenance without a write")
         return existing is not None
 
     def verify(self, version, graph):
@@ -145,11 +148,8 @@ def skopeo_copy(archive, name, version, username, password, *, run=subprocess.ru
             raise ReleaseError("Skopeo publication execution failed or timed out") from error
 
 
-def publish(archive, name, version, graph, username, password, *, registry=None, copy=skopeo_copy, require_absent=False):
+def publish(archive, name, version, graph, username, password, *, registry=None, copy=skopeo_copy):
     registry = registry or Registry(name, username, password)
-    # Normal releases allow verified retries. A missing-image addition must stop
-    # even on a matching tag so the owner can recover its original provenance.
-    if registry.preflight(version, graph) and require_absent:
-        raise ReleaseError("destination already exists; recover its provenance without a write")
+    registry.preflight(version, graph)  # Recheck immediately before each copy, including retries.
     copy(archive, name, version, username, password)
     registry.verify(version, graph)

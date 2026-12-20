@@ -109,11 +109,8 @@ def reader_dependencies(root: Path, project: str) -> dict:
     return resolved
 
 
-def verify_existing_release(api: DraftApi, *, version: str, sha: str, container_repository="",
-                            runtimes="", project="") -> dict:
-    """Require a package-only release except for the exact reviewed API addition."""
-    check_reader_target(api.repository, version, sha, container_repository, runtimes, project)
-    release = api.get(f"/repos/{api.repository}/releases/tags/v{version}", deadline=api.clock() + 120)
+def verified_release_trailers(release, version, sha):
+    """Authenticate the immutable bot release before evaluating its inventory."""
     if (not isinstance(release, dict)
             or type(release.get("id")) is not int or release["id"] < 1
             or release.get("draft") is not False or release.get("prerelease") is not False
@@ -127,6 +124,15 @@ def verify_existing_release(api: DraftApi, *, version: str, sha: str, container_
     trailers = release_trailers(release["body"])
     if trailers["sha"] != sha:
         raise ReleaseError("existing release trailer SHA differs from requested source")
+    return trailers
+
+
+def verify_existing_release(api: DraftApi, *, version: str, sha: str, container_repository="",
+                            runtimes="", project="") -> dict:
+    """Require a package-only release except for the exact reviewed API addition."""
+    check_reader_target(api.repository, version, sha, container_repository, runtimes, project)
+    release = api.get(f"/repos/{api.repository}/releases/tags/v{version}", deadline=api.clock() + 120)
+    trailers = verified_release_trailers(release, version, sha)
     if api.repository == TENANTS["repository"]:
         original = {"release": release["id"], "run": trailers["artifact-run"],
                     "artifact": trailers["artifact-id"], "digest": trailers["artifact-digest"],
@@ -360,8 +366,10 @@ def publish_backfill(api: DraftApi, *, version: str, sha: str, container_reposit
     try:
         archive_path = directory / "container.tar"
         archive_path.write_bytes(tar_bytes)
-        publisher(archive_path, container_repository, version, graph, username, password,
-                  **({"require_absent": True} if reader else {}))
+        options = {}
+        if reader:
+            options["registry"] = Registry(container_repository, username, password, require_absent=True)
+        publisher(archive_path, container_repository, version, graph, username, password, **options)
     finally:
         if directory.exists():
             shutil.rmtree(directory)

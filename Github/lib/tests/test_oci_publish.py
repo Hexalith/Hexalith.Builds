@@ -24,7 +24,7 @@ import test_release_oci as fixture
 
 
 @contextmanager
-def registry_http(files, graph):
+def registry_http(files, graph, *, require_absent=False):
     requests, failures = [], {}
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *_args):
@@ -52,7 +52,7 @@ def registry_http(files, graph):
             assert request.full_url.startswith("https://registry.hexalith.com/v2/product/image/")
             replacement = urllib.request.Request(server.destination + request.selector, headers=dict(request.headers))
             return urllib.request.build_opener(NoRedirect()).open(replacement, **kwargs)
-    registry = publisher.Registry("product/image", "scoped-user", "private-marker")
+    registry = publisher.Registry("product/image", "scoped-user", "private-marker", require_absent=require_absent)
     registry.opener = LocalOpener()
     try:
         yield registry, requests, failures
@@ -85,7 +85,7 @@ class OciPublishTests(unittest.TestCase):
 
     def test_missing_image_addition_never_copies_over_an_existing_tag(self):
         graph = self.combine()
-        with registry_http(archive_files(self.output), graph) as (registry, _, failures):
+        with registry_http(archive_files(self.output), graph, require_absent=True) as (registry, _, failures):
             copies = []
 
             def copy(*args):
@@ -94,7 +94,7 @@ class OciPublishTests(unittest.TestCase):
 
             def publish():
                 publisher.publish(self.output, "product/image", "2.4.0", graph, "u", "p",
-                                  registry=registry, copy=copy, require_absent=True)
+                                  registry=registry, copy=copy)
 
             path = "/v2/product/image/manifests/2.4.0"
             with self.assertRaisesRegex(ReleaseError, "already exists"):

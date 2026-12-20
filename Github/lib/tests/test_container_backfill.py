@@ -364,6 +364,7 @@ class ReaderBackfillTests(unittest.TestCase):
                 "id": 88, "expired": False, "digest": digest, "workflow_run": {"id": 99},
                 "name": "other" if mutation == "artifact" else "hexalith-container-backfill"}
             publisher = Mock()
+
             def publish():
                 return backfill.publish_backfill(
                     api, version="8.2.0", sha=self.sha, container_repository="tenants-api",
@@ -378,7 +379,7 @@ class ReaderBackfillTests(unittest.TestCase):
                 else:
                     outcome = publish()
                     publisher.assert_called_once()
-                    self.assertTrue(publisher.call_args.kwargs["require_absent"])
+                    self.assertTrue(publisher.call_args.kwargs["registry"].require_absent)
                     self.assertEqual(self.pins, outcome["resolvedDependencies"])
                     self.assertEqual(self.inventory, outcome["original"]["inventory"])
                     self.assertEqual(graph["root"], outcome["rootDigest"])
