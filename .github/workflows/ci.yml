@@ -126,7 +126,7 @@ jobs:
         id: build
         uses: $/Github/ci-build
 
-      - name: Stage 3 unit tests
+      - name: Stage 3 unit tests and packaged README samples
         id: unit
         if: steps.prepare.outputs.solution != 'none'
         uses: $/Github/ci-unit-tests

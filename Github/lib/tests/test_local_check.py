@@ -198,6 +198,28 @@ else:
                                  if name and (git.root / name).is_file()})
         return observations
 
+    def test_committed_checker_cli_and_prepare_reproduce_local_pre_push(self):
+        self.document.update(docs="fail", docsSuppressions=[dict(
+            rule="D-PLANNING", file="README.md", match=self.builds_sha, reason="Pinned Builds revision")])
+        self.module.write("README.md", self.builds_sha + "\n" +
+                          "![CI](https://github.com/Example/Fixture/actions/workflows/old.yml/badge.svg)")
+        self.build_fixture()
+        output, totals = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(totals), \
+                self.assertRaisesRegex(ci_pipeline.PipelineError, "README checks failed"):
+            self.run_check()
+        self.assertIn("1 suppressed", totals.getvalue())
+        records = [line for line in output.getvalue().splitlines() if '"rule":' in line]
+        self.assertIn("D-BADGE", {json.loads(line)["rule"] for line in records})
+        for script, args in (("ci_pipeline.py", ["--phase", "prepare"]), ("docs_check.py", [])):
+            result = subprocess.run([sys.executable, "-I", str(self.builds_path / "Github/lib" / script),
+                                     "--repository", "Example/Fixture", *args], cwd=self.module.root,
+                                    env=self.environment, text=True, capture_output=True)
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self.assertEqual(records, result.stdout.splitlines())
+            self.assertIn("1 suppressed", result.stderr)
+        self.assertEqual([], self.commands())
+
     def test_local_fail_mode_reports_stale_readme_badge_without_sdk(self):
         self.document["docs"] = "fail"
         self.module.write("README.md", "![CI](https://github.com/Example/Fixture/actions/workflows/old.yml/badge.svg)")
@@ -488,6 +510,15 @@ else:
         self.run_check()
         commits = self.module.command("rev-list", "--reverse", base + "..HEAD").splitlines()
         self.assertEqual(["commit " + sha for sha in commits], [call[1] for call in self.calls if call[0] == "commitlint"])
+
+    def test_sample_executes_after_successful_units_and_failure_stops_local_check(self):
+        self.document["readmeSamples"] = True
+        self.build_fixture()
+        with patch("readme_samples.execute", side_effect=ci_pipeline.PipelineError("sample failed")) as run:
+            with self.assertRaisesRegex(ci_pipeline.PipelineError, "sample failed"):
+                self.run_check()
+        run.assert_called_once()
+        self.assertEqual(["test", "test"], [args[0] for args in self.commands() if args[0] == "test"])
 
     def test_guard_precedes_sdk_and_shared_flags_and_classification_apply(self):
         self.build_fixture()

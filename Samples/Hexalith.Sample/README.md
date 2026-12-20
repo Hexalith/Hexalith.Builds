@@ -6,9 +6,31 @@ nested solution, with no nested Builds checkout and no repository-root props
 import. The product is deliberately small so failures identify the consumer
 surface rather than infrastructure.
 
+## Quickstart
+
+### Use the package
+
+Install the sample from the temporary feed using the .NET 11 SDK.
+
+```sh
+dotnet package add Hexalith.Sample
+```
+
+```csharp
+using Hexalith.Sample;
+
+Console.WriteLine(Calculator.Add(19, 23));
+```
+
+```text
+42
+```
+
+## CI coverage
+
 Builds CI calls shared CI with `module-root: Samples/Hexalith.Sample` and
 `expected-source: Samples/Hexalith.Sample/expected-source`. It restores and builds
-once after guard succeeds, runs unit tests, the enabled root `after-unit-tests`
+once after guard succeeds, runs unit tests, the packaged example, the enabled root `after-unit-tests`
 action, and integration tests. Its Linux stage enables Dapr and the native Aspire
 environment so hosted CI exercises the authenticated installer, complete embedded
 bundle comparison, managed runtime/namespace probes and hash-locked Python setup.

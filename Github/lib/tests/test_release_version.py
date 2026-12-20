@@ -112,6 +112,7 @@ class ReleaseVersionTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertIsNone(self.analyze([message]))
         self.assertEqual("minor", self.analyze(["docs(readme): update sample", "feat: add capability"]))
+        self.assertEqual("major", self.analyze(["docs(readme): update sample", "feat!: add capability"]))
 
     def test_builds_rules_and_sample_context_cannot_be_selected_by_modules(self):
         for repository, selection, root in ((MODULE, "builds", ""),

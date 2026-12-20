@@ -56,12 +56,15 @@ truncated. Run `git fetch --unshallow origin` before checking a shallow clone.
 The command freezes full commit endpoints
 and passes `origin/main..HEAD` to the existing guard. An empty range lints no
 commit messages. CI also lints a pull request's title, which has no local
-equivalent. After a successful guard, the shared executor restores once,
+equivalent. After a successful guard and the configured documentation check,
+the shared executor restores once,
 builds once in Release package mode, then evaluates solution membership and
 `IsTestProject` with the module's SDK. The shared classification chooses unit
 projects and the shared unit executor completes every test inside a failing
 project before returning its exit status; later projects do not run.
-`solution: "none"` needs no SDK and runs only the guard. Hooks, integration tests
+The optional README sample check runs after successful units.
+`solution: "none"` needs no SDK and ends after the guard and documentation check.
+Hooks, integration tests
 and Dapr/browser/registry setup are outside stages 1–3 and never run locally.
 
 Restore retains CI's fixed `NuGet.ci.Config`, required package signatures and
@@ -116,6 +119,68 @@ or `commitlint tool failed` diagnostic reports a missing or failing Node/npm
 prerequisite or network access, not a product or commit-message defect. SDK, restore, build and test
 failures require fixing their reported prerequisite or product error; product
 exit status is preserved.
+
+## Documentation checks
+
+Managed modules use `.github/hexalith-ci.json`. Set `docs` to `warn` to see findings
+or `fail` to block on unsuppressed fail-level findings. Omitting `docs` or setting
+it to `off` skips the content scan. The shared prepare step checks the checkout
+after the guard and before restore, including repositories without a solution.
+
+Standalone callers and repositories running their own CI commit
+`.github/hexalith-docs.json`. For example, the guide hub uses
+
+```json
+{"mode": "warn", "profile": "hub", "suppressions": []}
+```
+
+Run the pinned checker from a clean checkout with Python 3.12 or later.
+
+```bash
+python3 -I /path/to/Builds/Github/lib/docs_check.py --root . --repository OWNER/REPOSITORY
+```
+
+The checker reads committed settings. For a standalone checkout without a
+configuration, pass `--mode warn` or `--mode fail`. The default `module` profile
+checks the root README, READMEs beside projects under `src/`, and directly
+linked docs. The `hub` profile also follows links from `docs/overview.md`.
+The `org` profile includes `profile/README.md` and community files and omits the
+module skeleton. Other docs and new or widened checks remain advisory.
+The checker resolves links locally, including self-links using `main` or
+`refs/heads/main`. Registry comparisons, publication checks and live links
+belong to the separate documentation and release checks.
+
+Each stdout line contains `file`, `line`, `rule`, `level` and `hint`. Totals and
+elapsed time go to stderr. Use `--summary PATH` for the bounded preview that
+Actions writes to `GITHUB_STEP_SUMMARY`. Managed `docsSuppressions` and caller
+`suppressions` are arrays of objects containing only `file`, `rule`, `match`
+and `reason`. Use a repository-relative POSIX path, `D-PLANNING`, a full
+lowercase SHA pinned by a workflow action or gitlink, and a review reason.
+A badge finding cannot be suppressed.
+
+### Packaged examples
+
+Set `readmeSamples` to `true` in the CI configuration of a solution-bearing
+repository. False and absent settings skip this step. Stage 3 runs examples
+after successful units and before the hook. Failure stops CI even in
+documentation warning mode. The local module check runs the same executor.
+For explicit framework selection, pass `--tfm net10.0` to the stage runner
+`ci_pipeline.py` with its default `all` phase in a disposable checkout.
+Otherwise consumers target the SDK major from `global.json`.
+
+Pack uses existing Release outputs with `--no-build --no-restore` and a fresh
+prerelease version. Each package must embed its project README or the root
+README when the project has none. Under “Use the package” in the root README
+and “Usage” in project READMEs, put type declarations in separate `csharp`
+fences followed by a final `csharp` program and one `text` result. Put the
+optional quickstart prompt in its own `text` block after the result. Tool-only
+packages and obsolescence notices need no C# example.
+
+Each consumer uses fresh private caches and two sources. Exact local IDs map
+to the temporary feed, and the wildcard maps to nuget.org for external
+packages and targeting packs. The executor checks the resolved graph,
+versions, archive bytes and local source before building, then compares
+stdout line by line. It never runs README shell commands.
 
 ## Builds repository checks
 
@@ -393,7 +458,7 @@ the workflow-owned script, supplying trusted repository context:
 python3 -I /path/to/trusted/Builds/Github/lib/ci_pipeline.py --workspace . --repository OWNER/REPOSITORY
 ```
 
-`--phase prepare`, `build` and `unit` run the corresponding composite phases;
+`--phase prepare`, `build`, `unit` and `samples` run the corresponding composite phases;
 the default `all` runs only stages 1–3, preserving the future local check's scope.
 `--phase integration` runs classified integration projects without restoring,
 building or setting up an environment. Preparation validates the complete document

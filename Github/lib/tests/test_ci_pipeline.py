@@ -1401,7 +1401,7 @@ os._exit(0)
     def test_unit_outputs_are_published_only_on_success_and_include_e2e_inference(self):
         output = self.root / "github-output"
         self.environment["GITHUB_OUTPUT"] = str(output)
-        self.document.update(dapr=True, registry=True, hooks=["after-unit-tests", "nightly"],
+        self.document.update(dapr=True, registry=True, readmeSamples=True, hooks=["after-unit-tests", "nightly"],
                              npmWorkspaces=["tests/e2e"], dotnetTools=True)
         project = "test/Browser.E2E.csproj"
         self.data["projects"][project] = True
@@ -1410,13 +1410,23 @@ os._exit(0)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual({"dapr": "true", "registry": "true", "browsers": "true", "aspire": "false",
                           "npmWorkspaces": '["tests/e2e"]', "dotnetTools": "true", "prerequisites": '{}', "additional-projects": '[]',
-                          "after-unit-tests": "true", "after-integration-tests": "false"},
+                          "after-unit-tests": "true", "after-integration-tests": "false", "readmeSamples": "true"},
                          dict(line.split("=", 1) for line in output.read_text().splitlines()))
         output.unlink()
         self.data["fail_project"] = "test/A space/A.Tests.csproj"
         result = self.invoke("--phase", "unit")
         self.assertEqual(23, result.returncode, result.stderr)
         self.assertFalse(output.exists())
+
+    def test_sample_phase_requires_successful_unit_handoff_and_rejects_configuration_drift(self):
+        self.document.update(readmeSamples=True)
+        self.environment["CI_STAGE_STATE"] = str(self.root / "state.json")
+        result = self.invoke("--phase", "unit")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.document["docs"] = "warn"
+        result = self.invoke("--phase", "samples")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("matching successful unit stage state", result.stderr)
 
     def test_integration_phase_orders_projects_and_preserves_first_failure(self):
         self.document["tests"]["integration"] = ["test/A space/A.Tests.csproj", "test/Z.Tests/Z.Tests.csproj"]

@@ -44,3 +44,7 @@ runs:
       id: unit
       shell: bash
       run: python3 -I "$GITHUB_ACTION_PATH/../lib/ci_pipeline.py" --phase unit
+    - name: Run packaged README samples
+      if: steps.unit.outputs.readmeSamples == 'true'
+      shell: bash
+      run: python3 -I "$GITHUB_ACTION_PATH/../lib/ci_pipeline.py" --phase samples

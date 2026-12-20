@@ -175,6 +175,8 @@ def run(workspace: Path, *, transport=None, tool_factory=guard.Tools) -> None:
         revalidate(git, head, snapshot, paths, tag)
         ci_pipeline.run_unit_tests(prepared, repository=repository)
         revalidate(git, head, snapshot, paths, tag)
+        ci_pipeline.run_readme_samples(prepared)
+        revalidate(git, head, snapshot, paths, tag)
         return
     from module_preparation import accepted_authority, applied, prepare_environment
     with tempfile.TemporaryDirectory(prefix="hexalith-local-preparation-") as temporary:
@@ -185,6 +187,8 @@ def run(workspace: Path, *, transport=None, tool_factory=guard.Tools) -> None:
             ci_pipeline.restore_and_build(prepared)
             revalidate(git, head, snapshot, paths, tag)
             ci_pipeline.run_unit_tests(prepared, repository=repository)
+            revalidate(git, head, snapshot, paths, tag)
+            ci_pipeline.run_readme_samples(prepared)
             revalidate(git, head, snapshot, paths, tag)
 
 

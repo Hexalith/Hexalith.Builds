@@ -56,6 +56,23 @@ class SharedContractTests(unittest.TestCase):
                     with self.assertRaisesRegex(CONFIG.ConfigError, "expected off, warn or fail"):
                         CONFIG.validate_config(document, repository=BUILDS)
 
+    def test_documentation_settings_are_strict_and_optional(self):
+        entry = dict(file="docs/guide.md", match="a" * 40, reason="Pin", rule="D-PLANNING")
+        for value in (True, False, None, 1, "true", {}):
+            candidate = dict(CORPUS[0]["document"], readmeSamples=value, docsSuppressions=[entry])
+            self.assertEqual(self.validator.is_valid(candidate), type(value) is bool)
+            if type(value) is bool:
+                CONFIG.validate_config(candidate, repository=BUILDS)
+            else:
+                with self.assertRaises(CONFIG.ConfigError):
+                    CONFIG.validate_config(candidate, repository=BUILDS)
+        for changes in (dict(file="../x"), dict(match="a" * 39), dict(rule="D-BADGE"),
+                        dict(reason="  "), dict(other=True)):
+            candidate = dict(CORPUS[0]["document"], docsSuppressions=[entry | changes])
+            self.assertFalse(self.validator.is_valid(candidate))
+            with self.assertRaises(CONFIG.ConfigError):
+                CONFIG.validate_config(candidate, repository=BUILDS)
+
     def test_shared_positive_and_negative_fixtures_agree(self):
         self.assertEqual(len(CORPUS), len({case["name"] for case in CORPUS}))
         self.assertTrue(any(case["valid"] for case in CORPUS))

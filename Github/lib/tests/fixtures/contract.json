@@ -6704,5 +6704,105 @@
       "dotnetTools": true,
       "ciTimeoutMinutes": 30
     }
+  },
+  {
+    "name": "samples-with-pin",
+    "valid": true,
+    "document": {
+      "schema": "hexalith.ci.v1",
+      "buildsTag": "v4.45.1",
+      "solution": "Fixture.slnx",
+      "dapr": false,
+      "browsers": false,
+      "registry": false,
+      "codeql": [
+        "csharp"
+      ],
+      "tests": {
+        "integration": [],
+        "exclude": {},
+        "minimumExpectedTests": {},
+        "failSkips": false
+      },
+      "hooks": [],
+      "jobs": {},
+      "submodules": [],
+      "ciTimeoutMinutes": 30,
+      "npmWorkspaces": [],
+      "dotnetTools": false,
+      "readmeSamples": true,
+      "docsSuppressions": [
+        {
+          "file": "README.md",
+          "rule": "D-PLANNING",
+          "match": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "reason": "Pinned action"
+        }
+      ],
+      "docs": "warn"
+    }
+  },
+  {
+    "name": "invalid-samples",
+    "valid": false,
+    "document": {
+      "schema": "hexalith.ci.v1",
+      "buildsTag": "v4.45.1",
+      "solution": "Fixture.slnx",
+      "dapr": false,
+      "browsers": false,
+      "registry": false,
+      "codeql": [
+        "csharp"
+      ],
+      "tests": {
+        "integration": [],
+        "exclude": {},
+        "minimumExpectedTests": {},
+        "failSkips": false
+      },
+      "hooks": [],
+      "jobs": {},
+      "submodules": [],
+      "ciTimeoutMinutes": 30,
+      "npmWorkspaces": [],
+      "dotnetTools": false,
+      "readmeSamples": "true"
+    }
+  },
+  {
+    "name": "badge-exception",
+    "valid": false,
+    "document": {
+      "schema": "hexalith.ci.v1",
+      "buildsTag": "v4.45.1",
+      "solution": "Fixture.slnx",
+      "dapr": false,
+      "browsers": false,
+      "registry": false,
+      "codeql": [
+        "csharp"
+      ],
+      "tests": {
+        "integration": [],
+        "exclude": {},
+        "minimumExpectedTests": {},
+        "failSkips": false
+      },
+      "hooks": [],
+      "jobs": {},
+      "submodules": [],
+      "ciTimeoutMinutes": 30,
+      "npmWorkspaces": [],
+      "dotnetTools": false,
+      "docsSuppressions": [
+        {
+          "file": "README.md",
+          "rule": "D-BADGE",
+          "match": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "reason": "Pinned action"
+        }
+      ]
+    }
   }
 ]

@@ -2,6 +2,7 @@
   "schema": "hexalith.ci.v1",
   "buildsTag": "v4.46.0",
   "solution": "solutions/Hexalith.Sample.slnx",
+  "readmeSamples": true,
   "dapr": true,
   "browsers": false,
   "registry": false,

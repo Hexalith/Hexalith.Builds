@@ -1032,6 +1032,43 @@ else:
                 self.assertFalse(any("IntegrationTests" in " ".join(command)
                                      for command in self.fixture.commands() if command[0] == "test"))
 
+    def test_packaged_samples_gate_the_hook_after_successful_units(self):
+        self.fixture.document.update(readmeSamples=True, docs="warn", hooks=["after-unit-tests"])
+        self.hook("after-unit-tests")
+        # Exercise the actual workflow, composite outputs and sample state check.
+        # Replace only the SDK-dependent sample executor in the child process.
+        shim = self.fixture.bin / "python3"
+        shim.write_text(f"#!{sys.executable}\n" + r'''
+import os, pathlib, sys
+args = sys.argv[1:]
+if args[-2:] == ["--phase", "samples"]:
+    sys.path.insert(0, str(pathlib.Path(args[1]).resolve().parent))
+    import ci_pipeline, readme_samples
+    def observe(prepared, **kwargs):
+        assert len(pathlib.Path("tests-completed").read_text().splitlines()) == 4
+        assert not pathlib.Path("hook-after-unit-tests").exists()
+        with open("sample-events", "a") as log:
+            log.write("ran\n")
+        if os.environ.get("FAIL_EXAMPLE"):
+            raise ci_pipeline.PipelineError("example failed")
+    readme_samples.execute = observe
+    sys.argv = args[1:]
+    raise SystemExit(ci_pipeline.main())
+os.execv(sys.executable, [sys.executable, *args])
+''')
+        shim.chmod(0o755)
+        for failure, expected, runs in (("unit", 23, 0), ("sample", 1, 1), ("", 0, 1)):
+            with self.subTest(failure=failure):
+                for name in ("tests-completed", "sample-events", "hook-after-unit-tests"):
+                    (self.root / name).unlink(missing_ok=True)
+                self.fixture.data["fail_project"] = "test/A space/A.Tests.csproj" if failure == "unit" else ""
+                self.fixture.environment["FAIL_EXAMPLE"] = "true" if failure == "sample" else ""
+                result = self.harness()
+                self.assertEqual(expected, result.returncode, result.stdout + result.stderr)
+                events = self.root / "sample-events"
+                self.assertEqual(["ran"] * runs, events.read_text().splitlines() if events.exists() else [])
+                self.assertEqual(not failure, (self.root / "hook-after-unit-tests").exists())
+
     def test_minimal_module_still_runs_integration_and_dormant_hooks_stay_dormant(self):
         self.hook("after-unit-tests", fail=True)
         self.hook("after-integration-tests", fail=True)

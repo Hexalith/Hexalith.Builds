@@ -457,11 +457,16 @@ def prepare_config(workspace: Path, *, repository: str, module_root: str = "",
 
 
 def check_documentation(prepared: PreparedConfig, repository: str, *, summary: Path | None = None) -> None:
-    mode = prepared.document.get("docs", "off")
-    if mode == "off":
+    from docs_check import OWN_CI, check
+    own_ci = repository.casefold() in OWN_CI and prepared.workspace == prepared.root
+    managed = None if own_ci else prepared.document
+    if managed is not None and managed.get("docs", "off") == "off":
         return
-    from docs_check import check
-    if not check(prepared.root, repository, mode, summary=summary):
+    try:
+        passed = check(prepared.root, repository, managed=managed, summary=summary)
+    except (ValueError, OSError) as exc:
+        raise PipelineError(f"Invalid documentation settings: {exc}") from exc
+    if not passed:
         raise PipelineError("README checks failed; fix the reported findings")
 
 
@@ -955,6 +960,12 @@ def run_unit_tests(prepared: PreparedConfig, *, repository: str, module_root: st
     return classified
 
 
+def run_readme_samples(prepared: PreparedConfig, *, tfm: str | None = None) -> None:
+    if prepared.solution != "none" and prepared.document.get("readmeSamples"):
+        from readme_samples import execute
+        execute(prepared, tfm=tfm)
+
+
 def stage_state(prepared: PreparedConfig, classified: TestProjects) -> dict[str, Any]:
     """Bind the successful unit classification to its validated module inputs."""
     result = {"root": str(prepared.root), "document": prepared.document,
@@ -1153,6 +1164,7 @@ def write_stage_outputs(prepared: PreparedConfig, classified: TestProjects, *, i
             values["prepared-inputs"] = "true"
     values["additional-projects"] = json.dumps(document["tests"].get("additional", []) if active else [])
     # Optional additive capability: old complete v1 documents remain valid.
+    values["readmeSamples"] = str(active and document.get("readmeSamples", False)).lower()
     values["aspire"] = str(active and document.get("aspire", False)).lower()
     values["browsers"] = str(active and (document["browsers"] or infer_browsers and any(
         "E2E" in Path(project).stem for project in classified.integration))).lower()
@@ -1204,7 +1216,8 @@ def main() -> int:
     parser.add_argument("--repository", default=os.environ.get("CI_REPOSITORY"), required=not os.environ.get("CI_REPOSITORY"))
     parser.add_argument("--module-root", default=os.environ.get("CI_MODULE_ROOT", ""))
     parser.add_argument("--expected-source", default=os.environ.get("CI_EXPECTED_SOURCE", ""))
-    parser.add_argument("--phase", choices=("prepare", "build", "unit", "integration", "finalize-integration", "all"), default="all")
+    parser.add_argument("--tfm", help="Target framework for README sample consumers")
+    parser.add_argument("--phase", choices=("prepare", "build", "unit", "samples", "integration", "finalize-integration", "all"), default="all")
     args = parser.parse_args()
     try:
         if sys.version_info < (3, 12):
@@ -1219,7 +1232,7 @@ def main() -> int:
             check_documentation(prepared, args.repository, summary=Path(summary) if summary else None)
             initialize_submodules(prepared)
             write_outputs(prepared, repository=args.repository)
-        if args.phase in ("build", "unit", "integration", "all") and (prepared.document.get("moduleManifest") or prepared.document.get("publishedBuilds")):
+        if args.phase in ("build", "unit", "samples", "integration", "all") and (prepared.document.get("moduleManifest") or prepared.document.get("publishedBuilds")):
             from module_preparation import STATE_VARIABLE, ensure_for_job
             if (args.phase == "integration" and prepared.document.get("nativeBuildReuse")
                     and (not os.environ.get(STATE_VARIABLE) or not os.environ.get("CI_STAGE_STATE"))):
@@ -1236,6 +1249,14 @@ def main() -> int:
                 Path(os.environ["CI_STAGE_STATE"]).write_text(
                     json.dumps(stage_state(prepared, classified)), encoding="utf-8")
             write_stage_outputs(prepared, classified, prepare_shared_inputs=args.phase == "unit")
+        if args.phase == "samples":
+            state_path = os.environ.get("CI_STAGE_STATE")
+            state = _read_json(Path(state_path)) if state_path else None
+            if (not isinstance(state, dict) or state.get("document") != prepared.document
+                    or state.get("root") != str(prepared.root)):
+                raise PipelineError("README samples require matching successful unit stage state")
+        if args.phase in ("samples", "all"):
+            run_readme_samples(prepared, tfm=args.tfm)
         if args.phase == "integration":
             expected = _read_json(Path(os.environ["CI_STAGE_STATE"])) if os.environ.get("CI_STAGE_STATE") else None
             if os.environ.get("CI_STAGE_STATE") and not isinstance(expected, dict):

@@ -124,6 +124,12 @@ def schema_identity() -> str:
     return identity
 
 
+def valid_docs_suppression(entry: Any) -> bool:
+    return (isinstance(entry, dict) and set(entry) == {"file", "rule", "match", "reason"}
+            and all(isinstance(value, str) and value.strip() for value in entry.values())
+            and entry["rule"] == "D-PLANNING" and re.fullmatch("[0-9a-f]{40}", entry["match"]) is not None)
+
+
 def validate_config(document: Any, *, repository: str, module_root: str = "",
                     source: str = ".github/hexalith-ci.json") -> dict[str, Any]:
     """Validate a parsed document and return it unchanged.
@@ -181,10 +187,20 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
                                          "moduleManifest", "nativeBuildReuse", "nativeAttachedProfiles",
                                          "windowsCheckout", "additionalSdkVersion",
                                          "releaseTimeoutMinutes", "nightlyTimeoutMinutes", "prerequisites",
-                                         "publishedBuilds", "buildProjects", "docs", "preparedOci",
+                                         "publishedBuilds", "buildProjects", "docs", "docsSuppressions", "readmeSamples", "preparedOci",
                                          "expectedPackages", "containerBackfill")), "$")
     if "docs" in document and document["docs"] not in ("off", "warn", "fail"):
         fail("$/docs", "expected off, warn or fail")
+    if "readmeSamples" in document and type(document["readmeSamples"]) is not bool:
+        fail("$/readmeSamples", "expected a boolean")
+    if "docsSuppressions" in document:
+        array(document["docsSuppressions"], "$/docsSuppressions")
+        for index, entry in enumerate(document["docsSuppressions"]):
+            location = f"$/docsSuppressions/{index}"
+            closed(entry, frozenset(("file", "rule", "match", "reason")), frozenset(), location)
+            path(entry["file"], location + "/file")
+            if not valid_docs_suppression(entry):
+                fail(location, "expected D-PLANNING with an exact lowercase 40-hex SHA and a nonempty reason")
     if "additionalSdkVersion" in document:
         version = document["additionalSdkVersion"]
         if not isinstance(version, str) or SDK_VERSION.fullmatch(version) is None or not version.startswith(("10.0.", "11.0.")):
@@ -576,6 +592,8 @@ def validate_config(document: Any, *, repository: str, module_root: str = "",
         *document["submodules"], *tests["integration"], *tests["exclude"], *tests.get("additional", []),
     ), source=source)
     if document["solution"] == "none":
+        if document.get("readmeSamples"):
+            fail("$/readmeSamples", "requires a solution with Release package outputs")
         if document.get("aspire"):
             fail("$/aspire", "must be false when solution is none")
         for key in ("moduleManifest", "publishedBuilds", "windowsCheckout"):

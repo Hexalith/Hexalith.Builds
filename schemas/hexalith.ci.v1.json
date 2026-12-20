@@ -34,6 +34,40 @@
       ],
       "default": "warn"
     },
+    "docsSuppressions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "rule",
+          "match",
+          "reason"
+        ],
+        "properties": {
+          "file": {
+            "$ref": "#/$defs/repositoryPath"
+          },
+          "rule": {
+            "const": "D-PLANNING"
+          },
+          "match": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}(?![\\s\\S])"
+          },
+          "reason": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "readmeSamples": {
+      "type": "boolean",
+      "description": "Execute packaged README examples after unit tests."
+    },
     "buildsTag": {
       "type": "string",
       "description": "Exact stable release tag. Required by the loader outside Builds itself, including samples.",
@@ -873,6 +907,9 @@
             "const": false
           },
           "browsers": {
+            "const": false
+          },
+          "readmeSamples": {
             "const": false
           },
           "aspire": {
