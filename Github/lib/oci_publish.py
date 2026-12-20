@@ -145,8 +145,11 @@ def skopeo_copy(archive, name, version, username, password, *, run=subprocess.ru
             raise ReleaseError("Skopeo publication execution failed or timed out") from error
 
 
-def publish(archive, name, version, graph, username, password, *, registry=None, copy=skopeo_copy):
+def publish(archive, name, version, graph, username, password, *, registry=None, copy=skopeo_copy, require_absent=False):
     registry = registry or Registry(name, username, password)
-    registry.preflight(version, graph)  # Recheck immediately before each copy, including retries.
+    # Normal releases allow verified retries. A missing-image addition must stop
+    # even on a matching tag so the owner can recover its original provenance.
+    if registry.preflight(version, graph) and require_absent:
+        raise ReleaseError("destination already exists; recover its provenance without a write")
     copy(archive, name, version, username, password)
     registry.verify(version, graph)

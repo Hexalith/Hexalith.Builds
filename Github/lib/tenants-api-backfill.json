@@ -1,0 +1,24 @@
+{
+  "repository": "Hexalith/Hexalith.Tenants",
+  "version": "8.2.0",
+  "sha": "8e5b12d4081e4c1ce9695d299fd028054745fcda",
+  "project": "src/Hexalith.Tenants.Api/Hexalith.Tenants.Api.csproj",
+  "container": "tenants-api",
+  "runtimes": "linux-x64",
+  "original": {
+    "release": 489324127,
+    "run": "50511871804",
+    "artifact": "17319498101",
+    "digest": "sha256:1bf8f831f48da9ae18edffc4c00f61b04ab3366907917de6361686172a02e6e2",
+    "inventory": {
+      "containers": ["tenants"],
+      "packages": ["Hexalith.Tenants.Aspire", "Hexalith.Tenants.Client", "Hexalith.Tenants.Contracts", "Hexalith.Tenants.Server", "Hexalith.Tenants.Testing"]
+    }
+  },
+  "dependencies": {
+    "Hexalith.EventStore.Client": "7.2.0",
+    "Hexalith.EventStore.Contracts": "7.2.0",
+    "Hexalith.EventStore.RestApi.Generators": "7.2.0",
+    "Hexalith.EventStore.ServiceDefaults": "7.2.0"
+  }
+}
