@@ -211,7 +211,9 @@ else:
         self.assertIn("1 suppressed", totals.getvalue())
         records = [line for line in output.getvalue().splitlines() if '"rule":' in line]
         self.assertIn("D-BADGE", {json.loads(line)["rule"] for line in records})
-        for script, args in (("ci_pipeline.py", ["--phase", "prepare"]), ("docs_check.py", [])):
+        # The hosted runner's GITHUB_WORKSPACE points to Builds, outside the fixture.
+        for script, args in (("ci_pipeline.py", ["--phase", "prepare", "--workspace", str(self.module.root)]),
+                             ("docs_check.py", [])):
             result = subprocess.run([sys.executable, "-I", str(self.builds_path / "Github/lib" / script),
                                      "--repository", "Example/Fixture", *args], cwd=self.module.root,
                                     env=self.environment, text=True, capture_output=True)
