@@ -1023,8 +1023,16 @@ It binds the API project to the original release, commit, archive digest,
 five packages and existing `tenants` image. Preserve the release and tag.
 Compare the original inventory and domain digest before and after the operation.
 
-Use the [CiCd-managed Tenants caller](https://github.com/Hexalith/Hexalith.CiCd/blob/e0c404d885e6788ecc59f3fbac5b3c935abf7c38/docs/tenants-api-backfill.md)
-only after CiCd has pinned released support and delivered the workflow.
+Before enabling the Tenants caller, verify that [Builds CI](../../.github/workflows/builds-ci.yml)
+passed on the exact `main` commit selected for release. A pull request check
+can pass before the sample module guard rejects the final merge subject.
+In that case, follow the [merge recovery procedure](../../DEVELOPMENT.md#commit-messages-and-releases)
+and qualify the successor commit.
+
+Check that the immutable Builds release contains the Tenants API policy.
+In the [CiCd-managed Tenants caller](https://github.com/Hexalith/Hexalith.CiCd/blob/e0c404d885e6788ecc59f3fbac5b3c935abf7c38/docs/tenants-api-backfill.md)
+delivered to Tenants `main`, verify that the build workflow and publisher
+action both pin the full commit SHA of that release.
 Confirm required review on the main-only `hexalith-release` environment,
 destination-scoped credentials and registry protection against concurrent
 overwrites. The publisher checks the tag immediately before copying, but
