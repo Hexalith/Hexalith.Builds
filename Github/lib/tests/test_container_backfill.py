@@ -344,6 +344,34 @@ class ReaderBackfillTests(unittest.TestCase):
                             with self.assertRaises(ReleaseError):
                                 backfill.reader_dependencies(root, self.project)
 
+    def test_reader_artifact_must_match_the_reviewed_build_and_revision(self):
+        api = self.api()
+        digest = "sha256:" + "a" * 64
+        run = {"id": 99, "path": backfill.WORKFLOW_PATH, "event": "workflow_dispatch",
+               "head_branch": "main", "head_sha": HEAD_SHA, "status": "completed", "conclusion": "success"}
+        artifact = {"id": 88, "name": "hexalith-container-backfill", "expired": False,
+                    "digest": digest, "workflow_run": {"id": 99}}
+        base = f"/repos/{self.repo}/actions"
+        api.responses[f"{base}/runs/99"] = run
+        api.responses[f"{base}/artifacts/88"] = artifact
+
+        def verify():
+            backfill.authenticate_backfill_run(
+                api, artifact_run=99, artifact_id=88, artifact_digest=digest,
+                workflow_ref=f"{self.repo}/{backfill.WORKFLOW_PATH}@refs/heads/main", head_sha=HEAD_SHA)
+
+        verify()
+        for field, value in (("id", 100), ("head_sha", SHA), ("head_branch", "feature")):
+            with self.subTest(field=field), self.assertRaisesRegex(ReleaseError, "producing run identity"):
+                api.responses[f"{base}/runs/99"] = {**run, field: value}
+                verify()
+        api.responses[f"{base}/runs/99"] = run
+        for field, value in (("id", 89), ("workflow_run", {"id": 100}),
+                             ("expired", True), ("digest", "sha256:" + "b" * 64)):
+            with self.subTest(field=field), self.assertRaisesRegex(ReleaseError, "artifact metadata"):
+                api.responses[f"{base}/artifacts/88"] = {**artifact, field: value}
+                verify()
+
     def test_only_completed_reviewed_reader_build_reaches_absent_only_publisher(self):
         archive, graph = make_single_platform_oci_tar(
             repository=self.repo, revision=self.sha, version="8.2.0", name="tenants-api")
