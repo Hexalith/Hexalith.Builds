@@ -41,6 +41,10 @@ MANIFEST_MEMBER = "backfill-manifest.json"
 RID_PATTERN = re.compile(r"[A-Za-z0-9_.-]+\Z")
 
 
+# Trusted Builds data, never read from the checked-out module or dispatch inputs.
+TENANTS = strict_json(Path(__file__).with_name("tenants-api-backfill.json").read_bytes())
+
+
 def parse_runtimes(value: str) -> tuple[tuple[str, ...], list[str]]:
     if not isinstance(value, str) or not value.strip():
         raise ReleaseError("runtimes must list at least one RID")
@@ -69,9 +73,44 @@ def validate_inputs(*, version: str, sha: str, container_repository: str, runtim
     return parse_runtimes(runtimes)
 
 
-def verify_existing_release(api: DraftApi, *, version: str, sha: str) -> dict:
-    """Confirm v<version> is an immutable bot release at <sha> with zero containers."""
-    release = api.get(f"/repos/{api.repository}/releases/tags/v{version}", deadline=api.clock() + 120)
+def check_reader_target(repository, version, sha, container, runtimes, project):
+    if repository != TENANTS["repository"]:
+        return
+    if (version, sha, container, runtimes, project) != (
+            TENANTS["version"], TENANTS["sha"], TENANTS["container"],
+            TENANTS["runtimes"], TENANTS["project"]):
+        raise ReleaseError("backfill differs from the reviewed Tenants API target")
+
+
+def reader_dependencies(root: Path, project: str) -> dict:
+    """Check the API restore graph, including private build-time dependencies."""
+    assets = contained_path(root, str(Path(project).parent / "obj/project.assets.json"), kind="assets")
+    document = strict_json(assets.read_bytes())
+    try:
+        project_path = document["project"]["restore"]["projectPath"]
+        targets = document["targets"]
+    except (KeyError, TypeError) as error:
+        raise ReleaseError("missing Tenants API restore evidence") from error
+    if project_path != str(root / project) or not isinstance(targets, dict) or not targets:
+        raise ReleaseError("unexpected Tenants API restore project or targets")
+    pins = TENANTS["dependencies"]
+    for target in targets.values():
+        if not isinstance(target, dict):
+            raise ReleaseError("invalid Tenants API restore target")
+        resolved = {}
+        for key, package in target.items():
+            name, _, version = key.partition("/")
+            if name in pins:
+                if name in resolved or not isinstance(package, dict) or package.get("type") != "package":
+                    raise ReleaseError(f"expected exactly one package for {name}")
+                resolved[name] = version
+        if resolved != pins:
+            raise ReleaseError("Tenants API restore differs from the reviewed package pins")
+    return resolved
+
+
+def verified_release_trailers(release, version, sha):
+    """Authenticate the immutable bot release before evaluating its inventory."""
     if (not isinstance(release, dict)
             or type(release.get("id")) is not int or release["id"] < 1
             or release.get("draft") is not False or release.get("prerelease") is not False
@@ -85,7 +124,23 @@ def verify_existing_release(api: DraftApi, *, version: str, sha: str) -> dict:
     trailers = release_trailers(release["body"])
     if trailers["sha"] != sha:
         raise ReleaseError("existing release trailer SHA differs from requested source")
-    if trailers["inventory"]["containers"]:
+    return trailers
+
+
+def verify_existing_release(api: DraftApi, *, version: str, sha: str, container_repository="",
+                            runtimes="", project="") -> dict:
+    """Require a package-only release except for the exact reviewed API addition."""
+    check_reader_target(api.repository, version, sha, container_repository, runtimes, project)
+    release = api.get(f"/repos/{api.repository}/releases/tags/v{version}", deadline=api.clock() + 120)
+    trailers = verified_release_trailers(release, version, sha)
+    if api.repository == TENANTS["repository"]:
+        original = {"release": release["id"], "run": trailers["artifact-run"],
+                    "artifact": trailers["artifact-id"], "digest": trailers["artifact-digest"],
+                    "inventory": trailers["inventory"]}
+        if (original != TENANTS["original"] or "companion-id" in trailers
+                or container_repository in trailers["inventory"]["containers"]):
+            raise ReleaseError("Tenants release inventory or original artifact changed")
+    elif trailers["inventory"]["containers"]:
         raise ReleaseError("existing release already declares container images; backfill refused")
     version_tag(api, {"version": version, "sha": sha}, required=True)
     comparison = api.get(f"/repos/{api.repository}/compare/{sha}...main", deadline=api.clock() + 120)
@@ -138,6 +193,7 @@ def build_backfill(workspace: Path, output: Path, *, repository: str, version: s
     rids, expected_platforms = validate_inputs(
         version=version, sha=sha, container_repository=container_repository,
         runtimes=runtimes, project=project_path)
+    check_reader_target(repository, version, sha, container_repository, runtimes, project_path)
     prepared = prepare_config(workspace, repository=repository)
     if prepared.solution == "none":
         raise PipelineError("container backfill requires a configured solution")
@@ -161,6 +217,9 @@ def build_backfill(workspace: Path, output: Path, *, repository: str, version: s
     resolved_project = str(contained_path(prepared.root, target.path, kind="project"))
     restore_flags = ['-p:RuntimeIdentifiers="' + ";".join(target.restore_runtimes) + '"'] if target.restore_runtimes else []
     audited_command(["dotnet", "restore", resolved_project, *flags, *restore_flags], prepared.root, version)
+    evidence = {}
+    if repository == TENANTS["repository"]:
+        evidence = {"resolvedDependencies": reader_dependencies(prepared.root, target.path)}
     audited_command(["dotnet", "build", resolved_project, "--no-restore", *flags], prepared.root, version)
     destination = output / ARCHIVE_MEMBER
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -173,6 +232,7 @@ def build_backfill(workspace: Path, output: Path, *, repository: str, version: s
     if sorted(graph["platforms"]) != expected_platforms:
         raise OciError("assembled OCI platforms differ from requested runtimes")
     manifest = {
+        **evidence,
         "schema": SCHEMA,
         "repository": repository,
         "sha": sha,
@@ -258,10 +318,14 @@ def authenticate_backfill_run(api: DraftApi, *, artifact_run: int, artifact_id: 
             or run.get("head_branch") != "main"
             or run.get("head_sha") != head_sha):
         raise ReleaseError("backfill producing run identity mismatch")
+    if api.repository == TENANTS["repository"] and (
+            run.get("conclusion") != "success" or run.get("status") != "completed"):
+        raise ReleaseError("Tenants requires a separate successful backfill build run")
     metadata = api.get(f"/repos/{api.repository}/actions/artifacts/{artifact_id}", deadline=api.clock() + 120)
     workflow_run = metadata.get("workflow_run") if isinstance(metadata, dict) else None
     if (not isinstance(metadata, dict)
             or metadata.get("id") != artifact_id
+            or (api.repository == TENANTS["repository"] and metadata.get("name") != "hexalith-container-backfill")
             or metadata.get("expired") is not False
             or metadata.get("digest") != artifact_digest
             or not isinstance(workflow_run, dict)
@@ -284,20 +348,33 @@ def publish_backfill(api: DraftApi, *, version: str, sha: str, container_reposit
     authenticate_backfill_run(
         api, artifact_run=art_run, artifact_id=art_id, artifact_digest=artifact_digest,
         workflow_ref=workflow_ref, head_sha=head_sha)
-    release_info = verify_existing_release(api, version=version, sha=sha)
+    reader = api.repository == TENANTS["repository"]
+    release_info = verify_existing_release(
+        api, version=version, sha=sha, container_repository=container_repository, runtimes=runtimes,
+        project=TENANTS["project"] if reader else "")
     payload = api.artifact_bytes(art_id)
     manifest, tar_bytes, graph = extract_backfill_artifact(
         payload, digest=artifact_digest, repository=api.repository, version=version,
         sha=sha, container_repository=container_repository, expected_platforms=expected_platforms)
+    evidence = {}
+    if reader:
+        if (manifest.get("project") != TENANTS["project"]
+                or manifest.get("resolvedDependencies") != TENANTS["dependencies"]):
+            raise ReleaseError("Tenants API project or restore evidence mismatch")
+        evidence = {"resolvedDependencies": manifest["resolvedDependencies"], "original": TENANTS["original"]}
     directory = private_directory()
     try:
         archive_path = directory / "container.tar"
         archive_path.write_bytes(tar_bytes)
-        publisher(archive_path, container_repository, version, graph, username, password)
+        options = {}
+        if reader:
+            options["registry"] = Registry(container_repository, username, password, require_absent=True)
+        publisher(archive_path, container_repository, version, graph, username, password, **options)
     finally:
         if directory.exists():
             shutil.rmtree(directory)
     return {
+        **evidence,
         "schema": "hexalith.container-backfill-outcome.v1",
         "repository": api.repository,
         "version": version,
@@ -361,7 +438,8 @@ def main() -> int:
             if args.phase == "prepare":
                 api = DraftApi(repository, os.environ.get("GITHUB_TOKEN", ""),
                                os.environ.get("GITHUB_API_URL", "https://api.github.com"))
-                verify_existing_release(api, version=version, sha=sha)
+                verify_existing_release(api, version=version, sha=sha, container_repository=container_repository,
+                                        runtimes=runtimes, project=project)
                 prepared = prepare_config(workspace, repository=repository)
                 if prepared.solution == "none":
                     raise ReleaseError("container backfill requires a configured solution")

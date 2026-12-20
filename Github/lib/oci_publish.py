@@ -35,10 +35,11 @@ def tool_environment():
 class Registry:
     """Read only one repository at the intended endpoint, never following redirects."""
 
-    def __init__(self, name, username, password):
+    def __init__(self, name, username, password, *, require_absent=False):
         if not CONTAINER_NAME.fullmatch(name) or not username or not password:
             raise ReleaseError("container name and both scoped registry credentials are required")
         self.name = name
+        self.require_absent = require_absent
         self.authorization = "Basic " + base64.b64encode((username + ":" + password).encode()).decode()
         self.opener = urllib.request.build_opener(NoRedirect())
 
@@ -101,6 +102,8 @@ class Registry:
         existing = self.read("manifests", version, missing_ok=True)
         if existing is not None and "sha256:" + hashlib.sha256(existing).hexdigest() != graph["root"]:
             raise ReleaseError("destination version conflicts with original artifact: " + self.name)
+        if existing is not None and self.require_absent:
+            raise ReleaseError("destination already exists; recover its provenance without a write")
         return existing is not None
 
     def verify(self, version, graph):
