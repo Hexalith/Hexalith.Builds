@@ -143,6 +143,15 @@ class DocumentationTests(unittest.TestCase):
         self.assertEqual(5, sum(r["file"] == "SECURITY.md" for r in rows))
         self.assertTrue(all(r["rule"] == "D-PLANNING" for r in rows))
 
+    def test_badges_after_html_comments_are_checked_at_their_original_lines(self):
+        stale = BADGE.replace("ci.yml", "missing.yml")
+        for ending in ("-->", "--!>"):
+            with self.subTest(ending=ending):
+                self.readme.write_text(f"<!-- {stale}\n{ending} {stale}\n{stale}\n")
+                passed, rows = self.results()
+                self.assertFalse(passed)
+                self.assertEqual([2, 3], [r["line"] for r in rows if r["rule"] == "D-BADGE"])
+
     def test_builds_enables_its_own_warning_profile(self):
         settings = json.loads((LIB.parents[1] / docs_check.CALLER).read_bytes())
         self.assertEqual(("warn", "module"), (settings["mode"], settings["profile"]))

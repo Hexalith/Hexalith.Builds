@@ -115,7 +115,7 @@ def scan_markdown(markdown: str) -> Iterator[VisibleLine | FencedBlock]:
             else:
                 visible += line[:marker.start()] + " "
                 raw_pre |= marker[0] != "<!--"
-                closing = "-->" if marker[0] == "<!--" else r"</pre\s*>"
+                closing = r"--!?>" if marker[0] == "<!--" else r"</pre\s*>"
             line = line[marker.end():]
 
         heading = None
