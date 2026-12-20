@@ -1008,3 +1008,39 @@ and public package observations distinguish hosted effects from local controls.
 record original-artifact recovery, conservative absence/deletion controls and
 actual reusable workflow handoff separately from hosted publication evidence.
 The probe has no publisher job and preserves the retained 3-4 draft/resources.
+
+## Recover a missing container for an immutable release
+
+Use the [backfill workflow](../../.github/workflows/container-backfill.yml)
+only after an authenticated registry lookup and a check of the publisher's
+records. A matching image calls for recovery of its original provenance.
+Stop on denied access, timeouts, conflicting evidence or incomplete provenance.
+
+By default, the release must have an empty container inventory. The
+[Tenants API policy](../../Github/lib/tenants-api-backfill.json) permits one
+exception for `registry.hexalith.com/tenants-api:8.2.0` on Linux amd64.
+It binds the API project to the original release, commit, archive digest,
+five packages and existing `tenants` image. Preserve the release and tag.
+Compare the original inventory and domain digest before and after the operation.
+
+Use the [CiCd-managed Tenants caller](https://github.com/Hexalith/Hexalith.CiCd/blob/e0c404d885e6788ecc59f3fbac5b3c935abf7c38/docs/tenants-api-backfill.md)
+only after CiCd has pinned released support and delivered the workflow.
+Confirm required review on the main-only `hexalith-release` environment,
+destination-scoped credentials and registry protection against concurrent
+overwrites. The publisher checks the tag immediately before copying, but
+that check alone cannot prevent a competing write.
+
+1. With build approval, dispatch **build** on main. The build runs without
+   publication credentials. Retain the successful run ID, artifact ID and
+   SHA-256 of the `hexalith-container-backfill` ZIP. Check the project and
+   `resolvedDependencies` in `backfill-manifest.json`. All four EventStore
+   packages must resolve to 7.2.0, including the private REST generator.
+2. Obtain separate approval for that ZIP digest and exact destination.
+   Dispatch **publish** at the same main revision with the recorded IDs and
+   the `sha256:`-prefixed ZIP digest. A changed main revision or an existing
+   destination requires review. Never replace the tag or rerun the release.
+3. Retain the [publisher](../../Github/publish-container-backfill/action.yml)
+   outcome. Record the OCI index separately from the Linux amd64 child.
+   Retrieve the child by digest and verify its bytes, source, full revision
+   and version. Include the run and approval links, reviewer and UTC time in
+   the redacted receipt. Exclude credentials and raw logs.
