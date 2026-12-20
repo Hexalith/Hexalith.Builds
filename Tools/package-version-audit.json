@@ -1,16 +1,15 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "8548c40bd163656e425681e8e3b4a738bad63ac3",
+  "generatedFromRevision": "32b098bb55a5041337137ccbf37d6a605216a700",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "20442d25d6e910c4e73e297b7f388936d6860fe923a4c2fbfded2ef86d78d4f3",
-  "catalogRawSha256": "35aa69c13ec01badb9f257ae24d08f8c82091ee8a23e8fcdad10447c39e8bfc1",
+  "catalogSha256": "5471f5f1fd86d0e4ff1897c371cdab1d62a1dab00246ad129455c2e654147458",
+  "catalogRawSha256": "bd10b4c427ce967f261fb8af0227f08d7529e25f3d8a3702e3ad5e1d1e32cc78",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-20T10:56:28.2311407+00:00",
+    "auditedAtUtc": "2026-12-20T16:58:59.3188590+00:00",
     "refreshedFamilies": [
       "hexalith-eventstore",
-      "hexalith-folders",
-      "hexalith-tenants"
+      "hexalith-folders"
     ],
     "preservedFamilies": [
       "aspire",
@@ -34,6 +33,7 @@
       "hexalith-polymorphicserializations",
       "hexalith-projects",
       "hexalith-security",
+      "hexalith-tenants",
       "hexalith-works",
       "identity-model",
       "opentelemetry",
@@ -184,7 +184,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "8548c40bd163656e425681e8e3b4a738bad63ac3",
+    "repositoryRevision": "32b098bb55a5041337137ccbf37d6a605216a700",
     "sha256": "2d17fa03de9f375337ffb1b669fd2c9870ac3ade6ee4d0fdac1997c297588015",
     "entries": [
       {
@@ -10909,11 +10909,11 @@
         "test/fixtures/module/executable/P0Fixture.Orders/P0Fixture.Orders.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-12-20T10:56:31.7384669+00:00",
-        "generatedFromRevision": "4735773ca3637b5564bd44ce39dd15ef3e3fc27d",
+        "auditedAtUtc": "2026-12-20T16:58:59.3188590+00:00",
+        "generatedFromRevision": "32b098bb55a5041337137ccbf37d6a605216a700",
         "familySelectionSha256": "b131f8b83b323ef9d64cf1b02abd378d9b8444b4ade97252268efb19f59f48fd",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
-        "packageMetadataSha256": "ec785e26bb5f0b8d3f776e0b98e22557822104a7d52a9e7bfdc8d4035961ad43",
+        "packageMetadataSha256": "d41e4ac7284ad99d0405737207787160e37d1f0fdf98b35a30b5ce70b9aa8b84",
         "consumerEvidenceSha256": "2dc534beb2e90af67491504f986451198efb625698881a00b6a2624631a45e24"
       },
       "historicalContext": [
@@ -14567,8 +14567,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-12-20T10:56:28.2311407+00:00",
-        "generatedFromRevision": "8548c40bd163656e425681e8e3b4a738bad63ac3",
+        "auditedAtUtc": "2026-12-20T16:58:59.3188590+00:00",
+        "generatedFromRevision": "32b098bb55a5041337137ccbf37d6a605216a700",
         "familySelectionSha256": "3d37083aa137cc8b011447b3b17dbb08d3cf25782c1cf6e7b15fc0e468b288c2",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "c17c7b0dc0e7d3e7d03593c8bdc8bab0f6530306a1754b9702dbd9e5c9c869c0",
@@ -154054,20 +154054,20 @@
       "id": "Hexalith.EventStore.Admin.Abstractions",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -157155,20 +157155,20 @@
       "id": "Hexalith.EventStore.Admin.Server",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -160256,20 +160256,20 @@
       "id": "Hexalith.EventStore.Aspire",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -163357,20 +163357,20 @@
       "id": "Hexalith.EventStore.Client",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -166458,20 +166458,20 @@
       "id": "Hexalith.EventStore.Contracts",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -169559,20 +169559,20 @@
       "id": "Hexalith.EventStore.DomainService",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -172660,20 +172660,20 @@
       "id": "Hexalith.EventStore.Gateway",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -175761,20 +175761,20 @@
       "id": "Hexalith.EventStore.RestApi.Generators",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -178862,20 +178862,20 @@
       "id": "Hexalith.EventStore.Server",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -181963,20 +181963,20 @@
       "id": "Hexalith.EventStore.ServiceDefaults",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -185064,20 +185064,20 @@
       "id": "Hexalith.EventStore.SignalR",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -188165,20 +188165,20 @@
       "id": "Hexalith.EventStore.Testing",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
@@ -191266,20 +191266,20 @@
       "id": "Hexalith.EventStore.Testing.Integration",
       "auditedVersion": "7.5.0",
       "selectedVersion": "7.5.0",
-      "latestStable": "7.5.0",
+      "latestStable": "7.5.1",
       "latestPrerelease": null,
       "listingState": "listed",
       "family": "hexalith-eventstore",
       "disposition": "retained",
       "rollbackGroup": "hexalith-eventstore",
-      "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.0, prerelease=",
+      "rationale": "Retain 7.5.0 pending compatibility validation of listed stable candidate 7.5.1.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=7.5.1, prerelease=",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "7.5.0",
+          "latestStable": "7.5.1",
           "latestPrerelease": null,
           "diagnostic": "Registration metadata resolved."
         }
