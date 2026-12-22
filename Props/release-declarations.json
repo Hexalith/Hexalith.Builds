@@ -488,5 +488,12 @@
     "commit": "64ce0b4e19e4f89099aad36d5600b0d7fe25bdc9",
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "16eb566f21800e1be434afaac6dd48fd70ce6052b43f8a0b276bb6ea69d66746"
+  },
+  "tenants/8.2.3": {
+    "repository": "Hexalith.Tenants",
+    "version": "8.2.3",
+    "commit": "eb748affd2a481faedfbecbdecaea7c349daa2b4",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "16eb566f21800e1be434afaac6dd48fd70ce6052b43f8a0b276bb6ea69d66746"
   }
 }
