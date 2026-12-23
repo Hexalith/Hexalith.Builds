@@ -1,14 +1,14 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "e0d5acd742d9e084808f7b425394bf36b51c44a7",
+  "generatedFromRevision": "839c3cf7413de7d81c4e66059425e44ac2544fe8",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "6c2d6e4ad68f31024237eb8060ab6fa5b3c7a05ca279c792164ec4b6d984577a",
-  "catalogRawSha256": "9ecbe1f7dac8aba5c765d772e49a0fd203276c274ce7aade86a73aa8bf31720f",
+  "catalogSha256": "874f80988586ac3757a1d9e9d5ff5795e4cc09180acd1ce5ebf6020d0df97e9b",
+  "catalogRawSha256": "cc8039548c76e44e1dbdec2668534ff603a3f7492e4ea477f713b9c8d8f95a4e",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-21T13:15:53.9721018+00:00",
+    "auditedAtUtc": "2026-12-23T08:51:03.9349547+00:00",
     "refreshedFamilies": [
-      "hexalith-tenants"
+      "package:yamldotnet"
     ],
     "preservedFamilies": [
       "aspire",
@@ -34,6 +34,7 @@
       "hexalith-polymorphicserializations",
       "hexalith-projects",
       "hexalith-security",
+      "hexalith-tenants",
       "hexalith-works",
       "identity-model",
       "opentelemetry",
@@ -165,7 +166,6 @@
       "package:system.threading.tasks.extensions",
       "package:testcontainers",
       "package:threenine.data",
-      "package:yamldotnet",
       "roslyn",
       "verify",
       "xunit"
@@ -184,7 +184,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "e0d5acd742d9e084808f7b425394bf36b51c44a7",
+    "repositoryRevision": "839c3cf7413de7d81c4e66059425e44ac2544fe8",
     "sha256": "2d17fa03de9f375337ffb1b669fd2c9870ac3ade6ee4d0fdac1997c297588015",
     "entries": [
       {
@@ -80579,11 +80579,11 @@
         "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-12-13T11:03:34.9303212+00:00",
-        "generatedFromRevision": "3c3013ef04f2756b15a90304c1b7c7cd54cac081",
-        "familySelectionSha256": "29becb609552c25ff9649d8656cadaa4884564f2e7dfc4402e54f20d9d692cc8",
+        "auditedAtUtc": "2026-12-23T08:51:03.9349547+00:00",
+        "generatedFromRevision": "839c3cf7413de7d81c4e66059425e44ac2544fe8",
+        "familySelectionSha256": "fe3e8a846d6a2bf23f75ba4b7c6cdb368881c53f44cb1c98ce907a154ab1cb4a",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
-        "packageMetadataSha256": "5fa555b3058ed6d852d348bb422e78cac3c036ebdce9f4d893675002cb6c9360",
+        "packageMetadataSha256": "b6336bac8aec534bae5f5cf17a9c4b0d74e1ae4fa4824670944976be969cf8ed",
         "consumerEvidenceSha256": "44dfe0c032717dc4389ebb9c0d2e87dc07aba4c938ae326507ef1374f392bf60"
       },
       "historicalContext": [
@@ -81292,6 +81292,33 @@
             "familySelectionSha256": "e365465b8546f5214c250ea0aef21a21e6eff98435e36b7deff8989ac643357a",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7bbd546b73c5021b7a5a28852061f8160e723223d1f0df427799646821948731",
+            "consumerEvidenceSha256": "44dfe0c032717dc4389ebb9c0d2e87dc07aba4c938ae326507ef1374f392bf60"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-13T11:03:34.9303212+00:00",
+          "generatedFromRevision": "3c3013ef04f2756b15a90304c1b7c7cd54cac081",
+          "family": "package:yamldotnet",
+          "disposition": "retained",
+          "rollbackGroup": "package:yamldotnet",
+          "packageIds": [
+            "YamlDotNet"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [
+            "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj"
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-13T11:03:34.9303212+00:00",
+            "generatedFromRevision": "3c3013ef04f2756b15a90304c1b7c7cd54cac081",
+            "familySelectionSha256": "29becb609552c25ff9649d8656cadaa4884564f2e7dfc4402e54f20d9d692cc8",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "5fa555b3058ed6d852d348bb422e78cac3c036ebdce9f4d893675002cb6c9360",
             "consumerEvidenceSha256": "44dfe0c032717dc4389ebb9c0d2e87dc07aba4c938ae326507ef1374f392bf60"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -355075,22 +355102,22 @@
     },
     {
       "id": "YamlDotNet",
-      "auditedVersion": "18.1.1",
-      "selectedVersion": "18.1.1",
-      "latestStable": "18.1.1",
+      "auditedVersion": "18.1.2",
+      "selectedVersion": "18.1.2",
+      "latestStable": "18.1.2",
       "latestPrerelease": "11.1.3-nullable-enums-0003",
       "listingState": "listed",
       "family": "package:yamldotnet",
       "disposition": "retained",
       "rollbackGroup": "package:yamldotnet",
       "rationale": "Current pin is the latest listed stable release on the configured sources.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=18.1.1, prerelease=11.1.3-nullable-enums-0003",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=18.1.2, prerelease=11.1.3-nullable-enums-0003",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "18.1.1",
+          "latestStable": "18.1.2",
           "latestPrerelease": "11.1.3-nullable-enums-0003",
           "diagnostic": "Registration metadata resolved."
         }
@@ -355924,6 +355951,42 @@
             "familySelectionSha256": "e365465b8546f5214c250ea0aef21a21e6eff98435e36b7deff8989ac643357a",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "7bbd546b73c5021b7a5a28852061f8160e723223d1f0df427799646821948731",
+            "consumerEvidenceSha256": "44dfe0c032717dc4389ebb9c0d2e87dc07aba4c938ae326507ef1374f392bf60"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-13T11:03:34.9303212+00:00",
+          "generatedFromRevision": "3c3013ef04f2756b15a90304c1b7c7cd54cac081",
+          "id": "YamlDotNet",
+          "auditedVersion": "18.1.1",
+          "selectedVersion": "18.1.1",
+          "latestStable": "18.1.1",
+          "latestPrerelease": "11.1.3-nullable-enums-0003",
+          "listingState": "listed",
+          "family": "package:yamldotnet",
+          "disposition": "retained",
+          "rollbackGroup": "package:yamldotnet",
+          "rationale": "Current pin is the latest listed stable release on the configured sources.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=18.1.1, prerelease=11.1.3-nullable-enums-0003",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "18.1.1",
+              "latestPrerelease": "11.1.3-nullable-enums-0003",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-13T11:03:34.9303212+00:00",
+            "generatedFromRevision": "3c3013ef04f2756b15a90304c1b7c7cd54cac081",
+            "familySelectionSha256": "29becb609552c25ff9649d8656cadaa4884564f2e7dfc4402e54f20d9d692cc8",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "5fa555b3058ed6d852d348bb422e78cac3c036ebdce9f4d893675002cb6c9360",
             "consumerEvidenceSha256": "44dfe0c032717dc4389ebb9c0d2e87dc07aba4c938ae326507ef1374f392bf60"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
