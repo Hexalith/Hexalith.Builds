@@ -32,8 +32,9 @@ SPEC.loader.exec_module(PIPE)
 BUILDS = "Hexalith/Hexalith.Builds"
 # Deliberately independent of the implementation's flag factories: removing a
 # mandatory property or switch must fail this contract.
+EXPECTED_AUDIT = ("-p:NuGetAudit=true", "-p:NuGetAuditMode=all", "-p:NuGetAuditLevel=low")
 EXPECTED_PROPERTIES = ("-p:Configuration=Release", "-p:UseHexalithProjectReferences=false", "-p:ShouldUnsetParentConfigurationAndPlatform=false",
-                       "-p:NuGetAudit=false", f"-p:RestoreConfigFile={ROOT / 'NuGet.ci.Config'}",
+                       *EXPECTED_AUDIT, f"-p:RestoreConfigFile={ROOT / 'NuGet.ci.Config'}",
                        "-p:EnableNETAnalyzers=true", "-p:RunAnalyzers=true", "-p:RunAnalyzersDuringBuild=true")
 EXPECTED_ENGINE_FLAGS = ("-noAutoResponse", "-warnaserror")
 EXPECTED_MTP_FLAGS = ("-p:TreatWarningsAsErrors=true", "-p:MSBuildTreatWarningsAsErrors=true")
@@ -220,6 +221,24 @@ class SubprocessPipelineTests(unittest.TestCase):
             self.assertEqual(["--stop-on-fail", "off"], command[-2:])
         self.assertIn("--no-restore", commands[1])
         self.assertIn('"integration": ["test/Fixture.IntegrationTests.csproj"]', result.stdout)
+
+    def test_audit_policy_is_identical_with_and_without_native_reuse(self):
+        for reuse in (False, True):
+            with self.subTest(reuse=reuse):
+                self.document.update(nativeBuildReuse=reuse, moduleManifest="module.json" if reuse else None)
+                prepared = PIPE.PreparedConfig(self.root, self.root, self.document, "Fixture.slnx", "global.json", ())
+                with mock.patch.dict(os.environ, self.environment):
+                    (self.root / "fake-sdk.json").write_text(json.dumps(self.data))
+                    PIPE.restore_and_build(prepared)
+                    PIPE.run_unit_tests(prepared, repository=BUILDS)
+                commands = self.commands()
+                (self.root / "commands.jsonl").unlink()
+                self.assertEqual(reuse, "--force-evaluate" in commands[0])
+                self.assertEqual({"restore", "build", "sln", "msbuild", "test"}, {c[0] for c in commands})
+                for command in commands:
+                    if command[0] != "sln":
+                        audit = [arg for arg in command if arg.lower().startswith("-p:nugetaudit")]
+                        self.assertCountEqual(EXPECTED_AUDIT, audit)
 
     def test_native_reuse_audits_stage_two_and_seals_original_declared_output(self):
         manifest = self.root / "module.json"
