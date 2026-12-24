@@ -37,6 +37,8 @@ NUGET_CONFIG = Path(__file__).resolve().parents[2] / "NuGet.ci.Config"
 OWNER_HELPER = Path(__file__).resolve().parents[1] / "run-module-integration" / "run_module_integration.py"
 PROPERTIES = ("IsTestProject", "TargetFramework", "TargetFrameworks", "IsCrossTargetingBuild", "XunitTestProject", "TargetPath")
 DEFAULT_TEST_PROJECT_TIMEOUT_SECONDS = 900.0
+README_TFM = "net11.0"
+SDK_VERSION = re.compile(r"11\.0\.[0-9]{3}")
 TEST_PROJECT_TIMEOUT_ENV = "HEXALITH_CI_TEST_PROJECT_TIMEOUT_SECONDS"
 
 
@@ -443,7 +445,7 @@ def prepare_config(workspace: Path, *, repository: str, module_root: str = "",
     if (not isinstance(sdk, dict) or not isinstance(sdk.get("sdk"), dict)
             or not isinstance(sdk["sdk"].get("version"), str) or not sdk["sdk"]["version"]):
         raise PipelineError(f"{global_json}: sdk.version is required")
-    if not re.fullmatch(r"11\.0\.[0-9]{3}", sdk["sdk"]["version"]):
+    if not SDK_VERSION.fullmatch(sdk["sdk"]["version"]):
         raise PipelineError(f"{global_json}: modules require a .NET 11 SDK (11.0.x)")
     test_runner(root)  # Reject malformed runner metadata before setup-dotnet.
     prefix = f"{module_root}/" if module_root else ""
@@ -1212,7 +1214,7 @@ def main() -> int:
     parser.add_argument("--repository", default=os.environ.get("CI_REPOSITORY"), required=not os.environ.get("CI_REPOSITORY"))
     parser.add_argument("--module-root", default=os.environ.get("CI_MODULE_ROOT", ""))
     parser.add_argument("--expected-source", default=os.environ.get("CI_EXPECTED_SOURCE", ""))
-    parser.add_argument("--tfm", help="Target framework for README sample consumers")
+    parser.add_argument("--tfm", choices=(README_TFM,), help="Confirm the README sample target (.NET 11 only)")
     parser.add_argument("--phase", choices=("prepare", "build", "unit", "samples", "integration", "finalize-integration", "all"), default="all")
     args = parser.parse_args()
     try:

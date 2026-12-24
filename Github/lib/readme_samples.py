@@ -21,7 +21,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import product_validation as product
 from release_build import discover_projects, require_expected_packages
-from ci_pipeline import PipelineError, contained_path
+from ci_pipeline import PipelineError, README_TFM, SDK_VERSION, contained_path
 from docs_markdown import FencedBlock, INLINE_CODE_RE, PROMPT_PREFIX, is_prompt, scan_markdown
 
 UPSTREAM = "https://api.nuget.org/v3/index.json"
@@ -212,6 +212,8 @@ def write_consumer_project(
     upstream: str = UPSTREAM,
 ) -> tuple[Path, Path]:
     """Materialize an isolated consumer project from an extracted AD-9 sample group."""
+    if tfm != README_TFM:
+        raise ValueError(f"README samples require {README_TFM}")
     consumer_dir.mkdir(parents=True, exist_ok=True)
     cache_dir.mkdir(parents=True, exist_ok=True)
 
@@ -423,6 +425,13 @@ def verify_assets(directory, cache, feed, feed_versions, refs):
     return sorted(assets["libraries"])
 
 
+def require_sdk(directory: Path, env: dict[str, str], role: str) -> None:
+    # SDK roll-forward can select a different major from the one in global.json.
+    selected = product.run_command(["dotnet", "--version"], directory, env, capture=True, timeout=DOTNET_TIMEOUT)
+    if not SDK_VERSION.fullmatch(selected.strip()):
+        raise ValueError(f"README sample {role} requires the .NET 11 SDK")
+
+
 def run_consumer_sample(sample, feed, feed_versions, tfm, sdk, *, upstream=UPSTREAM):
     refs = resolve_sample_references(sample, feed_versions)
     with tempfile.TemporaryDirectory(prefix="hexalith-consumer-") as temporary:
@@ -441,6 +450,7 @@ def run_consumer_sample(sample, feed, feed_versions, tfm, sdk, *, upstream=UPSTR
         def dotnet(*arguments):
             return product.run_command(["dotnet", *arguments], directory, env, capture=True, timeout=DOTNET_TIMEOUT)
 
+        require_sdk(directory, env, "consumer")
         flags = [*product.FEED_FLAGS, "-p:ManagePackageVersionsCentrally=false", "-p:UseSharedCompilation=false"]
         dotnet("restore", str(project), "--configfile", str(config), "--packages", str(cache), *flags)
         graph = verify_assets(directory, cache, feed, feed_versions, refs)
@@ -455,17 +465,17 @@ def run_consumer_sample(sample, feed, feed_versions, tfm, sdk, *, upstream=UPSTR
 def execute(prepared, tfm=None, *, upstream=UPSTREAM):
     try:
         sdk = prepared.root / "global.json"
-        if tfm is None:
-            major = product.read_json(sdk)["sdk"]["version"].split(".")[0]
-            tfm = f"net{major}.0"
-        if not product.FRAMEWORK.fullmatch(tfm):
-            raise ValueError("expected a framework such as net10.0")
+        if tfm is not None and tfm != README_TFM:
+            raise ValueError(f"README samples require {README_TFM}")
+        if not SDK_VERSION.fullmatch(product.read_json(sdk)["sdk"]["version"]):
+            raise ValueError("README samples require the .NET 11 SDK in global.json")
+        require_sdk(prepared.root, dict(os.environ), "publisher")
         with tempfile.TemporaryDirectory(prefix="hexalith-readme-") as temporary:
             feed = Path(temporary).resolve() / "feed"
             version = f"0.0.0-sample.v{secrets.token_hex(12)}"
             sources, tools = pack(prepared, feed, version)
             feed_versions = dict.fromkeys(sources, version)
             for sample in samples(prepared.root, sources, tools):
-                run_consumer_sample(sample, feed, feed_versions, tfm, sdk, upstream=upstream)
+                run_consumer_sample(sample, feed, feed_versions, README_TFM, sdk, upstream=upstream)
     except (OSError, ValueError, KeyError, TypeError, SampleError, ElementTree.ParseError, zipfile.BadZipFile) as error:
         raise PipelineError(f"README samples failed: {error}") from error

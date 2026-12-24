@@ -365,11 +365,39 @@ class StageTests(unittest.TestCase):
             ci_pipeline.run_readme_samples(self.prepared)
             launch.assert_not_called()
             self.document["readmeSamples"] = True
-            ci_pipeline.run_readme_samples(self.prepared, tfm="net10.0")
-            launch.assert_called_once_with(self.prepared, tfm="net10.0")
+            ci_pipeline.run_readme_samples(self.prepared, tfm="net11.0")
+            launch.assert_called_once_with(self.prepared, tfm="net11.0")
             launch.side_effect = ci_pipeline.PipelineError("bad output")
             with self.assertRaisesRegex(ci_pipeline.PipelineError, "bad output"):
                 ci_pipeline.run_readme_samples(self.prepared)
+
+    def test_other_frameworks_and_sdk_majors_fail_before_pack(self):
+        with patch.object(samples, "pack") as pack:
+            for tfm in ("net10.0", "net12.0", "net11.1", ""):
+                with self.subTest(tfm=tfm), self.assertRaisesRegex(ci_pipeline.PipelineError, "net11.0"):
+                    samples.execute(self.prepared, tfm)
+            self.sdk.write_text('{"sdk":{"version":"10.0.404"}}')
+            for tfm in (None, "net11.0"):
+                with self.subTest(tfm=tfm), self.assertRaisesRegex(ci_pipeline.PipelineError, ".NET 11 SDK"):
+                    samples.execute(self.prepared, tfm)
+            pack.assert_not_called()
+
+    def test_publisher_sdk_roll_forward_fails_before_pack(self):
+        self.sdk.write_text('{"sdk":{"version":"11.0.100","rollForward":"latestMajor"}}')
+        for tfm in (None, "net11.0"):
+            with self.subTest(tfm=tfm), patch.object(samples, "pack") as pack, \
+                    patch.object(samples.product, "run_command", return_value="12.0.100\n") as run:
+                with self.assertRaisesRegex(ci_pipeline.PipelineError, "publisher requires the .NET 11 SDK"):
+                    samples.execute(self.prepared, tfm)
+                self.assertEqual(run.call_args.args[:2], (["dotnet", "--version"], self.root))
+                pack.assert_not_called()
+
+    def test_consumer_rejects_sdk_roll_forward_before_restore(self):
+        sample, = samples.extract_samples(SAMPLE)
+        with patch.object(samples.product, "run_command", return_value="12.0.100\n") as run:
+            with self.assertRaisesRegex(ValueError, ".NET 11 SDK"):
+                samples.run_consumer_sample(sample, self.root, {"A": "1"}, "net11.0", self.sdk)
+            self.assertEqual([call.args[0] for call in run.call_args_list], [["dotnet", "--version"]])
 
     def test_tool_and_obsolete_notices_are_exempt_but_missing_package_sample_fails(self):
         self.source.write_text("# CLI\n### Use the tool")
@@ -404,6 +432,8 @@ class StageTests(unittest.TestCase):
         versions = set()
 
         def run(args, root, env, **kwargs):
+            if args[1] == "--version":
+                return "11.0.101\n"
             self.assertIn("--no-build", args)
             self.assertIn("--no-restore", args)
             self.assertIn("-p:Configuration=Release", args)
@@ -418,9 +448,9 @@ class StageTests(unittest.TestCase):
                 patch.object(samples.product, "run_command", side_effect=run), \
                 patch.object(samples, "run_consumer_sample") as consumer:
             samples.execute(self.prepared)
-            samples.execute(self.prepared, "net10.0")
+            samples.execute(self.prepared, "net11.0")
             self.assertEqual(2, len(versions))
-            self.assertEqual(["net11.0", "net11.0", "net10.0", "net10.0"],
+            self.assertEqual(["net11.0"] * 4,
                              [call.args[3] for call in consumer.call_args_list])
             self.document["expectedPackages"].append("C")
             with self.assertRaisesRegex(ci_pipeline.PipelineError, "missing expected"):
@@ -439,10 +469,10 @@ class StageTests(unittest.TestCase):
             manifest.write_text(json.dumps({"packages": rows}))
             projects = [Project("tests/A.csproj", "A", "", "", ())]
             with patch.object(samples, "discover_projects", return_value=projects), \
-                    patch.object(samples.product, "run_command") as run:
+                    patch.object(samples.product, "run_command", return_value="11.0.101\n") as run:
                 with self.assertRaisesRegex(ci_pipeline.PipelineError, "differ from the release inventory"):
                     samples.execute(self.prepared)
-                run.assert_not_called()
+                self.assertEqual([call.args[0] for call in run.call_args_list], [["dotnet", "--version"]])
             manifest.unlink()
 
     def test_archive_rejects_stale_missing_ambiguous_readme_id_and_version(self):
@@ -466,6 +496,8 @@ class StageTests(unittest.TestCase):
         def run(args, directory, env, **kwargs):
             commands.append(args[1])
             self.assertEqual(kwargs["timeout"], samples.DOTNET_TIMEOUT)
+            if args[1] == "--version":
+                return "11.0.101\n"
             if args[1] == "restore":
                 config = ElementTree.parse(args[args.index("--configfile")+1])
                 cache = Path(env["NUGET_PACKAGES"])
@@ -487,12 +519,14 @@ class StageTests(unittest.TestCase):
             for _ in range(2):
                 with self.assertRaisesRegex(samples.SampleError, r"-42\n\+43"):
                     samples.run_consumer_sample(sample, self.root, dict.fromkeys("ABD", "1"), "net11.0", self.sdk)
-        self.assertEqual(["restore", "build", "exec"]*2, commands)
+        self.assertEqual(["--version", "restore", "build", "exec"]*2, commands)
 
     def test_absent_or_substituted_transitive_stops_before_build(self):
         sample, = samples.extract_samples(SAMPLE)
         for transitive in (None, "B/2"):
             def run(args, directory, env, **kwargs):
+                if args[1] == "--version":
+                    return "11.0.101\n"
                 self.assertEqual("restore", args[1])
                 cache = Path(env["NUGET_PACKAGES"]) / "a/1"
                 cache.mkdir(parents=True)
