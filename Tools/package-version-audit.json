@@ -1,14 +1,14 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "d621ba0bb544088419c7cfdb3f6329820af4ae69",
+  "generatedFromRevision": "8965aad2fbd961e004391843ae03573c46caf7ae",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "d880211ac672a6c0e63b97874e5b7a690f1b8cc141e85ce5845de756ed76560b",
-  "catalogRawSha256": "243bb0cc0f72cee5878ca64d22a35dc17d92356b66c027013a37cfbca8497802",
+  "catalogSha256": "30de520bdedf1a39ea49d71825fb2e042b74a3f354297a85a17c2927afe4588c",
+  "catalogRawSha256": "58ba7278996355cc249a4e002087e4f0837e7996fd8b15f06c6fa9d6456b16d2",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-24T17:52:12.0825111+00:00",
+    "auditedAtUtc": "2026-12-25T00:40:33.4894179+00:00",
     "refreshedFamilies": [
-      "hexalith-folders"
+      "hexalith-works"
     ],
     "preservedFamilies": [
       "aspire",
@@ -23,6 +23,7 @@
       "hexalith-documents",
       "hexalith-domains",
       "hexalith-eventstore",
+      "hexalith-folders",
       "hexalith-frontcomposer",
       "hexalith-identitystores",
       "hexalith-keyvaluestorages",
@@ -34,7 +35,6 @@
       "hexalith-projects",
       "hexalith-security",
       "hexalith-tenants",
-      "hexalith-works",
       "identity-model",
       "opentelemetry",
       "package:adaptivecards",
@@ -184,7 +184,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "d621ba0bb544088419c7cfdb3f6329820af4ae69",
+    "repositoryRevision": "8965aad2fbd961e004391843ae03573c46caf7ae",
     "sha256": "2d17fa03de9f375337ffb1b669fd2c9870ac3ade6ee4d0fdac1997c297588015",
     "entries": [
       {
@@ -23985,8 +23985,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-12-12T10:16:51.4880488+00:00",
-        "generatedFromRevision": "30903cbe42cce56b11662de14a6a5cdc354d1431",
+        "auditedAtUtc": "2026-12-25T00:40:33.4894179+00:00",
+        "generatedFromRevision": "8965aad2fbd961e004391843ae03573c46caf7ae",
         "familySelectionSha256": "28e9403a73bad97f3d43cc53ed06c097459166fd8906345fba1675f9937f1952",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "7b90a10ec8e2dd52e45d7a2c41d521b8cf003b6d31dd0d33186ecabcebbb7bc6",
