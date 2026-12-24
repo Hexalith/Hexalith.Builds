@@ -95,7 +95,7 @@ def build_flags(nuget_config: Path = NUGET_CONFIG) -> list[str]:
     """Return mandatory flags shared by restore, build, evaluation and tests."""
     return ["-noAutoResponse", "-p:Configuration=Release", "-warnaserror",
             "-p:UseHexalithProjectReferences=false", "-p:ShouldUnsetParentConfigurationAndPlatform=false",
-            "-p:NuGetAudit=false",
+            "-p:NuGetAudit=true", "-p:NuGetAuditMode=all", "-p:NuGetAuditLevel=low",
             f"-p:RestoreConfigFile={nuget_config.resolve()}",
             "-p:EnableNETAnalyzers=true", "-p:RunAnalyzers=true",
             "-p:RunAnalyzersDuringBuild=true"]
@@ -622,11 +622,7 @@ def restore_and_build(prepared: PreparedConfig, *, publish_native_build: bool = 
         return
     native_reuse = prepared.document.get("nativeBuildReuse", False)
     flags = build_flags()
-    restore_options = []
-    if native_reuse:
-        flags = [flag for flag in flags if flag != "-p:NuGetAudit=false"]
-        flags += ["-p:NuGetAudit=true", "-p:NuGetAuditMode=all", "-p:NuGetAuditLevel=low"]
-        restore_options = ["--force-evaluate"]
+    restore_options = ["--force-evaluate"] if native_reuse else []
     from build_projects import preflight
     preflight(prepared)
     solution = prepared.document["solution"]

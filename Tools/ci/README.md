@@ -68,7 +68,8 @@ Hooks, integration tests
 and Dapr/browser/registry setup are outside stages 1–3 and never run locally.
 
 Restore retains CI's fixed `NuGet.ci.Config`, required package signatures and
-source mapping, analyzers, warnings-as-errors and `NuGetAudit=false` flags.
+source mapping, analyzers and warnings-as-errors. Restore audits direct and
+transitive packages at low severity and above, regardless of native build reuse.
 Local warm global-package and HTTP caches can avoid downloads; a successful
 restore does not prove that previously cached package contents were downloaded
 and verified during this invocation. Use only trusted caches for routine checks.
@@ -481,7 +482,9 @@ alongside that selection. Active tools and tests target .NET 11. Builds uses
 .NET SDK 10.0.404 to supply the reference packs and runtime for isolated older
 framework compatibility tests while `global.json` keeps the SDK on 11.0.100. No extra SDK is installed when the input is empty.
 Restore runs once; the Release build enables analyzers, treats warnings as
-errors and uses package mode with audit off. Every MSBuild CLI invocation uses
+errors and uses package mode. Restore, build, project evaluation and tests
+share `NuGetAudit=true`, `NuGetAuditMode=all` and `NuGetAuditLevel=low`.
+Native build reuse additionally forces restore evaluation. Every MSBuild CLI invocation uses
 `-noAutoResponse` and the trusted `NuGet.ci.Config` beside the executing Builds
 code. That config clears sources and mappings, maps every package to nuget.org,
 requires signatures and trusts only nuget.org's repository signing certificates.
