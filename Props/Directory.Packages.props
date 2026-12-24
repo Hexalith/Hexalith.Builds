@@ -30,7 +30,7 @@
     <HexalithOpenApiVersion>3.11.1</HexalithOpenApiVersion>
     <HexalithFrontComposerVersion Condition="'$(HexalithFrontComposerVersion)' == ''">6.6.0</HexalithFrontComposerVersion>
     <HexalithFoldersVersion Condition="'$(HexalithFoldersVersion)' == ''">2.7.3</HexalithFoldersVersion>
-    <HexalithMcpCliVersion Condition="'$(HexalithMcpCliVersion)' == ''">6.0.1</HexalithMcpCliVersion>
+    <HexalithMcpCliVersion Condition="'$(HexalithMcpCliVersion)' == ''">6.0.2</HexalithMcpCliVersion>
     <HexalithMemoriesVersion Condition="'$(HexalithMemoriesVersion)' == ''">4.2.0</HexalithMemoriesVersion>
     <HexalithTenantsVersion Condition="'$(HexalithTenantsVersion)' == ''">8.2.4</HexalithTenantsVersion>
     <HexalithPartiesVersion Condition="'$(HexalithPartiesVersion)' == ''">4.0.3</HexalithPartiesVersion>
