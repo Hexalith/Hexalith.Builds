@@ -28,6 +28,29 @@ CATALOG_PINS = {
 class WorksPackageVersionTests(unittest.TestCase):
     """Protect uniqueness, ownership, unchanged pins, and explicit catalog selection."""
 
+    def test_registry_version_requires_explicit_binding(self) -> None:
+        packages = ("Hexalith.Works.Contracts", "Hexalith.Works.Server")
+        catalog = ET.parse(CATALOG)
+        declarations = collections.Counter(item.get("Include") for item in catalog.iter("PackageVersion"))
+        for package in packages:
+            self.assertEqual(declarations[package], 1, package)
+
+        published = catalog.findtext("PropertyGroup/_HexalithPublishedWorksVersion")
+        self.assertTrue(published)
+        # A missing registry version must never fall back to the published package.
+        for binding, version in [("false", ""), ("false", "9.0.0-rc.1"), ("true", "9.0.0-rc.1"), ("true", "")]:
+            with self.subTest(binding=binding, version=version):
+                result = subprocess.run(
+                    ["dotnet", "msbuild", str(CATALOG), "-nologo", "-getItem:PackageVersion",
+                     f"-p:WorksRegistryPackageBinding={binding}", f"-p:HexalithWorksVersion={version}"],
+                    cwd=CATALOG.parents[1], capture_output=True, text=True, timeout=60, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                items = json.loads(result.stdout)["Items"]["PackageVersion"]
+                for package in packages:
+                    versions = [item["Version"] for item in items if item["Identity"] == package]
+                    self.assertEqual(versions, [version if binding == "true" else published], package)
+
     def test_evaluated_wrapper_compatibility(self) -> None:
         with tempfile.TemporaryDirectory(prefix="works-package-versions-") as temporary:
             root = Path(temporary)
