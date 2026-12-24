@@ -165,9 +165,11 @@ Set `readmeSamples` to `true` in the CI configuration of a solution-bearing
 repository. False and absent settings skip this step. Stage 3 runs examples
 after successful units and before the hook. Failure stops CI even in
 documentation warning mode. The local module check runs the same executor.
-For explicit framework selection, pass `--tfm net10.0` to the stage runner
-`ci_pipeline.py` with its default `all` phase in a disposable checkout.
-Otherwise consumers target the SDK major from `global.json`.
+README consumers require the .NET 11 SDK and target `net11.0`. The stage runner
+accepts `--tfm net11.0` as an explicit check. It rejects any other target.
+The executor checks the selected SDK in the repository before packing. It
+copies `global.json` to each isolated consumer and checks the SDK again before
+restore.
 
 Pack uses existing Release outputs with `--no-build --no-restore` and a fresh
 prerelease version. Each package must embed its project README or the root
