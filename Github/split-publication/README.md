@@ -170,7 +170,7 @@ run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s Gith
 is the fixed FrontComposer role for `release-evidence.yml`. It is not wired
 into an existing workflow. The calling job on GitHub-hosted `ubuntu-24.04`
 grants only `actions: read` and `contents: read`. Provision the exact .NET SDK
-`11.0.100` and the platform Python and Node runtimes before the job. The
+`11.0.101` and the platform Python and Node runtimes before the job. The
 action does not install a runtime, checkout a repository, execute a Git blob,
 request OIDC, or upload evidence. It takes no token, executable, source URL,
 working directory, or role input. It uses the job's scoped GitHub token for
@@ -239,7 +239,7 @@ verifier pin, FrontComposer authorization, or acceptance of EXT-BUILDS-1.
 | `Github/split-publication/post_release_action.py` | `839af9a7056e6c892e80da050d639200c1fd99c1ecfe0f3f1d967ff35963dfa5` |
 | `Github/split-publication/post_release.py` | `8c71175377bc88d5ef99405e03841ae2c8f466a3d98ad87bfe45f91660037054` |
 | `Github/split-publication/post_release_reads.py` | `16ec46cdd6caf55cb5dded7d794a86bf48aafe7f424293589f3307710cdf6619` |
-| `Github/split-publication/repository_signature.py` | `5c43b892576020454d7ec5e7d5e7f3d165af46ab52ac8f73bb726cd7562c8348` |
+| `Github/split-publication/repository_signature.py` | `18e5c34697a470d007af95045caf1f8f9790ead8788737d837efc6c682d6e16f` |
 | `Github/lib/package_archive.py` | `a7ca8e496a50536b023cf6acb389a819811444b52544e475ae3daef0436c8cb3` |
 | `Github/split-publication/sigstore-verifier/dist.cjs` | `19bda559a5f3e5f09241949872dc3fb5ff4ea0381c6e7ff67d55796c58596ed7` |
 | `Github/split-publication/sigstore-verifier/trusted-root.json` | `6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66` |

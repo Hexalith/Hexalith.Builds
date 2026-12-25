@@ -21,7 +21,7 @@ from publication import NUGET_INDEX
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from package_archive import bounded_process, members, private_environment
 
-SDK = "11.0.100"
+SDK = "11.0.101"
 TRUST_CONFIG = Path(__file__).resolve().parents[2] / "NuGet.ci.Config"
 SIGNATURE = ".signature.p7s"
 _PACKAGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\Z")
@@ -65,7 +65,7 @@ def _identity(archive: dict[str, bytes], *, package: str, version: str) -> None:
 
 
 def _repository_signer(output: bytes, identity: str, allowed: frozenset[str]) -> str:
-    # Parse only the exact, English SDK 11.0.100 format. The repository
+    # Parse only the exact, English SDK 11.0.101 format. The repository
     # certificate block is distinct from author, chain and timestamp blocks.
     lines = output.decode("utf-8", errors="strict").splitlines()
     if [line for line in lines if re.fullmatch(r"Verifying [A-Za-z0-9._-]+", line)] != [
@@ -108,7 +108,7 @@ def verify(data: bytes, package: str, version: str) -> dict[str, str]:
     root_value = os.environ.get("DOTNET_ROOT")
     root = Path(root_value) if root_value else Path("/usr/share/dotnet")
     if not root.is_absolute() or not (root / "sdk" / SDK / "dotnet.dll").is_file():
-        raise ContractError("exact provisioned .NET SDK 11.0.100 is unavailable")
+        raise ContractError("exact provisioned .NET SDK 11.0.101 is unavailable")
     dotnet = root / "dotnet"
     with tempfile.TemporaryDirectory(prefix="hexalith-repository-signature-") as directory:
         work = Path(directory)

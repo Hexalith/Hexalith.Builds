@@ -462,7 +462,7 @@ class DeclaredProjectTests(unittest.TestCase):
         self.base = Path(self.temporary.name)
         self.root = self.base / "source"
         initialize(self.root)
-        (self.root / "global.json").write_text('{"sdk":{"version":"11.0.100","rollForward":"disable"}}')
+        (self.root / "global.json").write_text('{"sdk":{"version":"11.0.101","rollForward":"disable"}}')
         (self.root / "compat").mkdir()
         self.project = self.root / "compat/Consumer.csproj"
         self.project.write_text('''<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>
