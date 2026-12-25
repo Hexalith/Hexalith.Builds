@@ -1,0 +1,125 @@
+<Project>
+  <!-- Offline release fixture only. Keep the SDK's PublishContainer graph,
+       RID evaluation, published files, execution settings and labels. The SDK's CreateNewImage
+       always pulls a registry manifest, so start its image builder with a
+       layerless Linux base and use its archive writer on the local layer. -->
+  <PropertyGroup Condition="'$(ContainerArchiveOutputPath)' != ''">
+    <ContainerBaseImage>fixture.invalid/empty:offline</ContainerBaseImage>
+    <_ContainersTargetsDir>$(MSBuildToolsPath)/Containers/build/</_ContainersTargetsDir>
+  </PropertyGroup>
+  <Import Project="$(_ContainersTargetsDir)Microsoft.NET.Build.Containers.targets"
+          Condition="'$(ContainerArchiveOutputPath)' != ''" />
+
+  <Target Name="_PublishSingleContainer">
+    <Error Condition="'$(NETCoreSdkVersion)' != '11.0.101' or '$(ContainerImageFormat)' != 'OCI'
+                      or '$(ContainerRegistry)' != '' or '$(ContainerArchiveOutputPath)' == ''
+                      or '$(ContainerGenerateLabelsImageCreated)' != 'false' or '$(ContainerBaseRegistry)' != 'fixture.invalid'
+                      or '$(RuntimeIdentifier)' != '$(ContainerRuntimeIdentifier)' or !Exists('$(PublishDir)$(TargetFileName)')"
+           Text="Expected the local SDK 11.0.101 release archive fixture." />
+    <OfflineBaseImage Rid="$(ContainerRuntimeIdentifier)" PublishDir="$(PublishDir)"
+                      WorkingDir="$(ContainerWorkingDirectory)" Archive="$(ContainerArchiveOutputPath)"
+                      Entrypoint="@(ContainerEntrypoint)" EntrypointArgs="@(ContainerEntrypointArgs)"
+                      AppCommand="@(ContainerAppCommand)" AppCommandArgs="@(ContainerAppCommandArgs)"
+                      AppCommandInstruction="$(ContainerAppCommandInstruction)" DefaultArgs="@(ContainerDefaultArgs)"
+                      ContainerEnvironmentVariables="@(ContainerEnvironmentVariables)"
+                      ExposedPorts="@(ContainerPort)" ContainerUser="$(ContainerUser)"
+                      Repository="$(ContainerRepository)" Tags="@(ContainerImageTags)" Labels="@(ContainerLabel)" />
+  </Target>
+
+  <UsingTask TaskName="OfflineBaseImage" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Rid Required="true" />
+      <PublishDir Required="true" />
+      <WorkingDir Required="true" />
+      <Archive Required="true" />
+      <Repository Required="true" />
+      <Tags ParameterType="System.String[]" Required="true" />
+      <Labels ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Entrypoint ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <EntrypointArgs ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <AppCommand ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <AppCommandArgs ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <AppCommandInstruction />
+      <DefaultArgs ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <ContainerEnvironmentVariables ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <ExposedPorts ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <ContainerUser />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.Reflection" />
+      <Using Namespace="System.IO.Compression" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // These SDK 11.0.101 APIs are internal. Bind only the task assembly
+        // already loaded by ComputeContainerConfig. Fail on any API drift.
+        var sdk = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "Microsoft.NET.Build.Containers");
+        Type SdkType(string name) => sdk.GetType("Microsoft.NET.Build.Containers." + name, true);
+        const BindingFlags members = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        object Create(string name, params object[] args) =>
+            Activator.CreateInstance(SdkType(name), members, null, args, null);
+
+        string arch = Rid == "linux-x64" ? "amd64" : Rid == "linux-arm64" ? "arm64" :
+            throw new InvalidOperationException("Unsupported fixture RID");
+        const string media = "application/vnd.oci.image.manifest.v1+json";
+        var config = Create("ImageConfig", "{\"architecture\":\"" + arch +
+            "\",\"os\":\"linux\",\"config\":{},\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[]}}");
+        var manifest = Create("ManifestV2");
+        manifest.GetType().GetProperty("SchemaVersion").SetValue(manifest, 2);
+        var layers = manifest.GetType().GetProperty("Layers");
+        layers.SetValue(manifest, Activator.CreateInstance(layers.PropertyType));
+        var builder = Create("ImageBuilder", manifest, media, config, null);
+        object Apply(string name, params object[] args) => builder.GetType().GetMethod(name, members).Invoke(builder, args);
+
+        var userId = SdkType("ContainerHelpers").GetMethod("TryParseUserId", BindingFlags.Static | BindingFlags.NonPublic)
+            .Invoke(null, new object[] { ContainerUser });
+        var layer = SdkType("Layer").GetMethod("FromDirectory", BindingFlags.Static | BindingFlags.Public)
+            .Invoke(null, new object[] { PublishDir, WorkingDir, false, media, userId });
+        Apply("AddLayer", layer);
+        Apply("SetWorkingDirectory", WorkingDir);
+
+        // Use CreateNewImage's configuration helpers without invoking its registry-backed Execute.
+        var taskConfig = (ITask)Create("Tasks.CreateNewImage");
+        taskConfig.BuildEngine = BuildEngine;
+        void Set(string name, object value)
+        {
+            if (value != null)
+                taskConfig.GetType().GetProperty(name).SetValue(taskConfig, value);
+        }
+        Set(nameof(Entrypoint), Entrypoint);
+        Set(nameof(EntrypointArgs), EntrypointArgs);
+        Set(nameof(AppCommand), AppCommand);
+        Set(nameof(AppCommandArgs), AppCommandArgs);
+        Set(nameof(AppCommandInstruction), AppCommandInstruction);
+        Set(nameof(DefaultArgs), DefaultArgs);
+        object Configure(string name, params object[] args) =>
+            taskConfig.GetType().GetMethod(name, members).Invoke(taskConfig, args);
+        var command = ((string[], string[]))Configure("DetermineEntrypointAndCmd", (object)null);
+        Apply("SetEntrypointAndCmd", command.Item1, command.Item2);
+        foreach (var label in Labels)
+            Apply("AddLabel", label.ItemSpec, label.GetMetadata("Value"));
+        Configure("SetEnvironmentVariables", builder, ContainerEnvironmentVariables ?? Array.Empty<ITaskItem>());
+        Configure("SetPorts", builder, ExposedPorts ?? Array.Empty<ITaskItem>());
+        if (!String.IsNullOrEmpty(ContainerUser))
+            Apply("SetUser", ContainerUser, true);
+        var image = Apply("Build", (object)null);
+
+        // The archive writer reads the SDK's content-addressed layer cache.
+        // No base layers, registry lookups or Docker configuration are needed.
+        var registry = Create("Registry", "fixture.invalid", null, Enum.Parse(SdkType("RegistryMode"), "Pull"),
+                              Create("RegistrySettings", null, null));
+        var source = Create("SourceImageReference", registry, "empty", "offline", null);
+        var target = SdkType("DestinationImageReference").GetMethod("CreateFromSettings")
+            .Invoke(null, new object[] { Repository, Tags, null, Archive, null, null });
+        using (var file = File.Open(Archive, FileMode.CreateNew))
+        using (var stream = new GZipStream(file, CompressionMode.Compress))
+        {
+            var write = SdkType("ContainerArchive").GetMethod("WriteImageToStreamAsync");
+            var task = (System.Threading.Tasks.Task)write.Invoke(null, new object[] {
+                image, source, target, stream, System.Threading.CancellationToken.None });
+            task.GetAwaiter().GetResult();
+        }
+        Log.LogMessage(MessageImportance.High, "Offline base image for {0} {1}", Repository, Rid);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+</Project>

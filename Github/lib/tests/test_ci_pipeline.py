@@ -5,8 +5,6 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import importlib.util
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
@@ -1650,28 +1648,31 @@ class ClassifierAndSubmoduleTests(unittest.TestCase):
             self.assertEqual(original, outside_config.read_bytes())
 
     def test_consumer_cli_initializes_recorded_direct_gitlinks_only(self):
-        self.check_recorded_consumer_gitlinks(lambda consumer, environment: subprocess.run(
-            [sys.executable, "-I", "-S", str(SCRIPT), "--phase", "prepare",
-             "--workspace", str(consumer), "--repository", "Example/Consumer"],
-            env=environment, text=True, capture_output=True, check=False))
+        for protocol in (None, "file"):
+            with (self.subTest(protocol=protocol), mock.patch.dict(os.environ),
+                  mock.patch("socket.socket.bind", side_effect=AssertionError("gitlink fixture bound a socket"))):
+                if protocol is None:
+                    os.environ.pop("GIT_ALLOW_PROTOCOL", None)
+                else:
+                    os.environ["GIT_ALLOW_PROTOCOL"] = protocol
+                self.check_recorded_consumer_gitlinks(lambda consumer, environment: subprocess.run(
+                    [sys.executable, "-I", "-S", str(SCRIPT), "--phase", "prepare",
+                     "--workspace", str(consumer), "--repository", "Example/Consumer"],
+                    env=environment, text=True, capture_output=True, check=False))
 
     def check_recorded_consumer_gitlinks(self, prepare):
-        """Share real HTTP Git setup and checkout assertions across entrypoints."""
+        """Exercise real Git checkouts using only temporary local bare repositories."""
         with tempfile.TemporaryDirectory(prefix="ci-gitlinks-") as temporary:
             base = Path(temporary)
             served = base / "served"
             served.mkdir()
-
-            class QuietHandler(SimpleHTTPRequestHandler):
-                def log_message(self, *arguments):
-                    pass
-
-            server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(served)))
-            self.addCleanup(server.server_close)
-            url = f"http://127.0.0.1:{server.server_port}"
+            url = served.as_uri()
+            environment = dict(os.environ, GIT_ALLOW_PROTOCOL="file")
+            for key in ("CI_MODULE_ROOT", "CI_EXPECTED_SOURCE", "GITHUB_OUTPUT"):
+                environment.pop(key, None)
 
             def git(directory, *arguments):
-                result = subprocess.run(["git", *arguments], cwd=directory, text=True,
+                result = subprocess.run(["git", *arguments], cwd=directory, text=True, env=environment,
                                         capture_output=True, check=False)
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                 return result.stdout.strip()
@@ -1696,7 +1697,6 @@ class ClassifierAndSubmoduleTests(unittest.TestCase):
                 git(source, "commit", "-am", "test: advance fixture remote")
                 tip = git(source, "rev-parse", "HEAD")
                 git(base, "clone", "--bare", "--no-local", str(source), str(served / (name + ".git")))
-                git(base, "--git-dir", str(served / (name + ".git")), "update-server-info")
                 return recorded, tip
 
             nested, _ = repository("Nested")
@@ -1729,35 +1729,26 @@ class ClassifierAndSubmoduleTests(unittest.TestCase):
             for _, path, revision in entries:
                 git(consumer, "update-index", "--add", "--cacheinfo", f"160000,{revision},{path}")
             git(consumer, "commit", "-m", "test: record consumer dependency graph")
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            try:
-                environment = os.environ.copy()
-                for key in ("CI_MODULE_ROOT", "CI_EXPECTED_SOURCE", "GITHUB_OUTPUT"):
-                    environment.pop(key, None)
-                result = prepare(consumer, environment)
-                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-                outputs = json.loads(result.stdout.splitlines()[-1])
-                self.assertEqual([path for _, path, _ in entries[:2]], json.loads(outputs["submodules"]))
-                registered = git(consumer, "config", "--local", "--name-only", "--get-regexp", r"^submodule\..*\.url$")
-                self.assertEqual({"submodule.Builds.url", "submodule.references/Extra dependency.url"},
-                                 set(registered.splitlines()))
-                for (_, path, revision), tip in zip(entries[:2], (builds_tip, dependency_tip)):
-                    checkout = consumer / path
-                    self.assertTrue((checkout / ".git").is_file())
-                    self.assertEqual(revision, git(checkout, "rev-parse", "HEAD"))
-                    self.assertNotEqual(tip, revision)
-                    self.assertEqual("recorded commit", (checkout / "revision").read_text())
-                    self.assertFalse((checkout / "references/Nested/.git").exists())
-                    self.assertFalse((checkout / "references/Nested/revision").exists())
-                    nested_config = subprocess.run(["git", "config", "--local", "--get", "submodule.Nested.url"],
-                                                   cwd=checkout, text=True, capture_output=True, check=False)
-                    self.assertEqual(1, nested_config.returncode, nested_config.stdout + nested_config.stderr)
-                self.assertFalse((consumer / "references/Unused/.git").exists())
-                self.assertFalse((consumer / "references/Unused/revision").exists())
-            finally:
-                server.shutdown()
-                thread.join()
+            result = prepare(consumer, environment)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            outputs = json.loads(result.stdout.splitlines()[-1])
+            self.assertEqual([path for _, path, _ in entries[:2]], json.loads(outputs["submodules"]))
+            registered = git(consumer, "config", "--local", "--name-only", "--get-regexp", r"^submodule\..*\.url$")
+            self.assertEqual({"submodule.Builds.url", "submodule.references/Extra dependency.url"},
+                             set(registered.splitlines()))
+            for (_, path, revision), tip in zip(entries[:2], (builds_tip, dependency_tip)):
+                checkout = consumer / path
+                self.assertTrue((checkout / ".git").is_file())
+                self.assertEqual(revision, git(checkout, "rev-parse", "HEAD"))
+                self.assertNotEqual(tip, revision)
+                self.assertEqual("recorded commit", (checkout / "revision").read_text())
+                self.assertFalse((checkout / "references/Nested/.git").exists())
+                self.assertFalse((checkout / "references/Nested/revision").exists())
+                nested_config = subprocess.run(["git", "config", "--local", "--get", "submodule.Nested.url"],
+                                               cwd=checkout, text=True, capture_output=True, check=False)
+                self.assertEqual(1, nested_config.returncode, nested_config.stdout + nested_config.stderr)
+            self.assertFalse((consumer / "references/Unused/.git").exists())
+            self.assertFalse((consumer / "references/Unused/revision").exists())
 
     def test_names_are_case_sensitive_and_ordinal(self):
         projects = ("tests/z.Tests.csproj", "test/B.Integration.Tests.csproj", "test/C.AppHost.Tests.csproj",

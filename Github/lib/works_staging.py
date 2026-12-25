@@ -6,13 +6,14 @@ import os
 import re
 import selectors
 import shutil
-import signal
 import stat
 import subprocess
 import sys
 import time
+import threading
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from xml.etree import ElementTree
 
 sys.dont_write_bytecode = True
@@ -146,7 +147,7 @@ def selection(inputs, repos, reader):
     check(digest(encode(request)) == reader.request_digest and release_state.SHA.fullmatch(revision)
           and request["runId"] == identifier(reader.run_id) and request["operator"] == reader.operator
           and request["policy"] == POLICY and request["ref"] == MAIN and request["purpose"] == "release"
-          and request["action"] == "compare-create" and request["packages"] == list(PACKAGES),
+          and request["action"] in ("compare-create", "create") and request["packages"] == list(PACKAGES),
           "reviewed-request")
     for owner in ("Works", *DIRECT, "CiCd"):
         check(git(physical(repos / owner), "rev-parse", "--is-bare-repository") == "true", "local-objects")
@@ -459,7 +460,7 @@ def collect(job, inputs, attempt, coordinator, action_checksum):
                     archives=archive_hashes)
     check(raw == encode(expected), "package-report")
     receipt = Receipt(attempt, digest(raw), digest(ledger))
-    evidence = Evidence(raw, ledger, archives)
+    evidence = Evidence(raw, ledger, MappingProxyType(archives))
     receive(receipt, evidence)
     return receipt, evidence
 
@@ -532,17 +533,13 @@ def execute(coordinator, step, env, *, timeout=600, max_output=4 * 1024 * 1024):
         except subprocess.TimeoutExpired:
             raise ValueError("action-refused timeout") from None
     finally:
-        if process.poll() is None:
-            try:
-                process.send_signal(signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            try:
+        try:
+            if process.poll() is None:
+                process.kill()
                 process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                pass
-        process.stdout.close()
-        process.stderr.close()
+        finally:
+            process.stdout.close()
+            process.stderr.close()
     if code != 0:
         err_lines = stderr.splitlines()
         reason = err_lines[-1].decode(errors="replace").removeprefix("ValueError: ").strip() if err_lines else ""
@@ -561,20 +558,56 @@ def check_sdk(job, inputs, env):
 class Attempts:
     """One local issuance stream. Reissue invalidates even a completed, unconsumed receipt."""
     def __init__(self):
-        self.current = self.receipt = None
+        self._lock = threading.Lock()
+        self.current = self.receipt = self._artifact = self._owner = self._reader = None
+        self._issued = set()
 
     def begin(self):
         from uuid import uuid4
-        self.current = str(uuid4())
-        self.receipt = None
-        return self.current
+        with self._lock:
+            self.current = str(uuid4())
+            self.receipt = self._artifact = self._owner = self._reader = None
+            return self.current
 
-    def complete(self, receipt):
-        check(self.current == receipt.attempt and self.receipt is None, "superseded")
-        self.receipt = receipt
+    def reserve(self, attempt, issued, reader):
+        # A local UUID does not confer permission to run the same job twice.
+        # Keep the tombstone even on cancellation, supersession or cleanup failure.
+        key = issued["run"], issued["attempt"]
+        with self._lock:
+            check(reader.attempts is self, "issuance-stream")
+            check(self.current == attempt and key not in self._issued, "repeated-issuance")
+            self._issued.add(key)
+            self._reader = reader
+
+    def complete(self, receipt, artifact=None):
+        with self._lock:
+            check(self.current == receipt.attempt and self.receipt is None, "superseded")
+            self.receipt, self._artifact = receipt, artifact
 
     def consume(self, evidence):
-        receipt = self.receipt
-        check(receipt is not None and receipt.attempt == self.current, "stale-evidence")
-        self.receipt = self.current = None
-        return receive(receipt, evidence)
+        with self._lock:
+            receipt = self.receipt
+            check(receipt is not None and receipt.attempt == self.current, "stale-evidence")
+            self.receipt = self.current = self._artifact = None
+            return receive(receipt, evidence)
+
+    def claim(self, owner, artifact, reader):
+        """Exchange the original sealed receipt for one in-process release attempt."""
+        with self._lock:
+            check(self.receipt is not None and artifact is self._artifact and reader is self._reader
+                  and self.current == artifact.receipt.attempt and self.receipt == artifact.receipt,
+                  "stale-evidence")
+            self.receipt = self.current = self._artifact = None
+            self._owner = owner
+
+    def owned(self, owner):
+        with self._lock:
+            check(self._owner is owner, "superseded")
+
+    def record(self, owner, sink, value, *, final=False):
+        # Reissue cannot intervene between the check and either recording sink.
+        with self._lock:
+            check(self._owner is owner, "superseded")
+            if final:
+                self._owner = None
+            return sink(value)

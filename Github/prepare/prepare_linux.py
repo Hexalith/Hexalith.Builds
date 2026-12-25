@@ -55,6 +55,11 @@ def prepare_works_package_inputs(*, coordinator, inputs, repos, reader, parse_ac
     sdk = staging.physical(Path(os.environ["DOTNET_ROOT"]))
     staging.physical(sdk / "dotnet")
 
+    create = inputs["request"]["action"] == "create"
+    if create:
+        from release_build import works_plan, seal_works
+        plan = works_plan(inputs, repos, reader)
+        attempts.reserve(attempt, staging.strict_json(plan)["issued"], reader)
     temporary = Path(tempfile.mkdtemp(dir=scratch_path, prefix="works-"))
     install_sigterm = threading.current_thread() is threading.main_thread()
     previous_sigterm = None
@@ -90,15 +95,23 @@ def prepare_works_package_inputs(*, coordinator, inputs, repos, reader, parse_ac
 
         recheck(empty=True)
         staging.check(not os.path.lexists(job / "works-packages"), "reused-output")
+        if create:
+            staging.check(plan == works_plan(inputs, repos, reader), "issuance-drift")
         checksum = staging.execute(coordinator, step, env)
         receipt, evidence = staging.collect(job, inputs, attempt, action[0], checksum)
         recheck(empty=False)
+        if create:
+            staging.check(plan == works_plan(inputs, repos, reader), "issuance-drift")
+            artifact = seal_works(plan, receipt, evidence, reader)
     finally:
         try:
             staging.retire_tree(temporary)
         finally:
             if install_sigterm and previous_sigterm is not None:
                 signal.signal(signal.SIGTERM, previous_sigterm)
+    if create:
+        attempts.complete(receipt, artifact)
+        return artifact
     attempts.complete(receipt)
     return evidence
 

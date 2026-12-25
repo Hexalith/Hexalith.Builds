@@ -137,6 +137,8 @@ def main():
             raise ReleaseError("release completion requires workflow_dispatch on main")
         api = DraftApi(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", ""),
                        os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+        if is_works(api.repository):
+            raise ReleaseError("Works release withheld")
         with tempfile.TemporaryDirectory(prefix="hexalith-release-complete-git-") as directory:
             git = Git.fetch(directory, api.repository)
             complete_draft(git, api, sha=os.environ.get("RELEASE_SHA", ""), version=os.environ.get("RELEASE_VERSION", ""),

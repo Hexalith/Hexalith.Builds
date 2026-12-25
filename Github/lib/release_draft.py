@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release_state import (BUILDS_REPOSITORY, MCPCLI_PACKAGES, MCPCLI_REPOSITORY, Api, Git, NoRedirect, ReleaseError, SHA, STABLE,
+from release_state import (BUILDS_REPOSITORY, MCPCLI_PACKAGES, MCPCLI_REPOSITORY, WORKS_REPOSITORY, Api, Git, NoRedirect, ReleaseError, SHA, STABLE,
                            highest_reachable_stable_tag, is_works, outputs, select_release)
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -308,7 +308,7 @@ def package_identity(data, *, package_id, version, sha):
 
 
 def artifact_inventory(payload, *, sha, version, digest, repository, files=None, package_policies=None, package_paths=None,
-                       container_platforms=None):
+                       container_platforms=None, works=None):
     """Read bounded ZIP members in memory; inventory never supplies executable code."""
     if len(payload) > MAX_ARCHIVE or "sha256:" + hashlib.sha256(payload).hexdigest() != digest:
         raise ReleaseError("downloaded artifact digest mismatch")
@@ -319,7 +319,7 @@ def artifact_inventory(payload, *, sha, version, digest, repository, files=None,
             total = 0
             for entry in archive.infolist():
                 name = entry.filename.removesuffix("/") if entry.is_dir() else entry.filename
-                if not safe_member(name) or name in seen:
+                if entry.orig_filename != entry.filename or not safe_member(name) or name in seen:
                     raise ReleaseError("unsafe or duplicate artifact member")
                 seen.add(name)
                 mode = (entry.external_attr >> 16) & 0o170000
@@ -383,6 +383,27 @@ def artifact_inventory(payload, *, sha, version, digest, repository, files=None,
                         except (ValueError, tarfile.TarError) as error:
                             raise ReleaseError("invalid release container identity/graph") from error
                 result[kind] = sorted(identities)
+            if works is not None:
+                # The general release format still rejects any additional files.
+                if (repository != WORKS_REPOSITORY or payload != works.payload or digest != works.checksum
+                        or result["containers"] or policies):
+                    raise ReleaseError("Works artifact mismatch")
+                extra = {"report.json": works.evidence.report, "release-artifacts.sha256": works.evidence.ledger}
+                for package in result["packages"]:
+                    stem = f"packages/{package}.{version}."
+                    if paths_by_id[package] != stem + "nupkg":
+                        raise ReleaseError("Works package path mismatch")
+                    path = stem + "snupkg"
+                    extra[path] = works.evidence.archives[path.removeprefix("packages/")]
+                    package_identity(extra[path], package_id=package, version=version, sha=sha)
+                for name, original in extra.items():
+                    if name not in members or archive.read(members[name]) != original:
+                        raise ReleaseError("Works artifact member mismatch")
+                    expected.add(name)
+                    if name.startswith("packages/"):
+                        validated[name] = original
+                if {p.removeprefix("packages/"): data for p, data in validated.items()} != works.evidence.archives:
+                    raise ReleaseError("Works archive mismatch")
             if set(members) != expected:
                 raise ReleaseError("release inventory and artifact payload disagree")
             if mcpcli and set(result["packages"]) != MCPCLI_PACKAGES:
@@ -471,7 +492,34 @@ def refresh_workflows(git, repository, sha):
 
 
 def create_draft(git, api, *, sha, version, artifact_id, digest, run_id, notes,
-                 refresh=refresh_workflows, emit=outputs, pair=None, run_attempt="", registry_username="", registry_password=""):
+                 refresh=refresh_workflows, emit=outputs, pair=None, run_attempt="", registry_username="", registry_password="",
+                 works=None):
+    if works is not None:
+        from works_release import Create, require, require_create
+        with Create.step(works, "draft", "outcome"):
+            require_create(works, git, api)
+            binding = works.binding()
+            require(pair is None and not registry_username and not registry_password
+                    and type(run_id) is int and run_id == works.run and run_attempt == "1"
+                    and type(artifact_id) is int and artifact_id == binding["id"] and digest == binding["digest"]
+                    and sha == works.sha and version == works.version["version"] and notes == works.version["notes"])
+            inventory = {"packages": works.request["packages"], "containers": []}
+            body = release_body(notes, sha=sha, run_id=binding["run"], artifact_id=artifact_id,
+                                digest=digest, inventory=inventory)
+            last_tag = strict_successor(git, sha, version)
+            works._refresh()
+            # Record only this invocation's new draft. Never call post_draft,
+            # reuse a selected release or expose an Actions output.
+            draft = works.attempts.record(works, works.recorder.draft, dict(tag_name="v" + version, target_commitish=sha, name="v" + version,
+                                               body=body, draft=True, prerelease=False))
+            validate_draft(git, draft, sha=sha, version=version, body=body)
+            from works_release import encode
+            works.draft = encode(draft)
+            result = {"sha": sha, "version": version, "last-tag": last_tag, "draft-id": str(draft["id"]),
+                      "artifact-id": str(artifact_id), "artifact-digest": digest, "artifact-run": str(binding["run"]),
+                      "artifact-attempt": str(binding["attempt"]), "release-run": str(run_id), "release-attempt": "1"}
+            works.outputs = encode(result)
+            return result
     if is_works(api.repository):
         raise ReleaseError("Works release withheld")
     if (not SHA.fullmatch(sha) or not DIGEST.fullmatch(digest)
@@ -541,6 +589,8 @@ def main():
         repository = os.environ.get("GITHUB_REPOSITORY", "")
         api = DraftApi(repository, os.environ.get("GITHUB_TOKEN", ""),
                        os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+        if is_works(api.repository):
+            raise ReleaseError("Works release withheld")
         with tempfile.TemporaryDirectory(prefix="hexalith-release-draft-git-") as directory:
             git = Git.fetch(directory, repository)
             pair = {key: os.environ.get("RELEASE_" + key.upper().replace("-", "_"), "")

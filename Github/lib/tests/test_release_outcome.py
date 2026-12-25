@@ -86,7 +86,7 @@ class OutcomeContractTests(unittest.TestCase):
 
 class OutcomeReductionTests(unittest.TestCase):
     def decide(self, **changes):
-        arguments = dict(dispatch_sha=DISPATCH_SHA, sha=SELECTED_SHA, version="", enabled="false",
+        arguments = dict(repository="Example/ReleaseFixture", dispatch_sha=DISPATCH_SHA, sha=SELECTED_SHA, version="", enabled="false",
                          codeql=["csharp"], nightly_hook="true", needs=prerequisites())
         arguments.update(changes)
         return OUTCOME.reduce_results(**arguments)
@@ -293,7 +293,8 @@ class OutcomeAdapterTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.directory = self.root / "artifact"
         self.output = self.root / "github-output"
-        self.environment = dict(os.environ, RELEASE_DISPATCH_SHA=DISPATCH_SHA, RELEASE_SHA=SELECTED_SHA,
+        self.environment = dict(os.environ, GITHUB_REPOSITORY="Example/ReleaseFixture",
+                                RELEASE_DISPATCH_SHA=DISPATCH_SHA, RELEASE_SHA=SELECTED_SHA,
                                 RELEASE_ENABLED="false", RELEASE_CODEQL='["csharp"]', RELEASE_NIGHTLY_HOOK="true",
                                 RELEASE_NEEDS=json.dumps(prerequisites()), RELEASE_VERSION="", RELEASE_PUBLISH="false",
                                 RELEASE_NOOP_REASON="", RELEASE_MODE="create", RELEASE_OUTPUT_DIRECTORY=str(self.directory),
@@ -482,7 +483,8 @@ class ReleaseWorkflowGraphTests(unittest.TestCase):
         environment = {key: evaluator.template(value) for key, value in decision["env"].items()}
         output = self.root / "github-output"
         output.write_text("")
-        process_environment = dict(os.environ, **environment, GITHUB_OUTPUT=str(output))
+        process_environment = dict(os.environ, **environment, GITHUB_OUTPUT=str(output),
+                                   GITHUB_REPOSITORY=workflow_ref.split("/.github/")[0])
         process_environment["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")
         recorded, processes = run_composite(ROOT / decision["uses"].removeprefix("$/"), {}, process_environment,
                                             cwd=self.root, runner_temp=self.root / "runner-temp")

@@ -91,8 +91,13 @@ def bounded_process(arguments, *, cwd, env, capture_output=True, check=False, ti
                 output.extend(chunk)
                 if len(output) > 1024 * 1024:
                     raise ValueError("verification process output exceeds bound")
-        code = process.wait(timeout=max(0.001, deadline - time.monotonic()))
-        return SimpleNamespace(returncode=code, stdout=bytes(output))
+        # EOF can precede exit. Keep the leader waitable until the group
+        # signal, so a recycled PID can never identify somebody else's group.
+        while not os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(arguments, timeout)
+            time.sleep(min(remaining, 0.01))
     finally:
         # A completed leader can leave a child holding stdout. Kill the entire
         # owned group before closing the pipe; no reader thread can block close.
@@ -100,8 +105,10 @@ def bounded_process(arguments, *, cwd, env, capture_output=True, check=False, ti
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        process.stdout.close()
-        process.wait(timeout=1)
+        finally:
+            process.stdout.close()
+            code = process.wait(timeout=10)
+    return SimpleNamespace(returncode=code, stdout=bytes(output))
 
 
 def verify_signature(data: bytes, *, run=None) -> None:

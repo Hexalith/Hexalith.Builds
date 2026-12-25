@@ -14,7 +14,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_config import LANGUAGES
-from release_state import is_works
+from release_state import is_works, valid_repository
 
 
 SCHEMA = "hexalith.release-outcome.v1"
@@ -68,18 +68,46 @@ def outcome_document(sha: str, outcome: str, version: str = "") -> dict[str, Any
 
 def reduce_results(*, dispatch_sha: str, sha: str = "", version: str = "", enabled: str,
                    codeql: Any, nightly_hook: str, needs: Any, publish: str = "false",
-                   noop_reason: str = "", mode: str = "create", repository: str = "") -> dict[str, Any]:
+                   noop_reason: str = "", mode: str = "create", repository: str = "", works=None) -> dict[str, Any]:
     """Return a failure-first decision; only a validated draft can hand off writing.
 
     A successful no-version stage authorizes a no-op. A validated draft's
     complete artifact handoff transfers outcome ownership to the publisher.
     """
+    arguments = dict(dispatch_sha=dispatch_sha, sha=sha, version=version, enabled=enabled,
+                     codeql=codeql, nightly_hook=nightly_hook, needs=needs, publish=publish,
+                     noop_reason=noop_reason, mode=mode, repository=repository)
+    if works is None:
+        return _reduce(works=None, **arguments)
+    from works_release import Create, require
+    try:
+        require(type(works) is Create)
+        with works.step("outcome", "authenticate"):
+            decision = _reduce(works=works, **arguments)
+            require(not decision["error"] and decision["document"] is None)
+            return decision
+    except (ValueError, KeyError, TypeError, OSError, RecursionError):
+        return {"document": outcome_document(dispatch_sha, "failed"), "upload": "false",
+                "publish": "false", "error": "Works release withheld"}
+
+
+def _reduce(*, dispatch_sha, sha, version, enabled, codeql, nightly_hook, needs, publish,
+            noop_reason, mode, repository, works):
     selected = sha or dispatch_sha
     document = outcome_document(selected, "failed", version)
 
     def failed(message: str) -> dict[str, Any]:
         return {"document": document, "upload": "true", "publish": "false", "error": message}
 
+    if not valid_repository(repository):
+        return failed("invalid repository identity")
+    if works is not None:
+        from works_release import Create
+        if type(works) is not Create or repository != works.api.repository or enabled != "true":
+            return failed("Works release withheld")
+    if is_works(repository) and enabled == "true" and (mode != "create" or noop_reason or works is None
+                                                        or publish != "false"):
+        return failed("Works release withheld")
     if not isinstance(needs, dict):
         return failed("release prerequisite results must be an object")
     # Failure and cancellation dominate switches, no-op decisions and handoffs.
@@ -120,6 +148,19 @@ def reduce_results(*, dispatch_sha: str, sha: str = "", version: str = "", enabl
     for name, job in needs.items():
         if job["result"] == "skipped" and name not in intentional_skips:
             return failed(f"release prerequisite {name!r} was unexpectedly skipped")
+    if works is not None:
+        from works_release import encode, require
+        require(dispatch_sha == sha == works.sha and version == works.version["version"]
+                and codeql == json.loads(works.settings["codeql"])
+                and nightly_hook == works.settings["nightly-hook"])
+        require(set(needs) == {"resolve", "version", "build", "draft", "codeql", "nightly-hook"})
+        require(all(needs[key]["result"] == "success" for key in ("resolve", "version", "build", "draft")))
+        require(needs["resolve"]["outputs"] == {"sha": sha, "mode": "create", "enabled": "true"}
+                and needs["version"]["outputs"] == works.version
+                and needs["build"]["outputs"] == works.handoff.build_outputs
+                and encode(needs["draft"]["outputs"]) == works.outputs)
+        works._refresh()
+        return {"document": None, "upload": "false", "publish": "false", "error": ""}
     # A disabled job that ran is harmless; an enabled job that skipped is not.
     if publish == "true":
         if is_works(repository):

@@ -6,6 +6,7 @@ import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import io
 import json
 import os
 from pathlib import Path
@@ -23,7 +24,7 @@ from ci_pipeline import (NUGET_CONFIG, PipelineError, PreparedConfig, contained_
                          publish_outputs, solution_projects, target_frameworks)
 from ci_config import ConfigError, _read_json
 from oci_archive import OciError, combine_archives, inspect_archive
-from release_state import MCPCLI_PACKAGES, MCPCLI_REPOSITORY, SHA, STABLE
+from release_state import MCPCLI_PACKAGES, MCPCLI_REPOSITORY, SHA, STABLE, is_works
 
 TARGETS = Path(__file__).resolve().parents[1] / "release-build/release.targets"
 PROPERTIES = ("TargetFramework", "TargetFrameworks", "IsCrossTargetingBuild", "IsTestProject",
@@ -341,8 +342,71 @@ def publish_archives(root: Path, project: Project, work: Path, destination: Path
                            name=project.container, created=created)
 
 
+@dataclass(frozen=True)
+class WorksArtifact:
+    """One bounded qualification artifact. No publisher workspace or second pack."""
+    plan: bytes
+    identity: int
+    receipt: object
+    evidence: object
+    payload: bytes
+    checksum: str
+
+
+def works_plan(inputs, repos, reader):
+    from release_state import Git, WORKS_REPOSITORY
+    from release_version import compute_version
+    from works_release import encode, positive, require
+
+    request = inputs["request"]
+    target = request["target"]
+    pending = reader.issuing(reader.request_digest)
+    issued = {name: pending[name] for name in ("issued", "run", "attempt", "check")}
+    require(all(positive(value) for value in issued.values()))
+    require(encode(pending) == encode(dict(**issued, issuer="github-actions", ref="refs/heads/main",
+            workflow="qualification.yml", event="workflow_dispatch", selector="package-inputs",
+            name="custom-package-inputs", request=reader.request_digest, target=target)))
+    computed = compute_version(Git(repos / "Works"), reader.plugins,
+                               repository=WORKS_REPOSITORY, sha=target["product"])
+    require(computed["no-version"] == "false" and computed["last-tag"] == request["predecessor"]["tag"]
+            and computed["version"] == request["version"] == inputs["fixtureVersion"])
+    return encode(dict(request=reader.request_digest, inputs=reader.inputs_digest, issued=issued, version=computed))
+
+
+def seal_works(plan, receipt, evidence, reader):
+    """Wrap the independently collected files once, while the private job still exists."""
+    from works_release import PACKAGES, digest, encode, positive, require, strict_json
+    from works_staging import receive
+
+    report = receive(receipt, evidence)
+    pending = strict_json(plan)
+    version = pending["version"]["version"]
+    require(report["request"] == pending["request"] and report["inputs"] == pending["inputs"]
+            and report["version"] == version)
+    manifest = dict(sha=report["product"], version=version, containers=[],
+                    packages=[dict(id=p, path=f"packages/{p}.{version}.nupkg") for p in PACKAGES])
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr("release-manifest.json", encode(manifest))
+        archive.writestr("report.json", evidence.report)
+        archive.writestr("release-artifacts.sha256", evidence.ledger)
+        for name, body in sorted(evidence.archives.items()):
+            archive.writestr("packages/" + name, body)
+    data = stream.getvalue()
+    checksum = "sha256:" + digest(data)
+    identity = reader.artifact_id(pending["issued"], receipt, checksum)
+    require(positive(identity))
+    return WorksArtifact(plan, identity, receipt, evidence, data, checksum)
+
+
 def build_release(prepared: PreparedConfig, output: Path, *, version: str, sha: str,
-                  repository: str, clock=utc_second, memories=False) -> dict:
+                  repository: str, clock=utc_second, memories=False, works=None) -> dict:
+    if works is not None:
+        from works_release import Create, require
+        require(type(works) is Create)
+        return works.transfer(sha, version, repository=repository, prepared=prepared, output=output, memories=memories)
+    if is_works(repository):
+        raise PipelineError("Works release withheld")
     # One publisher-owned instant for every project, image and RID: discovery,
     # restore, build, pack and each publish receive the same global property.
     created = publisher_created(clock)
@@ -450,6 +514,8 @@ def main() -> int:
             raise PipelineError("Python 3.12 or later is required")
         workspace = Path(os.environ["GITHUB_WORKSPACE"])
         repository, sha = os.environ["GITHUB_REPOSITORY"], os.environ["RELEASE_SHA"]
+        if is_works(repository):
+            raise PipelineError("Works release withheld")
         # Checkout is explicitly frozen by the composite; never trust a moved workspace.
         actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=workspace, text=True).strip()
         if actual != sha:

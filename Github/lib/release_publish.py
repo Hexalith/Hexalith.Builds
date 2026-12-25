@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -163,7 +164,7 @@ def validate_release(document, values, *, draft, body=None):
         raise ReleaseError("draft changed during publication")
 
 
-def version_tag(api, values, *, required=False):
+def version_tag(api, values, *, required=False, create_only=False):
     """Only an explicit empty successful matching-refs response establishes absence."""
     tag = "v" + values["version"]
     ref = "refs/tags/" + tag
@@ -173,6 +174,8 @@ def version_tag(api, values, *, required=False):
     matches = [item for item in refs if item["ref"] == ref]
     if not matches and not required:
         return
+    if create_only:
+        raise ReleaseError("Works release tag already exists")
     message = "tag " + tag + " does not point at the built commit"
     if len(matches) != 1:
         raise ReleaseError(message)
@@ -224,7 +227,20 @@ def producer(api, values, workflow_ref):
 
 
 def authenticate(git, api, values, directory, workflow_ref, *, registry=Registry, authenticated=lambda _values: None,
-                 environment=os.environ):
+                 environment=os.environ, works=None):
+    if works is not None:
+        from works_release import Create, require_create, require, encode
+        with Create.step(works, "authenticate", "publish"):
+            require_create(works, git, api)
+            require(directory is None and encode(values) == works.outputs
+                    and workflow_ref == api.repository + "/.github/workflows/release.yml@refs/heads/main")
+            validate_source(git, values)
+            works._refresh()
+            checked = dict(values, inventory={"packages": works.request["packages"], "containers": []})
+            validate_release(strict_json(works.draft), checked, draft=True)
+            return values.copy()
+    if is_works(api.repository):
+        raise ReleaseError("Works release withheld")
     validate_source(git, values)
     files, policies, package_paths = {}, {}, {}
     has_companion = any(values.get(key) for key in
@@ -301,7 +317,22 @@ def authenticate(git, api, values, directory, workflow_ref, *, registry=Registry
     return values
 
 
-def push_packages(directory, values, key, *, run=subprocess.run):
+def push_packages(directory, values, key, *, run=subprocess.run, works=None):
+    if works is not None:
+        from works_release import Create, require_create, require, encode
+        from types import MappingProxyType
+        with Create.step(works, "publish", "recorded"):
+            require_create(works, works.git, works.api)
+            require(directory is None and not key and encode(values) == works.outputs)
+            works._refresh()
+            # Only original in-memory bytes can reach this sink. No path,
+            # SDK subprocess, real permission or retry is available.
+            archives = {name.removeprefix("packages/"): data for name, data in works.files.items()}
+            require(archives == works.artifact.evidence.archives)
+            works.attempts.record(works, works.recorder.publish, MappingProxyType(archives), final=True)
+            return
+    if is_works(values.get("repository")):
+        raise ReleaseError("Works release withheld")
     if values["packages"] and (not key or key.isspace()):
         raise ReleaseError("NuGet login returned an empty temporary key")
     empty = directory / "empty"
@@ -523,6 +554,8 @@ def write_failure_receipt(values, workflow):
 
 
 def finalize_release(git, api, values, *, refresh=workflows_match):
+    if is_works(api.repository):
+        raise ReleaseError("Works release withheld")
     equal = refresh(git, api.repository, values["sha"])
     validate_source(git, values)
     live = api.get(f"/repos/{api.repository}/releases/{values['draft-id']}", deadline=api.clock() + 120)
@@ -547,7 +580,7 @@ def ready_document(values, outcome, environment):
     """Snapshot the original verified archive and asset for this ready attempt."""
     repository = environment.get("GITHUB_REPOSITORY", "")
     head = environment.get("GITHUB_SHA", "")
-    if (outcome["outcome"] != "ready" or not repository or values["repository"] != repository
+    if (is_works(repository) or outcome["outcome"] != "ready" or not repository or values["repository"] != repository
             or not SHA.fullmatch(head)
             or any(values[key] != outcome[key] for key in ("sha", "version"))
             or positive(values["draft-id"]) != outcome["draftId"] or values["last-tag"] != outcome["lastTag"]):
@@ -575,6 +608,43 @@ def private_directory():
     return directory
 
 
+def state_owner(directory, info):
+    # The private payload spans steps. Keep its ownership independent of
+    # state.json, which can be absent or malformed when the finalizer runs.
+    identity = [directory.name, info.st_dev, info.st_ino,
+                *(os.environ.get(key) for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB"))]
+    return ".publisher-" + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+def retire_state(directory):
+    """Only retire the physical scratch created by this publisher attempt."""
+    if (directory.parent != Path(tempfile.gettempdir()) or not directory.name.startswith("hexalith-release-publish-")
+            or directory.is_symlink() or not directory.is_dir() or directory.resolve() != directory):
+        return
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(descriptor)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            return
+        try:
+            marker = os.stat(state_owner(directory, info), dir_fd=descriptor, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        if not stat.S_ISREG(marker.st_mode) or marker.st_nlink != 1:
+            return
+        # A renamed or substituted root must never redirect recursive removal.
+        with os.scandir(descriptor) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    shutil.rmtree(entry.name, dir_fd=descriptor)
+                else:
+                    os.unlink(entry.name, dir_fd=descriptor)
+        if os.path.samestat(directory.lstat(), info):
+            directory.rmdir()
+    finally:
+        os.close(descriptor)
+
+
 def write_state(directory, state):
     descriptor, name = tempfile.mkstemp(prefix=".state-", dir=directory)
     temporary = Path(name)
@@ -586,6 +656,13 @@ def write_state(directory, state):
         temporary.unlink(missing_ok=True)
 
 
+def publication_values(state, repository):
+    values = state["values"]
+    if not isinstance(values, dict) or values.get("repository") != repository:
+        raise ReleaseError("release repository mismatch")
+    return values
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=("prepare", "publish", "ready", "outcome", "rehearse"))
@@ -595,7 +672,8 @@ def main():
         if sys.version_info < (3, 12):
             raise ReleaseError("Python 3.12 or later is required")
         # A retry can carry state prepared by an earlier release revision.
-        if args.phase in ("prepare", "publish", "ready") and is_works(os.environ.get("GITHUB_REPOSITORY", "")):
+        repository = os.environ.get("GITHUB_REPOSITORY", "")
+        if args.phase != "outcome" and is_works(repository):
             raise ReleaseError("Works release withheld")
         if args.phase == "rehearse":
             if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch" or os.environ.get("GITHUB_REF") != "refs/heads/main":
@@ -614,6 +692,7 @@ def main():
             outputs(result)
         elif args.phase == "prepare":
             directory = private_directory()
+            (directory / state_owner(directory, directory.stat())).touch(mode=0o600, exist_ok=False)
             outputs({"state": str(directory)})
             state = {"document": outcome_document(os.environ.get("GITHUB_SHA", ""), "failed")}
             write_state(directory, state)
@@ -644,9 +723,9 @@ def main():
         elif args.phase == "publish":
             directory = Path(os.environ["RELEASE_STATE"])
             state = strict_json((directory / "state.json").read_bytes())
-            values = state["values"]
             api = PublishApi(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", ""),
                              os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+            values = publication_values(state, api.repository)
             if values.get("companion-id"):
                 memories.prove_current_source(api, os.environ.get("GITHUB_SHA", ""))
                 memories.production_protection(api)
@@ -663,8 +742,9 @@ def main():
             directory = Path(os.environ["RELEASE_STATE"])
             state = strict_json((directory / "state.json").read_bytes())
             document = validate_outcome(state["document"])
+            values = publication_values(state, repository)
             if document["outcome"] == "ready":
-                proof = ready_document(state["values"], document, os.environ)
+                proof = ready_document(values, document, os.environ)
                 ready_directory = directory / "ready-proof"
                 ready_directory.mkdir()
                 path = ready_directory / "ready.json"
@@ -673,13 +753,18 @@ def main():
         else:
             try:
                 state_path = os.environ.get("RELEASE_STATE", "")
+                directory = Path(state_path) if state_path else None
+                if is_works(repository):
+                    raise ReleaseError("Works release withheld")
                 document = outcome_document(os.environ.get("GITHUB_SHA", ""), "failed")
                 failure_receipt = None
-                if state_path:
-                    directory = Path(state_path)
+                if directory:
                     try:
                         state = strict_json((directory / "state.json").read_bytes())
-                        document = validate_outcome(state["document"])
+                        saved = validate_outcome(state["document"])
+                        if saved["outcome"] != "failed" or "values" in state:
+                            publication_values(state, repository)
+                        document = saved
                         failure_receipt = state.get("failure-receipt")
                     except (ReleaseError, OSError, ValueError, KeyError, TypeError) as error:
                         print(f"release publication state unavailable ({type(error).__name__}); reporting failed dispatch",
@@ -701,8 +786,8 @@ def main():
                 if missing_ready:
                     raise ReleaseError("required ready proof was not uploaded")
             finally:
-                if directory and directory.exists():
-                    shutil.rmtree(directory)
+                if directory:
+                    retire_state(directory)
         return 0
     except (ReleaseError, OSError, ValueError, KeyError, TypeError) as error:
         print("release publication failed: " + json.dumps(str(error), ensure_ascii=True), file=sys.stderr)

@@ -34,7 +34,14 @@ MCPCLI_PACKAGES = frozenset({"Hexalith.McpCli", "Hexalith.McpCli.Abstractions"})
 TRAILER = re.compile(r"^hexalith-release:[ \t]*([^\r\n]*)\r?$", re.MULTILINE)
 
 
+def valid_repository(repository):
+    return (isinstance(repository, str) and expected_state.REPOSITORY.fullmatch(repository) is not None
+            and all(part not in (".", "..") for part in repository.split("/")))
+
+
 def is_works(repository):
+    if not valid_repository(repository):
+        raise ReleaseError("invalid repository identity")
     return repository.casefold() == WORKS_REPOSITORY.casefold()
 
 
@@ -71,7 +78,7 @@ class Api:
     """Authenticated JSON GETs with same-repository, no-redirect pagination."""
 
     def __init__(self, repository, token, base_url="https://api.github.com", *, clock=time.monotonic):
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        if not valid_repository(repository):
             raise ReleaseError("invalid repository identity")
         parsed = urllib.parse.urlsplit(base_url)
         if (parsed.username or parsed.password or parsed.query or parsed.fragment
@@ -160,6 +167,11 @@ class Api:
 
     def get(self, path, deadline=None):
         return self._get(path, deadline)[0]
+
+    def artifact_bytes(self, artifact_id, **options):
+        # Resolve and draft share the bounded, credential-free redirect reader.
+        from release_draft import DraftApi
+        return DraftApi.artifact_bytes(self, artifact_id, **options)
 
     def pages(self, path, key=None, deadline=None):
         seen = set()
@@ -288,7 +300,7 @@ def ci_workflow(repository, workflow):
     return workflow
 
 
-def require_green_ci(api, sha, workflow, *, minutes=30, clock=time.monotonic, sleeper=time.sleep):
+def require_green_ci(api, sha, workflow, *, minutes=30, clock=time.monotonic, sleeper=time.sleep, wait=True):
     """Wait for the latest eligible run on this source, within a single deadline."""
     workflow = ci_workflow(api.repository, workflow)
     deadline = clock() + minutes * 60
@@ -324,6 +336,8 @@ def require_green_ci(api, sha, workflow, *, minutes=30, clock=time.monotonic, sl
             raise ReleaseError(f"CI completed without success for {sha}{run_link}")
         if latest.get("status") not in ("queued", "in_progress", "waiting", "pending", "requested"):
             raise ReleaseError("GitHub CI run has unknown status")
+        if not wait:
+            raise ReleaseError("CI result changed during handoff")
         sleeper(min(60, max(0, deadline - clock())))
     raise expired()
 
@@ -380,6 +394,27 @@ def dispatch_settings(git, sha, repository, module_root=""):
 
 def resolve(git, api, *, sha, ref, switch, workflow="ci.yml", module_root="", delivered_sha="",
             expected_source="", transport=None, emit=outputs, works_review=None, handoff=None):
+    arguments = dict(sha=sha, ref=ref, switch=switch, workflow=workflow, module_root=module_root,
+                     delivered_sha=delivered_sha, expected_source=expected_source, transport=transport,
+                     emit=emit, works_review=works_review, handoff=handoff)
+    if works_review is not None:
+        from works_release import Create
+        if type(works_review) is Create:
+            with works_review.step("resolve", "build"):
+                if handoff is not None:
+                    raise ReleaseError("Works release withheld")
+                return _resolve(git, api, create=works_review, **arguments)
+    return _resolve(git, api, create=None, **arguments)
+
+
+def _resolve(git, api, *, sha, ref, switch, workflow, module_root, delivered_sha, expected_source,
+             transport, emit, works_review, handoff, create):
+    if create:
+        from works_release import require_create
+        require_create(create, git, api)
+        if (switch != "true" or delivered_sha or ref != "refs/heads/main" or sha != create.sha
+                or transport is not create.transport or transport is None or handoff is not create.handoff):
+            raise ReleaseError("Works release withheld")
     if not SHA.fullmatch(sha):
         raise ReleaseError("dispatch SHA must be a full commit")
     try:
@@ -392,7 +427,11 @@ def resolve(git, api, *, sha, ref, switch, workflow="ci.yml", module_root="", de
         ci_workflow(api.repository, workflow)
         if delivered_sha and not SHA.fullmatch(delivered_sha):
             raise ReleaseError("delivered-sha must be a full commit SHA")
-        selected = select_release(git, api.pages(f"/repos/{api.repository}/releases?per_page=100"), sha)
+        if create:
+            create.check_drafts()
+            selected = {"sha": sha, "mode": "create"}
+        else:
+            selected = select_release(git, api.pages(f"/repos/{api.repository}/releases?per_page=100"), sha)
     except ReleaseError:
         # Builds root has no comparison prerequisite. Preserve its current
         # security settings on early selection failures where possible.
@@ -414,7 +453,10 @@ def resolve(git, api, *, sha, ref, switch, workflow="ci.yml", module_root="", de
         upload = check_upload(api, sha, works_review, handoff)
         if upload is None:
             raise WorksWithheld(selected)
-        selected = select_release(git, api.pages(f"/repos/{api.repository}/releases?per_page=100"), sha)
+        if create:
+            create.check_drafts()
+        else:
+            selected = select_release(git, api.pages(f"/repos/{api.repository}/releases?per_page=100"), sha)
     if not withheld:
         emit(selected)
     comparison = None
@@ -444,6 +486,13 @@ def resolve(git, api, *, sha, ref, switch, workflow="ci.yml", module_root="", de
         # There is no CLI, environment or repository source of review trust.
         from works_release import compare
         match = compare(git, api, sha, comparison.delivered_sha, ci, works_review, handoff, upload)
+        if create and match is not None:
+            if handoff is None:
+                create.initial = match
+                create.settings = settings.copy()
+            else:
+                create.files = upload.files
+            return match
         raise WorksWithheld(selected, match)
     emit({"enabled": switch})
     if switch == "false":
