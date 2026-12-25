@@ -866,11 +866,11 @@ class RealSdkExistingFeedTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("dotnet"), ".NET SDK is required for the local source-mapping control")
     def test_existing_feed_sdk_excludes_public_substitute_and_ignores_ambient_overrides(self):
         sdks = subprocess.check_output(["dotnet", "--list-sdks"], text=True).splitlines()
-        if not any(line.startswith("11.0.100 ") for line in sdks):
-            self.skipTest("the local source-mapping control pins .NET SDK 11.0.100")
+        if not any(line.startswith("11.0.101 ") for line in sdks):
+            self.skipTest("the local source-mapping control pins .NET SDK 11.0.101")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / "global.json").write_text('{"sdk":{"version":"11.0.100","rollForward":"disable"}}')
+            (root / "global.json").write_text('{"sdk":{"version":"11.0.101","rollForward":"disable"}}')
             feed = root / "candidate"
             public = root / "public"
             feed.mkdir()

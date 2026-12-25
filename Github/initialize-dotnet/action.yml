@@ -8,7 +8,7 @@ inputs:
   dotnet-version:
     description: 'Explicit .NET SDK version to install when global-json-file is not provided'
     required: false
-    default: '11.0.100'
+    default: '11.0.101'
   aspire:
     description: 'Whether to install Aspire workload'
     required: false
