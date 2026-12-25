@@ -30,30 +30,12 @@ internal static class ManagedBuildAuthorityVerifier
         Exception? failure = null;
         try
         {
-            string scripts = Path.Combine(temporary, "Github", "lib");
-            string schemas = Path.Combine(temporary, "schemas");
-            _ = Directory.CreateDirectory(scripts);
-            _ = Directory.CreateDirectory(schemas);
-            foreach (string name in new[] { "module_authority.py", "ci_config.py", "expected_state.py", "perimeter.py", "perimeter_config.py", "hexalith.ci.v1.json", "hexalith.perimeter.v1.json" })
-            {
-                Stream resource = typeof(ManagedBuildAuthorityVerifier).Assembly.GetManifestResourceStream("Hexalith.Builds.Tooling.ManagedAuthority." + name)
-                    ?? throw new InvalidDataException("Packaged managed authority verifier is unavailable.");
-                await using (resource.ConfigureAwait(false))
-                {
-                    string path = Path.Combine(name.EndsWith(".json", StringComparison.Ordinal) ? schemas : scripts, name);
-                    FileStream target = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    await using (target.ConfigureAwait(false))
-                    {
-                        await resource.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
-                    }
-                }
-            }
-
+            string verifier = await ExtractVerifierAsync(temporary, cancellationToken).ConfigureAwait(false);
             string interpreter = OperatingSystem.IsWindows() ? "python" : "python3";
             string sealedAuthority = Path.Combine(temporary, "authority.json");
             await File.WriteAllTextAsync(sealedAuthority, JsonSerializer.Serialize(authority, _jsonOptions), cancellationToken).ConfigureAwait(false);
             CompositionProcessResult result = await CompositionProcess.RunAsync(
-                CompositionProcess.CreateStartInfo(interpreter, ["-I", Path.Combine(scripts, "module_authority.py"), "--authority", sealedAuthority], authority.ModuleRoot, null),
+                CompositionProcess.CreateStartInfo(interpreter, ["-I", verifier, "--authority", sealedAuthority], authority.ModuleRoot, null),
                 TimeSpan.FromMinutes(5),
                 cancellationToken).ConfigureAwait(false);
             if (!result.Started || result.TimedOut || result.OutputTruncated || result.ExitCode != 0)
@@ -75,5 +57,34 @@ internal static class ManagedBuildAuthorityVerifier
         {
             ExceptionDispatchInfo.Capture(failure).Throw();
         }
+    }
+
+    /// <summary>Extracts the package-owned verifier, its Python imports and its schemas.</summary>
+    /// <param name="temporary">A fresh private directory for this verification.</param>
+    /// <param name="cancellationToken">The preparation cancellation token.</param>
+    /// <returns>The isolated Python entry point.</returns>
+    /// <exception cref="InvalidDataException">A verifier resource is missing.</exception>
+    internal static async Task<string> ExtractVerifierAsync(string temporary, CancellationToken cancellationToken)
+    {
+        string scripts = Path.Combine(temporary, "Github", "lib");
+        string schemas = Path.Combine(temporary, "schemas");
+        _ = Directory.CreateDirectory(scripts);
+        _ = Directory.CreateDirectory(schemas);
+        foreach (string name in new[] { "module_authority.py", "ci_config.py", "expected_state.py", "maintainer_approvals.py", "perimeter.py", "perimeter_config.py", "hexalith.ci.v1.json", "hexalith.perimeter.v1.json" })
+        {
+            Stream resource = typeof(ManagedBuildAuthorityVerifier).Assembly.GetManifestResourceStream("Hexalith.Builds.Tooling.ManagedAuthority." + name)
+                ?? throw new InvalidDataException("Packaged managed authority verifier is unavailable.");
+            await using (resource.ConfigureAwait(false))
+            {
+                string path = Path.Combine(name.EndsWith(".json", StringComparison.Ordinal) ? schemas : scripts, name);
+                FileStream target = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                await using (target.ConfigureAwait(false))
+                {
+                    await resource.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        return Path.Combine(scripts, "module_authority.py");
     }
 }

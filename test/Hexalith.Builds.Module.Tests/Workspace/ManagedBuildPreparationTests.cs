@@ -27,6 +27,25 @@ public sealed class ManagedBuildPreparationTests
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
     private static readonly string[] _commands = ["hexalith-module"];
 
+    /// <summary>Requires the embedded verifier to load and evaluate a receipt outside the source checkout.</summary>
+    /// <returns>The isolated packaged Python invocation and its expected policy refusal.</returns>
+    [Fact]
+    public async Task PackagedVerifierLoadsItsOwnDependenciesAsync()
+    {
+        using NativeEndpointCredentialWorkspace workspace = new();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string verifier = await ManagedBuildAuthorityVerifier.ExtractVerifierAsync(workspace.Root, token).ConfigureAwait(true);
+        string receipt = Path.Combine(workspace.Root, "authority.json");
+        await File.WriteAllTextAsync(receipt, "{}", token).ConfigureAwait(true);
+        string interpreter = OperatingSystem.IsWindows() ? "python" : "python3";
+        CompositionProcessResult result = await CompositionProcess.RunAsync(
+            CompositionProcess.CreateStartInfo(interpreter, ["-I", verifier, "--authority", receipt], workspace.Root, null),
+            TimeSpan.FromSeconds(30),
+            token).ConfigureAwait(true);
+        result.ExitCode.ShouldBe(1, result.Output + result.ErrorOutput);
+        result.ErrorOutput.ShouldContain("production preparation accepts only accepted-delivery authority");
+    }
+
     /// <summary>Managed authority selects a newer actual catalog while legacy tuple checks stay strict.</summary>
     /// <returns>The completed isolated producer verification.</returns>
     [Fact]
