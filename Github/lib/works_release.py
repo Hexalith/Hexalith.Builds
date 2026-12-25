@@ -402,6 +402,9 @@ class Create:
             own = strict_json(self.draft)
             require([encode(row) for row in drafts if row.get("id") == own["id"]] == [self.draft])
             drafts = [row for row in drafts if row.get("id") != own["id"]]
+        # The general selector ignores unmarked and human drafts. A
+        # Works create must never compete with either, even before tagging.
+        require(all(isinstance(row, dict) and row.get("draft") is False for row in drafts))
         require(select_release(self.git, drafts, self.sha)["mode"] == "create")
 
     def refresh(self):

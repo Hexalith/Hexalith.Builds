@@ -480,7 +480,8 @@ def _resolve(git, api, *, sha, ref, switch, workflow, module_root, delivered_sha
         if selected["mode"] != "create" or not comparison or (
                 delivered_sha and delivered_sha != comparison.delivered_sha):
             raise WorksWithheld(selected)
-        ci = require_green_ci(api, sha, workflow, minutes=settings["ci-wait-minutes"])
+        ci = require_green_ci(api, sha, workflow, minutes=settings["ci-wait-minutes"],
+                              wait=create is None or handoff is None)
         if works_review is None:
             raise WorksWithheld(selected)
         # There is no CLI, environment or repository source of review trust.

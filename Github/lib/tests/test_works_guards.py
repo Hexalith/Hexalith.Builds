@@ -65,6 +65,24 @@ class GuardTests(unittest.TestCase):
                                   lambda *a, **kw: real(*a, **kw, sleeper=lambda _: expire())):
                     self.control.withheld(case, handoff=transfer)
 
+        # The diagnostic wait above remains bounded. A real Create handoff
+        # must immediately refuse a replacement run, even if it later passes.
+        case = self.fixture()
+        transfer = case.handoff(self.control.withheld(case, matches=True).comparison)
+        create = object.__new__(works_release.Create)
+        create.git, create.api, create.transport = case.git, case.api, case.transport
+        create.sha, create.draft, create.handoff = case.sha, None, transfer
+        create._transition_thread = threading.get_ident()
+        case.api.ci_reads = 0
+        case.api.runs = [[dict(case.ci, id=11, status="queued")], [dict(case.ci, id=11)]]
+        with (patch.object(works_release, "check_upload", return_value=object()),
+              patch.object(release_state, "require_green_ci",
+                           lambda *a, **kw: real(*a, **kw, sleeper=lambda _: self.fail("unexpected CI wait"))),
+              self.assertRaisesRegex(release_state.ReleaseError, "CI result changed during handoff")):
+            create._refresh()
+        self.assertEqual(1, case.api.ci_reads)
+        self.assertFalse(case.sink)
+
     def test_enabled_noop_and_invalid_identities_fail(self):
         for repo in ("", None, [], {}, 0, " / ", "..//repo", "owner/.", "a/b\n", release_state.WORKS_REPOSITORY):
             for publish, reason, mode in (("true", "", "create"), ("false", "no-version", "create"),
@@ -286,6 +304,20 @@ class GuardTests(unittest.TestCase):
         case = self.fixture()
         previous = case.request["predecessor"]
         case.version = {"version": "1.1.0"}
+        case.draft = None
+        published = dict(id=1, tag_name=previous["tag"], draft=False)
+        own = dict(id=2, tag_name="v1.1.0", draft=True, author={"login": "github-actions[bot]"})
+        for inline in (None, own):
+            case.draft = works_release.encode(inline) if inline else None
+            case.api.drafts = [published] + ([inline] if inline else [])
+            works_release.Create.check_drafts(case)
+            for login in ("operator", "github-actions[bot]"):
+                with self.subTest(inline=bool(inline), author=login):
+                    other = dict(own, id=3, author={"login": login}, body="unmarked")
+                    with (patch.object(case.api, "drafts", [*case.api.drafts, other]),
+                          self.assertRaises(ValueError)):
+                        works_release.Create.check_drafts(case)
+        case.draft = None
         case.producer = case.check_drafts = lambda: None
         tags = [dict(name=previous["tag"], commit=dict(sha=previous["target"]))]
         def pages(path, **options):
