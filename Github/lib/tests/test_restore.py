@@ -19,7 +19,8 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
-from test_expected_state import Repository, LocalTransport, REAL_GIT
+from test_expected_state import Repository, LocalTransport, REAL_GIT, configuration
+import guard
 import restore as R
 
 
@@ -152,6 +153,28 @@ class RestoreTests(unittest.TestCase):
         self.assertNotIn('Directory.Build.rsp', actual.items)
         self.assertEqual([result.commit], self.transport.pushes)
         self.assertEqual([('Example/Fixture', 'secret-marker')], self.dispatch.calls)
+
+    def test_marker_repair_requires_approval_of_the_new_bot_commit_and_preserves_context(self):
+        config = json.dumps(configuration(solution="none"))
+        self.delivered.write("rendered/Fixture/.github/hexalith-ci.json", config)
+        self.publish()
+        context = b"<!-- bmad:context -->\r\nlocal instructions  \r\n<!-- /bmad:context -->\r\n"
+        self.module.write("AGENTS.md", context)
+        self.module.commit()
+        repaired = self.invoke().commit
+        self.assertTrue(self.snapshot().read("AGENTS.md").startswith(context))
+
+        def rerun():
+            return guard.run(self.module.root, repository="Example/Fixture", ref=repaired,
+                             transport=self.transport, emit=lambda _: None, tool_factory=lambda _: unittest.mock.Mock())
+
+        with self.assertRaisesRegex(R.state.ExpectedStateError, "maintainer approval"):
+            rerun()
+        self.delivered.write("policies/maintainer-approvals/Fixture.json", json.dumps({
+            "repository": "Example/Fixture", "approvals": {repaired: "reviewer"}}))
+        accepted = self.publish()
+        self.assertEqual(accepted, rerun().delivered_sha)
+        self.assertEqual([repaired], self.transport.pushes)
 
     def test_missing_and_malformed_partial_files_are_recreated_with_owned_content(self):
         (self.module.root / 'CLAUDE.md').unlink()

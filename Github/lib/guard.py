@@ -26,6 +26,26 @@ def outputs(values):
                 stream.write(f"{key}={value}\n")
 
 
+def check_protected_changes(git, commits, approved_revisions):
+    """Check each change, including deletions, renames and merge resolutions."""
+    paths = ("AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md", ".devcontainer.json", ".devcontainer")
+    selected = set(commits)
+    for revision in commits:
+        if revision in approved_revisions:
+            continue
+        parents = git.run("show", "-s", "--format=%P", revision).decode("ascii").split()
+        # A topic can merge the event base as its second parent. Compare
+        # against that base, so keeping a stale topic file is also a change.
+        base = next((parent for parent in parents if parent not in selected), None)
+        before = [base] if base else parents[:1]
+        changed = git.run("diff-tree", "--root", "--no-commit-id", "--no-renames", "-r",
+                          "--name-only", "-z", *before, revision, "--", *paths)
+        if changed:
+            path = changed.partition(b"\0")[0].decode("utf-8", "backslashreplace")
+            raise expected_state.ExpectedStateError(
+                f"{revision}: {path} requires maintainer approval in the accepted CiCd delivery")
+
+
 def run(workspace: str | Path, *, repository: str, module_root: str = "",
         expected_source: str = "", ref: str = "HEAD", transport=None, emit=outputs,
         event_name: str = "workflow_dispatch", event=None, event_path="", commit_range=None, tool_factory=Tools):
@@ -62,8 +82,10 @@ def run(workspace: str | Path, *, repository: str, module_root: str = "",
             payload = guard_commitlint.load_event(event_path) if event_path else ({} if event is None else event)
         # Validate event endpoints before a network install. A malformed event
         # never silently becomes dispatch/HEAD or a one-commit range.
-        guard_commitlint.select(git, event_name=event_name, event=payload,
-                                frozen_head=frozen_head, commit_range=commit_range)
+        commits, _ = guard_commitlint.select(git, event_name=event_name, event=payload,
+                                             frozen_head=frozen_head, commit_range=commit_range)
+        if not module_root:
+            check_protected_changes(git, commits, comparison.approved_revisions)
         audit_lint.lint(actual)
         with tempfile.TemporaryDirectory(prefix="hexalith-guard-tools-") as directory:
             tools = tool_factory(Path(directory))

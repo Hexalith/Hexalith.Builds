@@ -712,6 +712,10 @@ range API supports the later local check. The full conventional preset remains
 effective: ten existing types, header/body 200, footer 100, its URL behavior and
 merge linting. Python additionally rejects all five GitHub skip-marker forms
 and every skip-checks trailer key anywhere in the complete raw message.
+The same shared policy rejects numbered story, epic, FR, NFR, UJ and SM
+references in the subject and scope, including the pull request title.
+Keep planning references in the body when needed. Ordinary release versions
+and the exact module package scope `docs(readme)` remain valid.
 
 Owned differences print deterministic escaped diagnostics and
 `CI/CD is owned by Hexalith.CiCd. Fix the product code, not the pipeline.`

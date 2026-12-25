@@ -20,6 +20,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_config import BUILDS_REPOSITORY, ConfigError, load_config
+import maintainer_approvals
 import perimeter
 import perimeter_config
 
@@ -153,6 +154,7 @@ class Comparison:
     rendered_root: str
     delivered_sha: str
     report: tuple[str, ...]
+    approved_revisions: frozenset[str] = frozenset()
 
     def diagnostics(self) -> tuple[str, ...]:
         return self.report
@@ -290,6 +292,17 @@ def acquire_expected(*, repository: str, workspace: perimeter.Snapshot | None = 
         raise ExpectedStateError("expected-state comparison unavailable: " + str(error)) from error
 
 
+def approved_revisions(expected: perimeter.Snapshot, repository: str) -> frozenset[str]:
+    """Only the pinned, accepted CiCd tree can attest to a protected change."""
+    path = "policies/maintainer-approvals/" + repository.split("/")[1] + ".json"
+    if path not in expected.items:
+        return frozenset()
+    try:
+        return maintainer_approvals.load(read_bounded(expected, path), repository)
+    except ValueError as error:
+        raise ExpectedStateError("invalid maintainer approval record: " + path) from error
+
+
 def compare_repository(actual: perimeter.Git, *, repository: str, ref: str = "HEAD",
                        module_root: str = "", expected_source: str = "",
                        delivered_sha: str = "", transport: AnonymousTransport | None = None) -> Comparison | None:
@@ -310,7 +323,8 @@ def compare_repository(actual: perimeter.Git, *, repository: str, ref: str = "HE
             return Comparison(drift, actual_snapshot, workspace, accepted.document,
                 accepted.rendered_root, accepted.delivered_sha,
                 _report(drift, actual_snapshot, accepted.expected, accepted.document,
-                        accepted.rendered_root, accepted.builds))
+                        accepted.rendered_root, accepted.builds),
+                frozenset() if module_root or drift else approved_revisions(accepted.expected, repository))
     except ExpectedStateError:
         raise
     except (perimeter.PerimeterError, perimeter_config.ConfigError, OSError, UnicodeError) as error:

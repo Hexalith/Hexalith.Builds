@@ -191,6 +191,22 @@ class RealPinnedToolsTests(unittest.TestCase):
             with self.assertRaisesRegex(state.ExpectedStateError, "commit " + earlier + ": commitlint type-enum"):
                 run(repository, "push", {"before": "0" * 40, "after": head})
 
+    def test_planning_ids_are_rejected_in_scope_or_subject_by_both_configs(self):
+        root = guard_tools.SOURCE.parents[1]
+        for identifier in ("Story 2.7", "epic-2", "FR-13", "nfr-9", "UJ-2", "SM-1", "story-2-7"):
+            for message in (f"docs: update guide for {identifier}", f"fix({identifier.lower()}): update guide"):
+                with self.subTest(message=message):
+                    with self.assertRaisesRegex(state.ExpectedStateError, "no-planning-id"):
+                        self.tools.lint_message(message, "commit fixture")
+                    result = subprocess.run(["node", str(root / "node_modules/@commitlint/cli/cli.js"),
+                        "--config", str(root / "commitlint.config.mjs"), "--color=false"], cwd=root,
+                        input=message, text=True, capture_output=True)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn("no-planning-id", result.stdout)
+        for message in ("docs(readme): describe SDK 11.0.101", "fix(history): retain v2.7.0",
+                        "fix(storybook): update examples", "build: update dependencies\n\nRefs: FR-123"):
+            self.tools.lint_message(message, "allowed fixture")
+
     def test_real_skip_rule_uses_raw_message_and_root_uses_same_policy(self):
         for marker in ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]", "skip-checks: false"):
             for message in ("fix: subject\n\n" + marker, "Merge branch topic\n\n" + marker):

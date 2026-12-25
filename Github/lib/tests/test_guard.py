@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -175,6 +176,94 @@ class GuardTests(unittest.TestCase):
         self.assertEqual((), self.run_guard().drift)
         self.assertEqual(index, (self.workspace.root / ".git/index").read_bytes())
         self.assertEqual("dirty config", (self.workspace.root / ".github/hexalith-ci.json").read_text())
+
+    def approve(self, revision, repository=REPOSITORY):
+        self.delivered.write("policies/maintainer-approvals/Fixture.json", json.dumps({
+            "repository": repository, "approvals": {revision: "reviewer"}}))
+        self.delivered.commit()
+        self.delivered.command("branch", "-f", "delivered/Fixture", "HEAD")
+
+    def test_protected_files_require_exact_external_approval_before_product_checks(self):
+        self.actions()
+        for path in ("AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md",
+                     ".devcontainer.json", ".devcontainer/setup/init.sh"):
+            for action in ("add", "edit", "delete"):
+                with self.subTest(path=path, action=action):
+                    if action == "delete":
+                        (self.workspace.root / path).unlink()
+                    else:
+                        self.workspace.write(path, action)
+                    revision = self.workspace.commit()
+                    with self.assertRaisesRegex(state.ExpectedStateError, "maintainer approval"):
+                        self.run_guard()
+                    self.assertEqual("false", self.outputs["drift"])
+                    self.assertEqual([], self.installations)
+                    self.approve(revision)
+                    self.run_guard()
+                    self.installations.clear()
+
+    def test_foreign_entry_point_edit_requires_approval_for_changed_commit_in_every_range(self):
+        self.actions()
+        begin, end = state.perimeter_config.BEGIN, state.perimeter_config.END
+        self.delivered.write("rendered/Fixture.perimeter.json", json.dumps({
+            "schema": "hexalith.perimeter.v1", "entries": [
+                {"kind": "whole", "path": ".github/hexalith-ci.json"},
+                {"kind": "marker-block", "path": "AGENTS.md", "text": "owned policy"}]}))
+        block = f"{begin}\nowned policy\n{end}\n"
+        self.workspace.write("AGENTS.md", block)
+        base = self.workspace.commit()
+        self.workspace.write("AGENTS.md", "changed outside marker\n" + block)
+        changed = self.workspace.commit()
+        self.workspace.write("policies/maintainer-approvals/Fixture.json", json.dumps({
+            "repository": REPOSITORY, "approvals": {changed: "self"}}))
+        head = self.workspace.commit()
+        self.approve(head)
+        ranges = [{"commit_range": (base, head)},
+                  {"event_name": "push", "event": {"before": base, "after": head}},
+                  {"event_name": "pull_request", "event": {"pull_request": {
+                      "base": {"sha": base}, "head": {"sha": head}, "title": "fix: product"}}}]
+        for context in ranges:
+            with self.subTest(context=context), self.assertRaisesRegex(state.ExpectedStateError, changed):
+                self.run_guard(**context)
+        self.approve(changed, repository="Other/Fixture")
+        with self.assertRaises(state.ExpectedStateError):
+            self.run_guard(commit_range=(base, head))
+        self.approve(changed)
+        for context in ranges:
+            self.run_guard(**context)
+        self.run_guard()  # The latest commit alone changes no protected files.
+
+    def test_invalid_approval_records_fail_in_the_shared_reader_and_its_cli(self):
+        reader = Path(state.maintainer_approvals.__file__)
+        cli = [sys.executable, "-I", str(reader), "--repository", REPOSITORY]
+        sha = "ab" * 20
+        record = {"repository": REPOSITORY, "approvals": {sha: "reviewer"}}
+        result = subprocess.run(cli, input=json.dumps(record).encode(), capture_output=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        for change in ({"repository": "Other/Fixture"}, {"approvals": {sha: ""}}, {"approvals": {sha: True}},
+                       {"approvals": {sha[:12]: "reviewer"}}, {"approvals": {sha.upper(): "reviewer"}},
+                       {"approvals": {"0" * 40: "reviewer"}}, {"approvals": []}, {"extra": True}):
+            with self.subTest(change=change):
+                data = json.dumps(record | change).encode()
+                with self.assertRaises(ValueError):
+                    state.maintainer_approvals.load(data, REPOSITORY)
+                self.assertNotEqual(0, subprocess.run(cli, input=data, capture_output=True).returncode)
+
+    def test_merge_cannot_remove_a_protected_file_from_the_second_parent_without_approval(self):
+        self.actions()
+        fork = self.workspace.command("rev-parse", "HEAD")
+        self.workspace.write(".devcontainer.json", "{}")
+        base = self.workspace.commit()
+        self.workspace.command("switch", "-qc", "topic", fork)
+        self.workspace.write("product.txt", "change")
+        self.workspace.commit()
+        self.workspace.command("merge", "--no-commit", "--no-ff", base)
+        (self.workspace.root / ".devcontainer.json").unlink()
+        merged = self.workspace.commit()
+        with self.assertRaisesRegex(state.ExpectedStateError, merged):
+            self.run_guard(commit_range=(base, merged))
+        self.approve(merged)
+        self.run_guard(commit_range=(base, merged))
 
     def test_explicit_local_range_ignores_unrelated_inherited_event_files(self):
         self.actions()

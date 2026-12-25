@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""The guard's raw-message GitHub workflow skip policy (stdlib only)."""
+"""Commit header and raw workflow skip policy for the shared guard."""
 
 import re
 import sys
 
 
+PLANNING_ID = re.compile(
+    r"(?<![^\W_])(?:story|epic|n?fr|uj|sm)[ \t._#-]*[0-9]+(?![^\W_])", re.IGNORECASE,
+)
 SKIP_MARKER = re.compile(r"\[(?:skip[ \t]+ci|ci[ \t]+skip|no[ \t]+ci|skip[ \t]+actions|actions[ \t]+skip)\]", re.IGNORECASE)
 SKIP_TRAILER = re.compile(r"^[ \t]*skip-checks[ \t]*:", re.IGNORECASE | re.MULTILINE)
 
@@ -15,4 +18,10 @@ def allows(message: str) -> bool:
 
 
 if __name__ == "__main__":
-    print("true" if allows(sys.stdin.read()) else "false")
+    message = sys.stdin.read()
+    if sys.argv[1:] == ["--header"]:
+        print("false" if PLANNING_ID.search(message) else "true")
+    elif not sys.argv[1:]:
+        print("true" if allows(message) else "false")
+    else:
+        raise SystemExit("unknown commit policy check")
