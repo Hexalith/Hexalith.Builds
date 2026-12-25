@@ -1,0 +1,4 @@
+## Deferred from code review of plan-34-3-r3-prepush-audit (2026-12-25)
+
+- **High downstream risk.** The original YamlDotNet NU1903 failures affected ten projects in Commons, Conversations, Memories and Parties. All four repositories have since changed. Confirm their current audited dependency graphs and packaged consumers before relying on [automatic adoption](https://github.com/Hexalith/Hexalith.CiCd/blob/fc047cf3ecef89418838b367e7134e8e7d57abb5/docs/nightly.md#builds-bumps-and-rollback). Preserve warning policy.
+- **Medium release scope.** Builds advanced after [PR #315](https://github.com/Hexalith/Hexalith.Builds/pull/315). Verify the selected main revision, its successful CI, any active release and the immutable published tag before CiCd delivery. Then verify the delivered checker on the current EventStore revision.

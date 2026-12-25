@@ -47,3 +47,26 @@ This plan records local implementation only. No commit, release, managed adoptio
 The focused suite passed 89 tests. All 19 groups passed on Python 3.12 and runner Python. Builds recorded 3,693 passes, zero failures and 16 skips. Catalog suites, lint, local sample and the committed API baseline passed. Native hosted platforms and live qualification remain outside local evidence.
 
 The EventStore diagnostic recorded 22,325 passes, zero failures and 60 skips. All 64 restored graphs retained full audit settings and 74 projects passed package authority. The four-path patch SHA-256 is `4ca0738715fc81b352f1784bf20ec2ae3ca4da3f0e72d6561294b5aa98ce7218`. The bounded results and limitations are in `/mnt/data/builds-34-3-r3/report.md`.
+
+## Code Review
+
+### 2026-12-25
+
+**Code review complete.** 0 decision-needed, 4 patch, 2 defer, 5 rejected.
+
+[PR #315](https://github.com/Hexalith/Hexalith.Builds/pull/315) merged as `2fe3e652167a5ed5d216109890e4cd1c28614f85`. Its first-parent diff against `67280ec94447d7151e5686904ad478e344bbcb2f` matches the recorded four-file patch digest. The intervening Folders change touched other paths. [Merge CI](https://github.com/Hexalith/Hexalith.Builds/actions/runs/51678169356) recorded nine successful jobs and two inapplicable repair jobs. Inspection found no blocking defect in the shared audit change. No tests or gates were rerun for this review.
+
+- [ ] [Review][Patch] Medium — Assert that Debug/source preserves all three audit properties after transforming both build and MTP test flags. The two-mode test ends before hosted qualification. [Github/lib/ci_debug_source.py:96-99,248-268]
+- [ ] [Review][Patch] Low — Check that only native restore commands receive `--force-evaluate`. The new assertion checks only the first command. [Github/lib/tests/test_ci_pipeline.py:236-237]
+- [ ] [Review][Patch] Low — Isolate the fixture from inherited job and project timeouts. The environment overlay retains keys removed from the copy in setup. [Github/lib/tests/test_ci_pipeline.py:185-187,230]
+- [ ] [Review][Patch] Low — Explain why managed restore can fail on NU1903 even though the general standards describe warning exemptions. Distinguish the release gate. [Tools/ci/README.md:70-72,484-487]
+- [x] [Review][Defer] High downstream risk — deferred to consumer owners. Recheck the resolved YamlDotNet versions on current Commons, Conversations, Memories and Parties. All four have moved since the original failures. [Props/Directory.Packages.props:537]
+- [x] [Review][Defer] Medium release scope — deferred to the Builds owner. The later main revision also changes README sample SDK selection. [Push CI](https://github.com/Hexalith/Hexalith.Builds/actions/runs/51681831519) recorded nine successful jobs for `d9c91e14376677edf7483a9b085b383963930d4f`. GO for the controlled Builds release at that revision. Verify the immutable release, CiCd delivery and EventStore checker before downstream acceptance. [Github/lib/release_state.py:277-310]
+
+#### Rejected
+
+- False — PowerShell has separate Windows and macOS command checks, including additional projects. [Github/lib/tests/test_ci_prepare.py:133-191]
+- Low — A parser for alternate MSBuild switch spellings would add complexity. Both current factories emit only `-p:` audit properties. [Github/lib/tests/test_ci_pipeline.py:240]
+- False — Both modes use the same error path. Existing tests assert the restore exit status and stop before build. The cold advisory control also recorded a failed restore. [Github/lib/tests/test_ci_pipeline.py:1191-1202]
+- False — The plan explicitly reserves forced evaluation for native reuse. [Github/lib/ci_pipeline.py:623-630]
+- False — The plan identifies the external EventStore driver as a diagnostic. The delivered checker remains a separate milestone. [Github/lib/local_check.py:150-158]
