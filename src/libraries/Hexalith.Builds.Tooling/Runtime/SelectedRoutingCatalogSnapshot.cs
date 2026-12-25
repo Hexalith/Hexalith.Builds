@@ -6,6 +6,7 @@
 namespace Hexalith.Builds.Tooling.Runtime;
 
 using System.Collections.Frozen;
+using System.Collections.ObjectModel;
 using System.Text.Json;
 
 /// <summary>Holds bounded public routing observations before a native child can change its workspace.</summary>
@@ -110,7 +111,7 @@ internal static class SelectedRoutingCatalogSnapshot
 
         try
         {
-            await VerifyUnchangedCoreAsync(plan, snapshot, cancellationToken).ConfigureAwait(false);
+            await VerifyUnchangedCoreAsync(plan, snapshot is OwnerSnapshot owner ? owner.AllFiles : snapshot, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -236,10 +237,43 @@ internal static class SelectedRoutingCatalogSnapshot
     private static async Task<IReadOnlyDictionary<string, byte[]>> ReadCatalogInputsAsync(CompositionRunPlan plan, string directory, string catalogCommit, IReadOnlyList<string> knownCredentials, CancellationToken cancellationToken)
     {
         List<(string Source, string Name)> inputs = CollectInputs(plan.Workspace, directory, out int readbackCount);
+        int retainedCount = inputs.Count;
+        AddPlatformObservations(directory, inputs);
         Dictionary<string, byte[]> result = await ReadInputsAsync(plan.Workspace, inputs, catalogCommit, knownCredentials, cancellationToken).ConfigureAwait(false);
         ValidateHostInventory(plan, result, readbackCount);
         ValidatePreparation(plan, result);
-        return result.ToFrozenDictionary(StringComparer.Ordinal);
+        FrozenDictionary<string, byte[]> all = result.ToFrozenDictionary(StringComparer.Ordinal);
+        return inputs.Count == retainedCount
+            ? all
+            : new OwnerSnapshot(inputs.Take(retainedCount).ToFrozenDictionary(input => input.Name, input => all[input.Name], StringComparer.Ordinal), all);
+    }
+
+    /// <summary>Includes Platform preparation receipts in drift checks without expanding the public archive.</summary>
+    /// <param name="directory">The owned catalog instance directory.</param>
+    /// <param name="inputs">The original public proofs, followed by any additional observations.</param>
+    private static void AddPlatformObservations(string directory, List<(string Source, string Name)> inputs)
+    {
+        foreach (string name in new[] { "native-scope.json", "preparation-progress.json", "current-reader-receipt.json", "current-owner-observation.json", "released-images.json" })
+        {
+            IncludeIfPresent(name);
+        }
+
+        // Only the validated host inventory can contribute observation and readiness files.
+        foreach (string readback in inputs.Select(input => input.Name).Where(name => name.EndsWith(".committed.json", StringComparison.Ordinal)).ToArray())
+        {
+            string host = readback[..^".committed.json".Length];
+            IncludeIfPresent(host + ".observation.json");
+            IncludeIfPresent(host + ".ready.json");
+        }
+
+        void IncludeIfPresent(string name)
+        {
+            string path = Path.Combine(directory, name);
+            if (File.Exists(path))
+            {
+                inputs.Add((path, name));
+            }
+        }
     }
 
     private static void ValidateCatalogDirectory(CompositionRunPlan plan, string directory)
@@ -416,4 +450,10 @@ internal static class SelectedRoutingCatalogSnapshot
         JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => true,
         _ => true,
     };
+
+    private sealed class OwnerSnapshot(FrozenDictionary<string, byte[]> retained, FrozenDictionary<string, byte[]> allFiles)
+        : ReadOnlyDictionary<string, byte[]>(retained)
+    {
+        internal FrozenDictionary<string, byte[]> AllFiles { get; } = allFiles;
+    }
 }

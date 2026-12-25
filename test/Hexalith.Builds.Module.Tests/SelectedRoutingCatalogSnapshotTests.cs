@@ -192,6 +192,59 @@ public sealed class SelectedRoutingCatalogSnapshotTests
         }
     }
 
+    /// <summary>Verifies private Platform side files alongside the public evidence without archiving them.</summary>
+    /// <param name="name">The Platform receipt to change after capture.</param>
+    /// <returns>The initial equivalence, drift and archive checks.</returns>
+    [Theory]
+    [InlineData("owner.ready.json")]
+    [InlineData("owner.observation.json")]
+    [InlineData("native-scope.json")]
+    [InlineData("preparation-progress.json")]
+    [InlineData("current-reader-receipt.json")]
+    [InlineData("current-owner-observation.json")]
+    [InlineData("released-images.json")]
+    public async Task PlatformObservationsAreImmutableAndPrivateAsync(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        using NativeEndpointCredentialWorkspace workspace = new();
+        CompositionRunPlan plan = CompositionTestFiles.CreatePlan(workspace.Root);
+        string directory = Path.Combine(plan.Workspace, "platform-components", plan.EnvironmentId + "-catalog");
+        await WriteRoutingProofAsync(plan, directory, "valid").ConfigureAwait(true);
+        await WriteSourceFilesAsync(plan, "valid").ConfigureAwait(true);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string path = Path.Combine(directory, name);
+        await File.WriteAllTextAsync(path, "[1]", token).ConfigureAwait(true);
+        byte[] descriptor = CreateDescriptor(plan, "valid");
+        IReadOnlyDictionary<string, byte[]> captured = await SelectedRoutingCatalogSnapshot.ReadAsync(plan, descriptor, token, required: true).ConfigureAwait(true);
+        await SelectedRoutingCatalogSnapshot.VerifyUnchangedAsync(plan, captured, token).ConfigureAwait(true);
+        captured.Keys.ShouldNotContain(name);
+        await File.WriteAllTextAsync(path, "[2]", token).ConfigureAwait(true);
+        _ = await Should.ThrowAsync<InvalidDataException>(() => SelectedRoutingCatalogSnapshot.VerifyUnchangedAsync(plan, captured, token)).ConfigureAwait(true);
+        File.Delete(path);
+        _ = await Should.ThrowAsync<InvalidDataException>(() => SelectedRoutingCatalogSnapshot.VerifyUnchangedAsync(plan, captured, token)).ConfigureAwait(true);
+        await AssertRetainedProofAsync(plan, descriptor, captured, directory, workspace.Root, token).ConfigureAwait(true);
+        Directory.GetFiles(workspace.Root, name, SearchOption.AllDirectories).ShouldBeEmpty();
+    }
+
+    /// <summary>Refuses unrelated hosts and applies the same inspection to Platform receipts.</summary>
+    /// <returns>The host inventory and inspection results.</returns>
+    [Fact]
+    public async Task PlatformObservationsRequireSelectedHostAndSafeContentAsync()
+    {
+        using NativeEndpointCredentialWorkspace workspace = new();
+        CompositionRunPlan plan = CompositionTestFiles.CreatePlan(workspace.Root);
+        string directory = Path.Combine(plan.Workspace, "platform-components", plan.EnvironmentId + "-catalog");
+        await WriteRoutingProofAsync(plan, directory, "valid").ConfigureAwait(true);
+        await WriteSourceFilesAsync(plan, "valid").ConfigureAwait(true);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        byte[] descriptor = CreateDescriptor(plan, "valid");
+        await File.WriteAllTextAsync(Path.Combine(directory, "unselected.ready.json"), "{}", token).ConfigureAwait(true);
+        IReadOnlyDictionary<string, byte[]> captured = await SelectedRoutingCatalogSnapshot.ReadAsync(plan, descriptor, token, required: true).ConfigureAwait(true);
+        _ = await Should.ThrowAsync<InvalidDataException>(() => SelectedRoutingCatalogSnapshot.VerifyUnchangedAsync(plan, captured, token)).ConfigureAwait(true);
+        await File.WriteAllTextAsync(Path.Combine(directory, "owner.ready.json"), """{"value":"private-sample"}""", token).ConfigureAwait(true);
+        _ = await Should.ThrowAsync<InvalidDataException>(() => SelectedRoutingCatalogSnapshot.ReadAsync(plan, descriptor, token, required: true, knownCredentials: ["private-sample"])).ConfigureAwait(true);
+    }
+
     /// <summary>Owner baseline capture reads the immutable proofs once before admission and validates attached descriptors against that baseline.</summary>
     /// <returns>The owner baseline capture and attached descriptor validation assertions.</returns>
     [Fact]
