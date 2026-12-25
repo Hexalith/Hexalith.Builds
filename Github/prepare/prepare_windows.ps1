@@ -24,13 +24,21 @@ function Invoke-Checked {
     }
 }
 
+function Format-SafeDiagnostic {
+    param([string]$Value)
+    return [regex]::Replace($Value, '[\x00-\x1f\x7f-\x9f\u2028\u2029]', {
+        param($match)
+        '\u{0:x4}' -f [int][char]$match.Value
+    })
+}
+
 function Resolve-OwnedPath {
     param([string]$Value, [string]$Kind)
     if ([string]::IsNullOrEmpty($Value) -or $Value.StartsWith('/') -or
         $Value.Contains('\') -or $Value.Contains('${{') -or $Value -match '^[A-Za-z]:' -or
         $Value -match '[\x00-\x1f\x7f-\x9f]' -or
         @($Value.Split('/') | Where-Object { $_ -in @('', '.', '..') }).Count -gt 0) {
-        throw "Unsafe $Kind path: $Value"
+        throw "Unsafe $Kind path: $(Format-SafeDiagnostic $Value)"
     }
     $candidate = $workspace
     foreach ($part in $Value.Split('/')) {
@@ -38,7 +46,7 @@ function Resolve-OwnedPath {
         if (Test-Path -LiteralPath $candidate) {
             $item = Get-Item -Force -LiteralPath $candidate
             if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-                throw "$Kind path contains a symbolic link or junction: $Value"
+                throw "$Kind path contains a symbolic link or junction: $(Format-SafeDiagnostic $Value)"
             }
         }
     }

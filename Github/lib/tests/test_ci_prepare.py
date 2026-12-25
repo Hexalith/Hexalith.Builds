@@ -14,7 +14,7 @@ import subprocess
 import sys
 import unittest
 
-from test_ci_environment import CompositeHarness
+from test_ci_environment import CompositeHarness, EnvironmentTests
 import test_ci_pipeline as FIXTURE
 
 
@@ -52,9 +52,10 @@ class PrepareTests(unittest.TestCase):
             self.fail(f"unexpected external action: {reference}")
         return 47 if reference.startswith(self.fail_external) and self.fail_external else 0
 
-    def invoke(self, os_name="Windows", *, inputs=None):
+    def invoke(self, os_name="Windows", *, inputs=None, dapr_archive=None):
         self.save()
         return CompositeHarness(self.root, self.environment, runner_os=os_name,
+                                dapr_archive=dapr_archive,
                                 external_action=self.external_control).run_action(
                                     ACTION, self.inputs if inputs is None else inputs)
 
@@ -263,14 +264,19 @@ class PrepareTests(unittest.TestCase):
                 self.assertEqual([], self.commands())
         (self.root / "another").mkdir()
         shutil.copy(self.root / "global.json", self.root / "another/global.json")
+        self.external.clear()
         result = self.invoke(inputs=dict(self.inputs, **{"global-json": "another/global.json"}))
-        self.assertNotEqual(0, result.returncode)
+        self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Solution escapes the module SDK directory", result.stderr)
+        self.assertEqual(1, len(self.external))
         self.assertEqual([], self.commands())
 
     def test_windows_rejects_symlink_paths_before_sdk(self):
         (self.root / "link").symlink_to(self.root, target_is_directory=True)
         result = self.invoke(inputs=dict(self.inputs, solution="link/Fixture.slnx"))
-        self.assertNotEqual(0, result.returncode)
+        self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("symbolic link or junction", result.stderr)
+        self.assertEqual(1, len(self.external))
         self.assertEqual([], self.commands())
 
     def test_windows_none_skips_sdk_submodules_and_product(self):
@@ -411,14 +417,19 @@ os.execv(REAL_GIT, [REAL_GIT, *args])
 
     def test_windows_control_characters_fail_as_unsafe_before_sdk_or_update(self):
         self.submodule_controls()
-        for key, value, message in (("solution", "bad\nname.slnx", "Unsafe solution path"),
-                                    ("solution", "bad\x7fname.slnx", "Unsafe solution path"),
-                                    ("submodules", json.dumps(["references/B\rx"]), "Unsafe submodule path")):
+        for key, value, message, escaped in (
+            ("solution", "bad\nname.slnx", "Unsafe solution path", r"bad\u000aname.slnx"),
+            ("solution", "bad\n::error::injected.slnx", "Unsafe solution path", r"bad\u000a::error::injected.slnx"),
+            ("solution", "bad\x7fname.slnx", "Unsafe solution path", r"bad\u007fname.slnx"),
+            ("submodules", json.dumps(["references/B\rx"]), "Unsafe submodule path", r"references/B\u000dx"),
+        ):
             with self.subTest(key=key, value=value):
                 self.external.clear()
                 result = self.invoke(inputs=dict(self.inputs, **{key: value}))
                 self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
                 self.assertIn(message, result.stderr)
+                self.assertIn(escaped, result.stderr)
+                self.assertNotIn("\n::error::injected.slnx", result.stderr)
                 self.assertEqual([], self.commands())
                 self.assertEqual(1, len(self.external))
                 self.assertFalse((self.root / "submodules-initialized.json").exists())
@@ -492,7 +503,7 @@ os.execv(REAL_GIT, [REAL_GIT, *args])
         (module / solution).parent.mkdir(parents=True)
         (module / solution).write_text("<Solution />")
         (module / ".github").mkdir()
-        document = dict(self.fixture.document, buildsTag="v1.0.0", solution=solution, registry=True)
+        document = dict(self.fixture.document, buildsTag="v1.0.0", solution=solution, dapr=True, registry=True)
         (module / ".github/hexalith-ci.json").write_text(json.dumps(document))
         self.fixture.document["solution"] = "none"
         self.fixture.data["projects"]["test/Fixture.E2E.Tests.csproj"] = True
@@ -517,19 +528,45 @@ os.execv(REAL_GIT, [REAL_GIT, *args])
         for name in ("pwsh", "docker"):
             executable = self.fixture.bin / name
             executable.write_text(f"#!{sys.executable}\n" + r'''
-import json, os, pathlib, sys
+import datetime, json, os, pathlib, sys
 root=pathlib.Path.cwd()
+name=pathlib.Path(sys.argv[0]).name
+args=sys.argv[1:]
+if name=="docker":
+    now=datetime.datetime.now(datetime.timezone.utc).isoformat()
+    if args[:2]==["volume", "ls"]:
+        print("old-volume")
+        sys.exit(0)
+    if args[:2]==["ps", "--all"]:
+        print("a"*64)
+        if (root / "dapr-initialized").exists():
+            print("b"*64)
+        sys.exit(0)
+    if args[0]=="inspect":
+        print(json.dumps([{"Id":"b"*64,"Name":"/dapr_redis","Created":now,"State":{"Running":True},
+            "Config":{"Image":"redis:7","Env":["private-marker"]},
+            "Mounts":[{"Type":"volume","Name":"fresh-volume","Source":"/var/lib/docker/volumes/fresh-volume/_data",
+                       "Destination":"/data","RW":True}]}]))
+        sys.exit(0)
+    if args[:2]==["volume", "inspect"]:
+        print(json.dumps([{"Name":"fresh-volume","Driver":"local","Scope":"local","CreatedAt":now,
+                           "Mountpoint":"/var/lib/docker/volumes/fresh-volume/_data"}]))
+        sys.exit(0)
 assert (root / "build-completed").read_text()=="Release"
 with (root / "setup-effects.jsonl").open("a") as stream:
-    stream.write(json.dumps({"tool":pathlib.Path(sys.argv[0]).name, "cwd":str(root),
+    stream.write(json.dumps({"tool":name, "cwd":str(root),
         "environment":{key:os.environ.get(key) for key in ("CI_MODULE_ROOT", "CI_ENVIRONMENT_SOLUTION",
             "CI_ENVIRONMENT_DAPR", "CI_ENVIRONMENT_BROWSERS", "CI_ENVIRONMENT_REGISTRY")}})+"\n")
 ''')
             executable.chmod(0o755)
         self.inputs["global-json"] = f"{prefix}/global.json"
-        self.environment.update(REGISTRY_PULL_USERNAME="pull-only", REGISTRY_PULL_PASSWORD="synthetic")
-        result = self.invoke("Linux", inputs={"module-root": prefix})
+        self.environment.update(REGISTRY_PULL_USERNAME="pull-only", REGISTRY_PULL_PASSWORD="synthetic",
+                                GITHUB_REPOSITORY=FIXTURE.BUILDS, GITHUB_RUN_ID="1234",
+                                GITHUB_RUN_ATTEMPT="2", GITHUB_JOB="ci")
+        result = self.invoke("Linux", inputs={"module-root": prefix},
+                             dapr_archive=EnvironmentTests.controlled_dapr_archive(self))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(["init --runtime-version 1.19.3"], (module / "dapr-events").read_text().splitlines())
         self.assertEqual(f"{prefix}/global.json", self.external[1][1]["global-json-file"])
         commands = [json.loads(line) for line in (module / "commands.jsonl").read_text().splitlines()]
         self.assertEqual(["restore", "build"], [args[0] for args in commands if args[0] in ("restore", "build")])
@@ -543,9 +580,24 @@ with (root / "setup-effects.jsonl").open("a") as stream:
         for effect in effects:
             self.assertEqual(str(module), effect["cwd"])
             self.assertEqual({"CI_MODULE_ROOT": prefix, "CI_ENVIRONMENT_SOLUTION": f"{prefix}/{solution}",
-                              "CI_ENVIRONMENT_DAPR": "false" if effect["tool"] == "pwsh" else None,
+                              "CI_ENVIRONMENT_DAPR": "true" if effect["tool"] == "pwsh" else None,
                               "CI_ENVIRONMENT_BROWSERS": "true" if effect["tool"] == "pwsh" else None,
                               "CI_ENVIRONMENT_REGISTRY": "true"}, effect["environment"])
+
+    def test_harness_evaluates_always_and_failure_conditions_after_failure(self):
+        harness = CompositeHarness(self.root, self.environment, external_action=self.external_control)
+        result = harness.steps([
+            {"shell": "bash", "run": "exit 23"},
+            {"shell": "bash", "run": "touch skipped-default"},
+            {"if": "success()", "shell": "bash", "run": "touch skipped-success"},
+            {"if": "failure()", "shell": "bash", "run": "touch ran-failure"},
+            {"if": "always()", "shell": "bash", "run": "touch ran-always"},
+        ], harness.context, harness.environment)
+        self.assertEqual(23, result.returncode, result.stdout + result.stderr)
+        self.assertFalse((self.root / "skipped-default").exists())
+        self.assertFalse((self.root / "skipped-success").exists())
+        self.assertTrue((self.root / "ran-failure").exists())
+        self.assertTrue((self.root / "ran-always").exists())
 
     def require_recorded_dependencies_at_product_commands(self):
         executable = self.fixture.bin / "dotnet"

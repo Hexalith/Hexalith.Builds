@@ -167,26 +167,44 @@ os.execv(sys.executable, [sys.executable, *args])
         return re.sub(r"\$\{\{\s*(.*?)\s*\}\}", lambda match: self.value(match[1], context),
                       str(value), flags=re.DOTALL)
 
-    def enabled(self, expression, context):
+    def enabled(self, expression, context, *, failed=False):
         expression = expression.strip()
         if expression.startswith("${{") and expression.endswith("}}"):
             expression = expression[3:-2].strip()
-        if expression == "always()":
-            return True
         if " || " in expression:
-            return any(self.enabled(part, context) for part in expression.split(" || "))
-        if " && " in expression:
-            return all(self.enabled(part, context) for part in expression.split(" && "))
-        match = re.fullmatch(r"(.*?) (==|!=) '([^']*)'", expression)
-        if not match:
-            raise AssertionError(f"unsupported harness condition: {expression}")
-        actual = self.value(match[1], context)
-        return (actual == match[3]) == (match[2] == "==")
+            return any(self.enabled(part, context, failed=failed) for part in expression.split(" || "))
+        parts = [part.strip() for part in expression.split(" && ")] if " && " in expression else [expression]
+        has_status = any(part in ("always()", "failure()", "success()") for part in parts)
+        if not has_status and failed:
+            return False
+        for part in parts:
+            if part == "always()":
+                continue
+            if part == "failure()":
+                if not failed:
+                    return False
+                continue
+            if part == "success()":
+                if failed:
+                    return False
+                continue
+            match = re.fullmatch(r"(.*?) (==|!=) '([^']*)'", part)
+            if not match:
+                raise AssertionError(f"unsupported harness condition: {expression}")
+            actual = self.value(match[1], context)
+            if (actual == match[3]) != (match[2] == "=="):
+                return False
+        return True
 
     def steps(self, steps, context, environment):
+        status = 0
         for step in steps:
             context["env"] = environment
-            if "if" in step and not self.enabled(step["if"], context):
+            failed = status != 0
+            if "if" in step:
+                if not self.enabled(step["if"], context, failed=failed):
+                    continue
+            elif failed:
                 continue
             env = dict(environment)
             env.update(self.exported_environment)
@@ -213,7 +231,7 @@ os.execv(sys.executable, [sys.executable, *args])
                     if self.external_action:
                         code = self.external_action(reference, inputs, env)
                         if code:
-                            return self.result(code)
+                            status = status or code
                     continue
                 document = yaml.safe_load((action / "action.yml").read_text())
                 if document["runs"]["using"] != "composite":
@@ -227,7 +245,8 @@ os.execv(sys.executable, [sys.executable, *args])
                 if "id" in step:
                     context["steps"][step["id"]] = {"outputs": outputs}
                 if result.returncode:
-                    return result
+                    status = status or result.returncode
+                    continue
             else:
                 self.counter += 1
                 output = self.root / f"action-output-{self.counter}"
@@ -262,10 +281,11 @@ os.execv(sys.executable, [sys.executable, *args])
                 if "id" in step:
                     context["steps"][step["id"]] = {"outputs": outputs}
                 if result.returncode:
-                    return self.result(result.returncode)
+                    status = status or result.returncode
+                    continue
             if "id" in step:
                 context["steps"][step["id"]] = {"outputs": outputs}
-        return self.result(0)
+        return self.result(status)
 
     def run(self):
         # The real guard reads committed objects. Publish the fixture inputs
