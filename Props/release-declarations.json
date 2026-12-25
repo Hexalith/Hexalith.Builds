@@ -97,6 +97,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "e9c7fe584232f623b08729492f8f0ca9ea6722283e097abdcb81b3bec39d3496"
   },
+  "conversations/2.6.0": {
+    "repository": "Hexalith.Conversations",
+    "version": "2.6.0",
+    "commit": "3d97340ea65cdd326f5926f369e37fd81108a224",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "e9c7fe584232f623b08729492f8f0ca9ea6722283e097abdcb81b3bec39d3496"
+  },
   "eventstore/5.4.0": {
     "repository": "Hexalith.EventStore",
     "version": "5.4.0",
@@ -199,6 +206,13 @@
     "repository": "Hexalith.EventStore",
     "version": "7.5.1",
     "commit": "964bf9c0576b0918533f045e5fd0177106a284df",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "3ab802e96e18a7fa1160f4d7a2c6a13953e02eecad6c913f8c058881f069780a"
+  },
+  "eventstore/7.6.0": {
+    "repository": "Hexalith.EventStore",
+    "version": "7.6.0",
+    "commit": "7642e92e54ded6f5337a0ab8f86929b34c1ce515",
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "3ab802e96e18a7fa1160f4d7a2c6a13953e02eecad6c913f8c058881f069780a"
   },
@@ -360,6 +374,13 @@
     "repository": "Hexalith.McpCli",
     "version": "6.0.2",
     "commit": "018e8ad1b53602bd6ca24a57fdbfd1d1ed3958cd",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "79556a3d886e450cf8e7c8fedbf09e51300e8f9aa56e1cb7baedbd82a0037219"
+  },
+  "mcpcli/6.0.4": {
+    "repository": "Hexalith.McpCli",
+    "version": "6.0.4",
+    "commit": "6efa326f4fffae1b0cb3cf4012634df56f4820ed",
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "79556a3d886e450cf8e7c8fedbf09e51300e8f9aa56e1cb7baedbd82a0037219"
   },
@@ -528,6 +549,13 @@
     "repository": "Hexalith.Tenants",
     "version": "8.2.4",
     "commit": "81250a56cc42bff4aaf984c221b8af7479cf7085",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "16eb566f21800e1be434afaac6dd48fd70ce6052b43f8a0b276bb6ea69d66746"
+  },
+  "tenants/8.2.6": {
+    "repository": "Hexalith.Tenants",
+    "version": "8.2.6",
+    "commit": "f7c7b7e6d1bee245c89ba09f8a8ef492aceea8d6",
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "16eb566f21800e1be434afaac6dd48fd70ce6052b43f8a0b276bb6ea69d66746"
   }
