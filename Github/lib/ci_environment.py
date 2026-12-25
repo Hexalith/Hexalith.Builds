@@ -31,6 +31,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_config import ConfigError, _read_json
 from ci_pipeline import (PipelineError, contained_path, evaluated_properties, publish_outputs,
@@ -482,15 +483,26 @@ def reserved_port_ranges(value: str) -> list[tuple[int, int]]:
     return ranges
 
 
-def busy_dapr_ports() -> list[int]:
-    busy = []
+def busy_dapr_ports(root: Path) -> list[int]:
+    """Check all local TCP endpoints without binding a probe to a public interface."""
+    selector = " or ".join(f"sport = :{port}" for port in DAPR_HOST_PORTS)
+    rows = run_command(["ss", "-Htan", f"( {selector} )"], root, capture=True, timeout=5)
+    # Numeric ss columns are state, receive queue, send queue, local endpoint, peer.
+    try:
+        busy = {int(row.split()[3].rsplit(":", 1)[1]) for row in rows.splitlines()}
+    except (IndexError, ValueError) as error:
+        raise PipelineError("invalid Dapr host socket inventory") from error
+
+    # A socket that is bound but not yet listening can be absent from ss.
     for port in DAPR_HOST_PORTS:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        if port in busy:
+            continue
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             try:
-                listener.bind(("0.0.0.0", port))
+                probe.bind(("127.0.0.1", port))
             except OSError:
-                busy.append(port)
-    return busy
+                busy.add(port)
+    return [port for port in DAPR_HOST_PORTS if port in busy]
 
 
 def protect_hosted_dapr_ports(root: Path) -> None:
@@ -511,7 +523,7 @@ def protect_hosted_dapr_ports(root: Path) -> None:
         if not all(any(low <= port <= high for low, high in ranges) for port in DAPR_HOST_PORTS):
             raise PipelineError("Dapr host port reservation did not take effect")
     deadline = time.monotonic() + 60
-    while busy := busy_dapr_ports():
+    while busy := busy_dapr_ports(root):
         if time.monotonic() >= deadline:
             raise PipelineError(f"Dapr host ports still occupied after 60s: {busy}")
         time.sleep(2)

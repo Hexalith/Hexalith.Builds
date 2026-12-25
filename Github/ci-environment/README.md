@@ -23,9 +23,11 @@ variable refuse another initialization without overwriting evidence.
 
 On disposable GitHub-hosted Linux workers, the same setup keeps Dapr's fixed
 host ports out of the kernel's automatic port allocation pool for the job,
-preserving preexisting reservations. It waits at most one minute for sockets
-already using those ports to drain. It does not kill listeners, retry Dapr
-init, or change network settings on local or self-hosted workers.
+preserving preexisting reservations. It uses `ss` from iproute2 to check local
+TCP ports across interfaces and binds temporary probes only on IPv4 loopback.
+It waits at most one minute for occupied ports to drain. It does not kill
+listeners, retry Dapr init, or change network settings on local or self-hosted
+workers.
 
 The receipt records the UTC `startedAt`, runtime version, `preexistingVolumes`,
 `preexistingContainerIds`, and `identity` containing the actual

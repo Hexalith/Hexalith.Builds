@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -721,6 +722,28 @@ else:
         self.assertIn("dedicated pull-only", result.stderr)
         self.assertEqual([], self.fixture.commands())
         self.assertFalse(self.effects.exists())
+
+    def test_dapr_ports_probe_only_loopback_and_count_local_ports_on_other_interfaces(self):
+        rows = ("LISTEN 0 128 192.0.2.1:50005 0.0.0.0:*\n"
+                "TIME-WAIT 0 0 192.0.2.1:50006 192.0.2.2:6379\n")
+        with mock.patch.object(ENV, "run_command", return_value=rows), \
+                mock.patch.object(ENV.socket, "socket") as probe:
+            self.assertEqual([50005, 50006], ENV.busy_dapr_ports(self.root))
+        calls = probe.return_value.__enter__.return_value.bind.call_args_list
+        self.assertEqual([mock.call(("127.0.0.1", port)) for port in ENV.DAPR_HOST_PORTS
+                          if port not in (50005, 50006)], calls)
+
+    def test_dapr_ports_detect_bound_socket_before_listen(self):
+        with socket.socket() as held, mock.patch.object(ENV, "run_command", return_value=""):
+            held.bind(("127.0.0.1", 0))
+            port = held.getsockname()[1]
+            with mock.patch.object(ENV, "DAPR_HOST_PORTS", (port,)):
+                self.assertEqual([port], ENV.busy_dapr_ports(self.root))
+
+    def test_dapr_ports_refuse_unusable_socket_inventory(self):
+        with mock.patch.object(ENV, "run_command", return_value="unexpected output"), \
+                self.assertRaisesRegex(ENV.PipelineError, "socket inventory"):
+            ENV.busy_dapr_ports(self.root)
 
     def test_hosted_dapr_ports_keep_existing_reservations_and_wait(self):
         existing = "50005,58080-58081"
