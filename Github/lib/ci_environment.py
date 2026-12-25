@@ -213,10 +213,10 @@ def initialize_dapr(binary: Path, runtime: str, root: Path) -> Path:
 
 # Trusted native toolchain. A module may enable it but cannot choose executable
 # URLs, checksums or dependencies. The CLI embeds the DCP/dashboard bundle.
-ASPIRE_VERSION = "17.0.1"
+ASPIRE_VERSION = "17.0.2"
 ASPIRE_URL = f"https://github.com/microsoft/aspire/releases/download/v{ASPIRE_VERSION}/aspire-cli-linux-x64-{ASPIRE_VERSION}.tar.gz"
-ASPIRE_ARCHIVE_SHA256 = "4ac8848f88ed56312c42bffa72916483f14ffd58fab98228a50efe555c0dc3d7"
-ASPIRE_BINARY_SHA256 = "f4ab282cb7401593b69a86657b596466240908234e4fdf682a62bbbcb37d5171"
+ASPIRE_ARCHIVE_SHA256 = "ca97426d5fee28fa866e4a9f5d262edbc097fc0abcbcb67692764432d706ea81"
+ASPIRE_BINARY_SHA256 = "e59a6c9629ee0a3a1a35375c1df873b437b05cf17bbf4b7b77b31c9ff2d1461e"
 NATIVE_MANAGED_RUNTIME = "11.0.0"
 NATIVE_PYTHON_REQUIREMENTS = BUILDS_ROOT / "Github/ci-environment/requirements.txt"
 

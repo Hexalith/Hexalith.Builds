@@ -17,6 +17,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest import mock
 
 import yaml
@@ -1360,6 +1361,16 @@ class NativeAspireTests(unittest.TestCase):
             item.size = len(payload)
             archive.addfile(item, io.BytesIO(payload))
         return stream.getvalue()
+
+    def test_native_cli_matches_the_catalog_apphost_sdk(self):
+        catalog = ET.parse(ROOT / "Props/Directory.Packages.props")
+        self.assertEqual(ENV.ASPIRE_VERSION, catalog.findtext(".//HexalithAspireAppHostSdkVersion"))
+        for package in ("Aspire.Hosting.AppHost", "Aspire.Hosting.Orchestration.linux-x64",
+                        "Aspire.Dashboard.Sdk.linux-x64"):
+            with self.subTest(package=package):
+                item = catalog.find(f".//PackageVersion[@Include='{package}']")
+                self.assertIsNotNone(item)
+                self.assertEqual(ENV.ASPIRE_VERSION, item.get("Version"))
 
     def test_both_archive_and_executable_are_authenticated_before_execution(self):
         data = self.archive()
