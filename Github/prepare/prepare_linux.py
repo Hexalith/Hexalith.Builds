@@ -7,7 +7,10 @@ import argparse
 from dataclasses import replace
 import os
 from pathlib import Path
+import signal
 import sys
+import tempfile
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from ci_config import ConfigError
@@ -26,6 +29,78 @@ def environment_config(prepared: PreparedConfig, job_name: str) -> PreparedConfi
     document = dict(prepared.document)
     document.update(jobs[job_name].get("setup", {}))
     return replace(prepared, document=document)
+
+
+def prepare_works_package_inputs(*, coordinator, inputs, repos, reader, parse_action, scratch, cache, attempts):
+    """Run only the offline Works package action. No hosted phase selects this API."""
+    import works_staging as staging
+
+    attempt = attempts.begin()
+    staging.check(not staging.PRODUCT_ENV.intersection(os.environ), "prefilled")
+    scratch_path = staging.physical(scratch)
+    scratch_info = scratch_path.stat()
+    staging.check(scratch_path == Path(os.environ["TMPDIR"])
+                  and scratch_info.st_uid == os.geteuid()
+                  and scratch_info.st_mode & 0o077 == 0
+                  and not scratch_path.is_relative_to(staging.physical(coordinator))
+                  and not scratch_path.is_relative_to(staging.physical(repos)), "job-root")
+    staging.check(all(line.split(":")[0].strip() == "lo"
+                      for line in Path("/proc/net/dev").read_text().splitlines()[2:]), "offline-only")
+    inputs = staging.strict_json(inputs)
+    selection = staging.digest(staging.encode(inputs))
+    staging.check(selection == reader.inputs_digest, "reviewed-inputs")
+    revision = staging.selection(inputs, repos, reader)
+    action = staging.action_files(coordinator, inputs, reader)
+    step = staging.composite_step(parse_action, action[1])
+    sdk = staging.physical(Path(os.environ["DOTNET_ROOT"]))
+    staging.physical(sdk / "dotnet")
+
+    temporary = Path(tempfile.mkdtemp(dir=scratch_path, prefix="works-"))
+    install_sigterm = threading.current_thread() is threading.main_thread()
+    previous_sigterm = None
+    if install_sigterm:
+        def handle_sigterm(_signum, _frame):
+            raise SystemExit(143)
+        previous_sigterm = signal.signal(signal.SIGTERM, handle_sigterm)
+    try:
+        job = staging.physical(temporary)
+        env = dict(PATH=f"{sdk}:/usr/bin:/bin", DOTNET_ROOT=str(sdk),
+                   TMPDIR=str(job), TMP=str(job), TEMP=str(job), HOME=str(job / "home"),
+                   PYTHONSAFEPATH="1", PYTHONNOUSERSITE="1",
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="file",
+                   GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0",
+                   DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true",
+                   DOTNET_GENERATE_ASPNET_CERTIFICATE="false", DOTNET_NOLOGO="1")
+        binding, before = staging.stage(job, inputs, repos, env, prepare_config)
+        staging.cache_inputs(job, cache, inputs, binding)
+        before[staging.RESTORE_CACHE] = staging.restore_cache(job, empty=True)
+        staging.check_sdk(job, inputs, env)
+        env.update(WORKS_PRODUCT=str(job / "product"), WORKS_PRODUCT_REVISION=revision,
+                   WORKS_ATTEMPT=attempt, WORKS_INPUTS=selection, WORKS_COORDINATOR=action[0],
+                   WORKS_DIRECTORIES=staging.encode(before).decode())
+
+        def recheck(*, empty):
+            staging.check(attempts.current == attempt and selection == reader.inputs_digest
+                          and revision == staging.selection(inputs, repos, reader), "selection-drift")
+            staging.check(action == staging.action_files(coordinator, inputs, reader), "coordinator-drift")
+            current = staging.snapshot(job, inputs)
+            current[staging.RESTORE_CACHE] = staging.restore_cache(job, empty=empty)
+            staging.check(before == current, "stage-replaced")
+            staging.verify_cache(job, inputs)
+
+        recheck(empty=True)
+        staging.check(not os.path.lexists(job / "works-packages"), "reused-output")
+        checksum = staging.execute(coordinator, step, env)
+        receipt, evidence = staging.collect(job, inputs, attempt, action[0], checksum)
+        recheck(empty=False)
+    finally:
+        try:
+            staging.retire_tree(temporary)
+        finally:
+            if install_sigterm and previous_sigterm is not None:
+                signal.signal(signal.SIGTERM, previous_sigterm)
+    attempts.complete(receipt)
+    return evidence
 
 
 def main() -> int:

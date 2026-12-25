@@ -28,7 +28,7 @@ from release_draft import (DIGEST, MAX_ARCHIVE, MAX_JSON, DraftApi, artifact_inv
                            artifact_metadata, bounded, limited_read, match_release_trailers, release_body,
                            package_identity, strict_json, workflows_match)
 from release_outcome import outcome_document, validate_outcome, write_document
-from release_state import Git, ReleaseError, SHA, STABLE, outputs
+from release_state import Git, ReleaseError, SHA, STABLE, is_works, outputs
 import package_publication as publication
 import memories_release as memories
 
@@ -119,6 +119,8 @@ def positive(value):
 
 
 def handoff(environment):
+    if is_works(environment.get("GITHUB_REPOSITORY", "")):
+        raise ReleaseError("Works release withheld")
     values = {name: environment.get("RELEASE_" + name.upper().replace("-", "_"), "") for name in
               ("publish", "sha", "version", "last-tag", "draft-id", "artifact-id", "artifact-digest", "artifact-run")}
     if (values["publish"] != "true" or not SHA.fullmatch(values["sha"])
@@ -592,6 +594,9 @@ def main():
     try:
         if sys.version_info < (3, 12):
             raise ReleaseError("Python 3.12 or later is required")
+        # A retry can carry state prepared by an earlier release revision.
+        if args.phase in ("prepare", "publish", "ready") and is_works(os.environ.get("GITHUB_REPOSITORY", "")):
+            raise ReleaseError("Works release withheld")
         if args.phase == "rehearse":
             if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch" or os.environ.get("GITHUB_REF") != "refs/heads/main":
                 raise ReleaseError("Memories rehearsal requires workflow_dispatch on main")

@@ -29,8 +29,13 @@ import expected_state
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 STABLE = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
 MCPCLI_REPOSITORY = "Hexalith/Hexalith.McpCli"
+WORKS_REPOSITORY = "Hexalith/Hexalith.Works"
 MCPCLI_PACKAGES = frozenset({"Hexalith.McpCli", "Hexalith.McpCli.Abstractions"})
 TRAILER = re.compile(r"^hexalith-release:[ \t]*([^\r\n]*)\r?$", re.MULTILINE)
+
+
+def is_works(repository):
+    return repository.casefold() == WORKS_REPOSITORY.casefold()
 
 
 class ReleaseError(ValueError):
@@ -46,6 +51,15 @@ class _ExpectedReleaseError(ReleaseError):
 
     def __init__(self, error):
         ValueError.__init__(self, str(error))
+
+
+class WorksWithheld(ReleaseError):
+    """Diagnostic only. Neither a selected target nor a match is an Actions output."""
+
+    def __init__(self, selected, comparison=None):
+        super().__init__("Works release withheld")
+        self.mode, self.sha = selected["mode"], selected["sha"]
+        self.comparison = comparison
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -300,10 +314,13 @@ def require_green_ci(api, sha, workflow, *, minutes=30, clock=time.monotonic, sl
         if not runs:
             raise ReleaseError(f"No eligible CI run found for {sha}. Retry release after CI completes.")
         latest = max(runs, key=lambda run: run["id"])
+        if (is_works(api.repository)
+                and sum(run["id"] == latest["id"] for run in runs) != 1):
+            raise ReleaseError("ambiguous Works CI run")
         run_link = f" at https://github.com/{api.repository}/actions/runs/{latest['id']}"
         if latest.get("status") == "completed":
             if latest.get("conclusion") == "success":
-                return
+                return latest if is_works(api.repository) else None
             raise ReleaseError(f"CI completed without success for {sha}{run_link}")
         if latest.get("status") not in ("queued", "in_progress", "waiting", "pending", "requested"):
             raise ReleaseError("GitHub CI run has unknown status")
@@ -362,7 +379,7 @@ def dispatch_settings(git, sha, repository, module_root=""):
 
 
 def resolve(git, api, *, sha, ref, switch, workflow="ci.yml", module_root="", delivered_sha="",
-            expected_source="", transport=None, emit=outputs):
+            expected_source="", transport=None, emit=outputs, works_review=None, handoff=None):
     if not SHA.fullmatch(sha):
         raise ReleaseError("dispatch SHA must be a full commit")
     try:
@@ -385,23 +402,49 @@ def resolve(git, api, *, sha, ref, switch, workflow="ci.yml", module_root="", de
             except (ConfigError, ReleaseError):
                 pass
         raise
-    emit(selected)
+    # Keep the existing disabled/security path. Never expose a runnable Works
+    # selection (including a marked draft that skips the create checks).
+    withheld = is_works(api.repository) and switch != "false"
+    upload = None
+    if (withheld and switch == "true" and selected["mode"] == "create"
+            and works_review is not None and handoff is not None):
+        # Re-read drafts, accepted delivery, ordinary CI and protected evidence
+        # after validating the slow upload. Never download for completion.
+        from works_release import check_upload
+        upload = check_upload(api, sha, works_review, handoff)
+        if upload is None:
+            raise WorksWithheld(selected)
+        selected = select_release(git, api.pages(f"/repos/{api.repository}/releases?per_page=100"), sha)
+    if not withheld:
+        emit(selected)
     comparison = None
     if selected["mode"] == "create":
         try:
             comparison = expected_state.compare_repository(expected_state.Git(git.directory), repository=api.repository,
                 ref=selected["sha"], module_root=module_root, expected_source=expected_source,
-                delivered_sha=delivered_sha, transport=transport)
+                delivered_sha="" if withheld else delivered_sha, transport=transport)
             if comparison is not None:
                 comparison.require_clean()
         except expected_state.ExpectedStateError as error:
             raise _ExpectedReleaseError(error) from error
     settings = dispatch_settings(git, sha, api.repository, module_root)
-    emit(settings)
-    if comparison is not None:
+    if not withheld or works_review is None:
+        emit(settings)
+    if comparison is not None and not withheld:
         emit({"accepted-delivered-sha": comparison.delivered_sha})
     if switch not in ("true", "false"):
         raise ReleaseError("HEXALITH_RELEASE_PUBLISH_ENABLED must be exactly true or false")
+    if withheld:
+        if selected["mode"] != "create" or not comparison or (
+                delivered_sha and delivered_sha != comparison.delivered_sha):
+            raise WorksWithheld(selected)
+        ci = require_green_ci(api, sha, workflow, minutes=settings["ci-wait-minutes"])
+        if works_review is None:
+            raise WorksWithheld(selected)
+        # There is no CLI, environment or repository source of review trust.
+        from works_release import compare
+        match = compare(git, api, sha, comparison.delivered_sha, ci, works_review, handoff, upload)
+        raise WorksWithheld(selected, match)
     emit({"enabled": switch})
     if switch == "false":
         print("publishing disabled")

@@ -12,7 +12,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release_draft import DraftApi, GitHubHttpError, artifact_inventory, artifact_metadata, release_trailers
 from release_publish import caller_workflow_path, positive, producer_identity, validate_release, validate_source
-from release_state import Git, ReleaseError, SHA, STABLE, TRAILER, outputs
+from release_state import Git, ReleaseError, SHA, STABLE, TRAILER, is_works, outputs
 from oci_publish import Registry
 
 
@@ -99,6 +99,8 @@ def destinations_absent(values, *, username="", password="", registry=Registry):
 
 def complete_draft(git, api, *, sha, version, draft_id, last_tag, workflow_ref,
                    username="", password="", registry=Registry, emit=outputs):
+    if is_works(api.repository):
+        raise ReleaseError("Works release withheld")
     if (not isinstance(sha, str) or not SHA.fullmatch(sha) or not isinstance(version, str)
             or not STABLE.fullmatch("v" + version) or (last_tag and not STABLE.fullmatch(last_tag))):
         raise ReleaseError("invalid selected complete-mode identity")

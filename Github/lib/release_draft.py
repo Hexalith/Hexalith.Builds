@@ -28,7 +28,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release_state import (BUILDS_REPOSITORY, MCPCLI_PACKAGES, MCPCLI_REPOSITORY, Api, Git, NoRedirect, ReleaseError, SHA, STABLE,
-                           highest_reachable_stable_tag, outputs, select_release)
+                           highest_reachable_stable_tag, is_works, outputs, select_release)
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 PACKAGE_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\Z")
@@ -472,6 +472,8 @@ def refresh_workflows(git, repository, sha):
 
 def create_draft(git, api, *, sha, version, artifact_id, digest, run_id, notes,
                  refresh=refresh_workflows, emit=outputs, pair=None, run_attempt="", registry_username="", registry_password=""):
+    if is_works(api.repository):
+        raise ReleaseError("Works release withheld")
     if (not SHA.fullmatch(sha) or not DIGEST.fullmatch(digest)
             or type(artifact_id) is not int or artifact_id < 1 or type(run_id) is not int or run_id < 1):
         raise ReleaseError("invalid release source/run/artifact identity")

@@ -14,6 +14,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_config import LANGUAGES
+from release_state import is_works
 
 
 SCHEMA = "hexalith.release-outcome.v1"
@@ -67,7 +68,7 @@ def outcome_document(sha: str, outcome: str, version: str = "") -> dict[str, Any
 
 def reduce_results(*, dispatch_sha: str, sha: str = "", version: str = "", enabled: str,
                    codeql: Any, nightly_hook: str, needs: Any, publish: str = "false",
-                   noop_reason: str = "", mode: str = "create") -> dict[str, Any]:
+                   noop_reason: str = "", mode: str = "create", repository: str = "") -> dict[str, Any]:
     """Return a failure-first decision; only a validated draft can hand off writing.
 
     A successful no-version stage authorizes a no-op. A validated draft's
@@ -121,6 +122,8 @@ def reduce_results(*, dispatch_sha: str, sha: str = "", version: str = "", enabl
             return failed(f"release prerequisite {name!r} was unexpectedly skipped")
     # A disabled job that ran is harmless; an enabled job that skipped is not.
     if publish == "true":
+        if is_works(repository):
+            return failed("Works release withheld")
         required = ("draft",) if mode == "complete" else ("version", "build", "draft")
         draft_outputs = needs.get("draft", {}).get("outputs", {})
         if (enabled != "true" or noop_reason or not sha or not version
@@ -215,6 +218,7 @@ def main() -> int:
         version = environment.get("RELEASE_VERSION", "")
         try:
             decision = reduce_results(
+                repository=environment.get("GITHUB_REPOSITORY", ""),
                 dispatch_sha=dispatch_sha, sha=selected_sha, version=version,
                 enabled=environment.get("RELEASE_ENABLED", ""),
                 # An absent job output is an empty string; failure-first
