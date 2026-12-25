@@ -11,6 +11,10 @@ class AspirePreviewTests(unittest.TestCase):
             {("Aspire.Hosting.Keycloak", "17.0.1-preview.1.26602.2")},
             hosting_preview_exclusions("17.0.1"),
         )
+        self.assertEqual(
+            {("Aspire.Hosting.Keycloak", "17.0.2-preview.1.26615.6")},
+            hosting_preview_exclusions("17.0.2"),
+        )
 
     def test_original_tuple_keeps_its_original_exception(self):
         self.assertEqual(
@@ -19,7 +23,7 @@ class AspirePreviewTests(unittest.TestCase):
         )
 
     def test_unreviewed_patches_have_no_exception(self):
-        self.assertEqual(set(), hosting_preview_exclusions("17.0.2"))
+        self.assertEqual(set(), hosting_preview_exclusions("17.0.3"))
 
 
 if __name__ == "__main__":

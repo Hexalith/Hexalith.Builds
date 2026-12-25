@@ -264,6 +264,7 @@ def hosting_preview_exclusions(aspire_sdk: str) -> set[tuple[str, str]]:
     keycloak_only = {
         "17.0.0": "17.0.0-preview.1.26567.5",
         "17.0.1": "17.0.1-preview.1.26602.2",
+        "17.0.2": "17.0.2-preview.1.26615.6",
     }
     if aspire_sdk in keycloak_only:
         return {("Aspire.Hosting.Keycloak", keycloak_only[aspire_sdk])}

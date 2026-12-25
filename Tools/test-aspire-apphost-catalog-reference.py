@@ -13,7 +13,7 @@ from xml.sax.saxutils import escape
 
 CATALOG = Path(__file__).resolve().parents[1] / "Props/Directory.Packages.props"
 PACKAGE = "Aspire.Hosting.AppHost"
-CATALOG_VERSION = "17.0.1"
+CATALOG_VERSION = "17.0.2"
 # Mirrors the pinned Aspire.AppHost.Sdk 17.0.0 target. Keep the fixture version
 # independent so this also proves the older 17.0.0 SDK version cannot override the catalog.
 SDK_TARGET = """
