@@ -15,4 +15,26 @@
       <_HexalithImplicitAspireAppHostPackage Remove="@(_HexalithImplicitAspireAppHostPackage)" />
     </ItemGroup>
   </Target>
+
+  <!-- These published hosting packages can restore YamlDotNet below the catalog
+       version. Parties also brings an older EventStore.Aspire whose graph selects
+       Microsoft.Bcl.Cryptography 10.0.2. Keep the existing catalog selections
+       without promoting unrelated preview dependencies when packing a library. -->
+  <Target Name="HexalithUseCatalogAspireDependencies" BeforeTargets="CollectPackageReferences"
+          Condition="'$(ManagePackageVersionsCentrally)' == 'true' and '$(CentralPackageTransitivePinningEnabled)' != 'true'">
+    <ItemGroup>
+      <_HexalithPartiesAspire Include="@(PackageReference->WithMetadataValue('Identity','Hexalith.Parties.Aspire'))" />
+      <_HexalithYamlConsumers Include="@(_HexalithPartiesAspire);
+          @(PackageReference->WithMetadataValue('Identity','Hexalith.Commons.Aspire'));
+          @(PackageReference->WithMetadataValue('Identity','Hexalith.Memories.Aspire'))" />
+      <PackageReference Include="YamlDotNet"
+          Condition="'@(_HexalithYamlConsumers)' != '' and '@(PackageReference->WithMetadataValue('Identity','YamlDotNet'))' == ''">
+        <PrivateAssets Condition="'@(_HexalithYamlConsumers->WithoutMetadataValue('PrivateAssets','all'))' == ''">all</PrivateAssets>
+      </PackageReference>
+      <PackageReference Include="Hexalith.EventStore.Aspire"
+          Condition="'@(_HexalithPartiesAspire)' != '' and '@(PackageReference->WithMetadataValue('Identity','Hexalith.EventStore.Aspire'))' == ''">
+        <PrivateAssets Condition="'@(_HexalithPartiesAspire->WithoutMetadataValue('PrivateAssets','all'))' == ''">all</PrivateAssets>
+      </PackageReference>
+    </ItemGroup>
+  </Target>
 </Project>

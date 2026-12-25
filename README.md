@@ -264,6 +264,14 @@ non-version CPM settings such as its existing transitive-pinning posture.
 </Project>
 ```
 
+For consumers without transitive pinning, the catalog's
+[Aspire target](Props/AspireAppHost.Build.targets) adds a version-free
+`YamlDotNet` reference when a project directly references `Hexalith.Commons.Aspire`,
+`Hexalith.Memories.Aspire`, or `Hexalith.Parties.Aspire`. For Parties it also
+selects the catalog's `Hexalith.EventStore.Aspire` to resolve the patched
+`Microsoft.Bcl.Cryptography` dependency. Existing direct references keep their
+metadata. These references can appear in the packed library's dependency list.
+
 Do not add consumer `PackageVersion` items, dependency-version properties,
 `PackageReference Version` or `VersionOverride` metadata, or a CPM opt-out.
 Add a missing dependency to the shared catalog through a reviewed Builds

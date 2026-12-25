@@ -1,4 +1,4 @@
-"""Aspire.AppHost.Sdk's implicit AppHost reference takes the catalog pin instead of failing with NU1009."""
+"""Exercise Aspire SDK and hosting package references against the shared catalog."""
 
 from __future__ import annotations
 
@@ -32,11 +32,49 @@ SKIP = "<PropertyGroup><SkipAddAspireDefaultReferences>true</SkipAddAspireDefaul
 
 
 class AspireAppHostCatalogReferenceTests(unittest.TestCase):
+    def collect(self, references: str, properties: str = "") -> list[dict]:
+        body = (f"<PropertyGroup>{properties}</PropertyGroup><ItemGroup>{references}</ItemGroup>"
+                '<Target Name="CollectPackageReferences" />')
+        return self.evaluate(body, "CollectPackageReferences")["Items"]["PackageReference"]
+
+    def test_only_affected_hosting_packages_add_missing_catalog_references(self) -> None:
+        for package, additions in (
+            ("Hexalith.Commons.Aspire", ["YamlDotNet"]),
+            ("Hexalith.Memories.Aspire", ["YamlDotNet"]),
+            ("Hexalith.Parties.Aspire", ["YamlDotNet", "Hexalith.EventStore.Aspire"]),
+            ("Hexalith.Conversations.Client", []),
+        ):
+            with self.subTest(package=package):
+                references = self.collect(f'<PackageReference Include="{package}" />')
+                self.assertCountEqual([package, *additions], [row["Identity"] for row in references])
+                for row in references:
+                    self.assertFalse(row.get("Version") or row.get("VersionOverride") or row.get("PrivateAssets"))
+
+    def test_private_hosting_references_stay_private_and_explicit_references_win(self) -> None:
+        parties = '<PackageReference Include="Hexalith.Parties.Aspire" PrivateAssets="all" />'
+        private = self.collect(parties)
+        self.assertEqual(3, len(private))
+        self.assertTrue(all(row.get("PrivateAssets") == "all" for row in private))
+        mixed = self.collect(parties + '<PackageReference Include="Hexalith.Commons.Aspire" />'
+                             '<PackageReference Include="Hexalith.EventStore.Aspire" Marker="original" />')
+        self.assertEqual(4, len(mixed))
+        by_name = {row["Identity"]: row for row in mixed}
+        self.assertFalse(by_name["YamlDotNet"].get("PrivateAssets"))
+        self.assertEqual("original", by_name["Hexalith.EventStore.Aspire"]["Marker"])
+        explicit = self.collect(parties + '<PackageReference Include="YamlDotNet" Marker="original" />')
+        self.assertEqual(["original"], [row.get("Marker") for row in explicit if row["Identity"] == "YamlDotNet"])
+
+    def test_pinned_consumers_keep_their_own_dependency_policy(self) -> None:
+        references = self.collect('<PackageReference Include="Hexalith.Parties.Aspire" />',
+                                  "<CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>")
+        self.assertEqual(["Hexalith.Parties.Aspire"], [row["Identity"] for row in references])
+
     def evaluate(self, body: str, target: str | None) -> dict:
         with tempfile.TemporaryDirectory(prefix="aspire-apphost-catalog-") as temporary:
             project = Path(temporary) / "AppHost.proj"
             project.write_text(f'<Project><Import Project="{escape(str(CATALOG))}" />{body}</Project>', encoding="utf-8")
             environment = {key: value for key, value in os.environ.items() if not key.casefold().startswith("hexalith")}
+            environment.pop("CentralPackageTransitivePinningEnabled", None)
             arguments = ["dotnet", "msbuild", str(project), "-nologo", "-noAutoResponse",
                          "-getItem:PackageReference", "-getItem:PackageVersion"]
             if target:
