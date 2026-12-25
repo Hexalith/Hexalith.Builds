@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -170,23 +171,57 @@ class WorksStagingUnitTests(unittest.TestCase):
             self.assertFalse(root.exists())
             self.assertEqual(outside.read_text(), "keep")
 
+    def test_execute_requires_private_pid_namespace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cwd = Path(directory).resolve()
+            env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+            digest_hex = hashlib.sha256(b"ok").hexdigest()
+            options = ["--user", "--map-root-user"] if os.geteuid() else []
+            probe = subprocess.run(
+                ["unshare", *options, "--pid", "--fork", "--kill-child=KILL", "--mount-proc", "true"],
+                cwd=cwd, env=env, capture_output=True, timeout=15, check=False,
+            )
+            # Some CI kernels deny user namespaces. In that case the composite must never start.
+            step = f"touch started; test $$ -eq 1; echo works-package-report {digest_hex}"
+            if probe.returncode and b"Operation not permitted" in probe.stderr:
+                with self.assertRaisesRegex(ValueError, "action-refused process"):
+                    staging.execute(cwd, step, env, timeout=15)
+                self.assertFalse((cwd / "started").exists())
+            else:
+                self.assertEqual(probe.returncode, 0, probe.stderr)
+                self.assertEqual(staging.execute(cwd, step, env, timeout=15), digest_hex)
+                self.assertTrue((cwd / "started").exists())
+
     def test_execute_enforces_marker_empty_stderr_and_timeout(self):
         with tempfile.TemporaryDirectory() as directory:
             cwd = Path(directory).resolve()
-            env = {"PATH": "/usr/bin:/bin"}
+
+            def collect(step, timeout=15, max_output=4096):
+                process = subprocess.Popen(
+                    ["bash", "-eu", "-o", "pipefail", "-c", step],
+                    cwd=cwd, env={"PATH": "/usr/bin:/bin"}, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
+                try:
+                    return staging._collect_result(process, time.monotonic() + timeout, max_output)
+                finally:
+                    self.assertIsNotNone(process.poll())
+                    self.assertTrue(process.stdout.closed and process.stderr.closed)
+
             digest_hex = hashlib.sha256(b"ok").hexdigest()
-            self.assertEqual(
-                staging.execute(cwd, f"echo works-package-report {digest_hex}", env, timeout=15),
-                digest_hex,
-            )
+            marker = f"echo works-package-report {digest_hex}"
+            self.assertEqual(collect(marker), digest_hex)
             with self.assertRaisesRegex(ValueError, "action-refused marker"):
-                staging.execute(cwd, "echo no-marker", env, timeout=15)
+                collect("echo no-marker")
+            with self.assertRaisesRegex(ValueError, "action-refused marker"):
+                collect(f"{marker}; {marker}")
             with self.assertRaisesRegex(ValueError, "action-refused process"):
-                staging.execute(cwd, "exit 1", env, timeout=15)
+                collect("exit 1")
             with self.assertRaisesRegex(ValueError, "action-refused stage-replaced"):
-                staging.execute(cwd, "echo 'ValueError: stage-replaced' >&2; exit 1", env, timeout=15)
+                collect("echo 'ValueError: stage-replaced' >&2; exit 1")
             with self.assertRaisesRegex(ValueError, "action-refused timeout"):
-                staging.execute(cwd, "sleep 30", env, timeout=1)
+                collect("exec sleep 30", timeout=1)
+            with self.assertRaisesRegex(ValueError, "action-refused output-limit"):
+                collect(marker, max_output=10)
 
     def test_prepare_refuses_prefilled_env_and_non_private_scratch(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -505,6 +505,11 @@ def execute(coordinator, step, env, *, timeout=600, max_output=4 * 1024 * 1024):
     deadline = time.monotonic() + timeout
     process = subprocess.Popen([*prefix, "bash", "-eu", "-o", "pipefail", "-c", step],
                                cwd=coordinator, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return _collect_result(process, deadline, max_output)
+
+
+def _collect_result(process, deadline, max_output):
+    """Bound the running child's lifetime and streams, then verify its completion marker."""
     stdout = bytearray()
     stderr = bytearray()
     try:
