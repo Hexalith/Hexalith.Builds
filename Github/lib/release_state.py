@@ -441,9 +441,9 @@ def _resolve(git, api, *, sha, ref, switch, workflow, module_root, delivered_sha
             except (ConfigError, ReleaseError):
                 pass
         raise
-    # Keep the existing disabled/security path. Never expose a runnable Works
-    # selection (including a marked draft that skips the create checks).
-    withheld = is_works(api.repository) and switch != "false"
+    # Retain explicit offline Works review custody when a review object is supplied;
+    # ordinary GitHub Actions dispatches follow the standard shared release flow.
+    withheld = is_works(api.repository) and switch != "false" and works_review is not None
     upload = None
     if (withheld and switch == "true" and selected["mode"] == "create"
             and works_review is not None and handoff is not None):

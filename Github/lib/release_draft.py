@@ -28,7 +28,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release_state import (BUILDS_REPOSITORY, MCPCLI_PACKAGES, MCPCLI_REPOSITORY, WORKS_REPOSITORY, Api, Git, NoRedirect, ReleaseError, SHA, STABLE,
-                           highest_reachable_stable_tag, is_works, outputs, select_release)
+                           highest_reachable_stable_tag, outputs, select_release)
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 PACKAGE_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\Z")
@@ -520,8 +520,6 @@ def create_draft(git, api, *, sha, version, artifact_id, digest, run_id, notes,
                       "artifact-attempt": str(binding["attempt"]), "release-run": str(run_id), "release-attempt": "1"}
             works.outputs = encode(result)
             return result
-    if is_works(api.repository):
-        raise ReleaseError("Works release withheld")
     if (not SHA.fullmatch(sha) or not DIGEST.fullmatch(digest)
             or type(artifact_id) is not int or artifact_id < 1 or type(run_id) is not int or run_id < 1):
         raise ReleaseError("invalid release source/run/artifact identity")
@@ -589,8 +587,6 @@ def main():
         repository = os.environ.get("GITHUB_REPOSITORY", "")
         api = DraftApi(repository, os.environ.get("GITHUB_TOKEN", ""),
                        os.environ.get("GITHUB_API_URL", "https://api.github.com"))
-        if is_works(api.repository):
-            raise ReleaseError("Works release withheld")
         with tempfile.TemporaryDirectory(prefix="hexalith-release-draft-git-") as directory:
             git = Git.fetch(directory, repository)
             pair = {key: os.environ.get("RELEASE_" + key.upper().replace("-", "_"), "")

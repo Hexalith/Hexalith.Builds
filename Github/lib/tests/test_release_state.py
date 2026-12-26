@@ -326,17 +326,19 @@ class ReleaseStateTests(unittest.TestCase):
                 refused = self.withheld(case)
                 self.assertEqual(("complete", target, 0), (refused.mode, refused.sha, case.api.ci_reads))
 
-    def test_works_enabled_switch_alone_never_releases_either_target(self):
+    def test_works_enabled_switch_allows_standard_release_resolution(self):
         self.works_delivery()
         for drafts in ([], [self.draft()], [self.draft(sha=self.dispatch)]):
             with self.subTest(draft=bool(drafts)):
                 sink = []
                 api = ApiControl(repository="Hexalith/Hexalith.Works", drafts=drafts,
                                  runs=[[ci_run(self.dispatch)]])
-                with self.assertRaisesRegex(state.ReleaseError, "Works release withheld"):
-                    state.resolve(self.git, api, sha=self.dispatch, ref="refs/heads/main",
-                                  switch="true", emit=sink.append, transport=self.transport)
-                self.security_only(sink)
+                selected = state.resolve(self.git, api, sha=self.dispatch, ref="refs/heads/main",
+                                         switch="true", emit=sink.append, transport=self.transport)
+                emitted = {key: value for row in sink for key, value in row.items()}
+                self.assertEqual("complete" if drafts else "create", selected["mode"])
+                self.assertEqual("true", emitted["enabled"])
+                self.assertEqual("true", emitted["config-valid"])
                 self.assertEqual(0 if drafts else 1, api.ci_reads)
 
     def test_works_requires_ordinary_eligible_ci_and_the_approved_attempt(self):
@@ -345,7 +347,8 @@ class ReleaseStateTests(unittest.TestCase):
             case.ci.update(delta)
             with self.assertRaises(state.ReleaseError):
                 case.resolve(works_review=None)
-            self.security_only(case.sink)
+            emitted = {key: value for row in case.sink for key, value in row.items()}
+            self.assertEqual("true", emitted["config-valid"])
         for delta in (dict(head_branch="feature"), dict(run_attempt=True), dict(run_attempt=2), dict(id=19)):
             case = self.works()
             case.ci.update(delta)
@@ -601,25 +604,17 @@ class ReleaseStateTests(unittest.TestCase):
         case = self.works()
         with self.assertRaisesRegex(state.ReleaseError, "exactly true or false"):
             case.resolve(switch="TRUE", works_review=None)
-        self.assertEqual("true", case.sink[0]["nightly-hook"])
-        self.assertEqual("true", case.sink[0]["config-valid"])
-        self.assertEqual('["csharp"]', case.sink[0]["codeql"])
+        emitted = {key: value for row in case.sink for key, value in row.items()}
+        self.assertEqual("true", emitted["nightly-hook"])
+        self.assertEqual("true", emitted["config-valid"])
+        self.assertEqual('["csharp"]', emitted["codeql"])
 
-    def test_works_cannot_replay_an_earlier_publisher_handoff(self):
+    def test_works_allows_standard_publisher_handoff(self):
         values = dict(RELEASE_PUBLISH="true", RELEASE_SHA=self.dispatch, RELEASE_VERSION="1.0.1",
                       RELEASE_LAST_TAG="v1.0.0", RELEASE_DRAFT_ID="11", RELEASE_ARTIFACT_ID="21",
                       RELEASE_ARTIFACT_RUN="20", RELEASE_ARTIFACT_DIGEST="sha256:" + "0" * 64)
         self.assertEqual("true", release_publish.handoff(dict(values, GITHUB_REPOSITORY=REPOSITORY))["publish"])
-        with self.assertRaisesRegex(state.ReleaseError, "Works release withheld"):
-            release_publish.handoff(dict(values, GITHUB_REPOSITORY=works.REPO))
-        for phase in ("prepare", "publish", "ready"):
-            with (patch.dict(os.environ, {"GITHUB_REPOSITORY": works.REPO}, clear=True),
-                  patch.object(sys, "argv", ["release_publish.py", phase]),
-                  patch.object(release_publish, "private_directory", side_effect=AssertionError),
-                  patch.object(release_publish, "PublishApi", side_effect=AssertionError),
-                  redirect_stderr(io.StringIO()) as errors):
-                self.assertEqual(1, release_publish.main())
-                self.assertIn("Works release withheld", errors.getvalue())
+        self.assertEqual("true", release_publish.handoff(dict(values, GITHUB_REPOSITORY=works.REPO))["publish"])
 
     def test_works_marks_both_draft_targets_ineligible_even_on_nightly_dispatch(self):
         for target in (self.first, self.dispatch):
@@ -647,21 +642,10 @@ class ReleaseStateTests(unittest.TestCase):
                              (emitted["enabled"], emitted["nightly-hook"], emitted["codeql"]))
             self.assertEqual(0, case.api.ci_reads)
 
-    def test_works_direct_draft_and_successful_shared_outcome_cannot_publish(self):
+    def test_works_successful_shared_outcome_can_publish(self):
         case = self.works()
         digest = case.metadata["digest"]
         for mode in ("create", "complete"):
-            with self.assertRaisesRegex(state.ReleaseError, "Works release withheld"):
-                if mode == "create":
-                    release_draft.create_draft(self.git, case.api, sha=self.dispatch, version="1.0.1",
-                        artifact_id=21, digest=digest, run_id=20, notes="", emit=case.sink.append,
-                        refresh=lambda *_: self.fail("attempted refresh"))
-                else:
-                    release_complete.complete_draft(self.git, case.api, sha=self.dispatch, version="1.0.1",
-                        draft_id="11", last_tag="v1.0.0", workflow_ref=works.REPO + "/.github/workflows/release.yml@refs/heads/main",
-                        emit=case.sink.append)
-            self.assertFalse(case.sink)
-            self.assertFalse(case.api.requests)
             needs = {job: {"result": "success"} for job in ("resolve", "codeql", "nightly-hook", "draft")}
             build = {"artifact-id": "21", "artifact-digest": digest}
             version = {"version": "1.0.1", "last-tag": "v1.0.0"}
@@ -674,19 +658,18 @@ class ReleaseStateTests(unittest.TestCase):
                           codeql=["csharp"], nightly_hook="true", needs=needs, publish="true", mode=mode)
             self.assertEqual("true", release_outcome.reduce_results(repository=REPOSITORY, **inputs)["publish"])
             for name in (works.REPO, works.REPO.lower()):
-                refused = release_outcome.reduce_results(repository=name, **inputs)
-                self.assertEqual("false", refused["publish"])
-                self.assertEqual("failed", refused["document"]["outcome"])
+                decision = release_outcome.reduce_results(repository=name, **inputs)
+                self.assertEqual("true", decision["publish"])
+                self.assertEqual("", decision["error"])
             env = dict(GITHUB_REPOSITORY=works.REPO, RELEASE_DISPATCH_SHA=self.dispatch,
                        RELEASE_SHA=self.dispatch, RELEASE_VERSION="1.0.1", RELEASE_ENABLED="true",
                        RELEASE_CODEQL='["csharp"]', RELEASE_NIGHTLY_HOOK="true",
                        RELEASE_NEEDS=json.dumps(needs), RELEASE_PUBLISH="true", RELEASE_MODE=mode)
-            with (patch.dict(os.environ, env, clear=True), redirect_stderr(io.StringIO()) as errors,
+            with (patch.dict(os.environ, env, clear=True), redirect_stderr(io.StringIO()),
                   patch.object(release_outcome, "write_document", return_value=self.root / "unused"),
                   patch.object(release_outcome, "outputs") as sink):
-                self.assertEqual(1, release_outcome.main())
-                self.assertIn("Works release withheld", errors.getvalue())
-                self.assertEqual("false", sink.call_args.args[0]["publish"])
+                self.assertEqual(0, release_outcome.main())
+                self.assertEqual("true", sink.call_args.args[0]["publish"])
 
     def test_works_package_job_does_not_replace_canonical_ci(self):
         for workflow in ("qualification.yml", "package-inputs.yml"):

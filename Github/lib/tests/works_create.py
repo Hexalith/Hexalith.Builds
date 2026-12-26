@@ -483,9 +483,6 @@ class CreateTests(unittest.TestCase):
                                  body="hexalith-release: " + sha))
             with self.assertRaises(ValueError):
                 self.draft()
-            with self.assertRaisesRegex(ValueError, "Works release withheld"):
-                release_complete.complete_draft(self.git, self.api, sha=sha, version=VERSION,
-                    draft_id="51", last_tag="v2.2.1", workflow_ref=WORKFLOW)
             self.assertEqual(1, len(self.wire.drafts))
             self.assertFalse(self.wire.publications)
 

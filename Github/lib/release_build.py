@@ -24,7 +24,7 @@ from ci_pipeline import (NUGET_CONFIG, PipelineError, PreparedConfig, contained_
                          publish_outputs, solution_projects, target_frameworks)
 from ci_config import ConfigError, _read_json
 from oci_archive import OciError, combine_archives, inspect_archive
-from release_state import MCPCLI_PACKAGES, MCPCLI_REPOSITORY, SHA, STABLE, is_works
+from release_state import MCPCLI_PACKAGES, MCPCLI_REPOSITORY, SHA, STABLE
 
 TARGETS = Path(__file__).resolve().parents[1] / "release-build/release.targets"
 PROPERTIES = ("TargetFramework", "TargetFrameworks", "IsCrossTargetingBuild", "IsTestProject",
@@ -405,8 +405,6 @@ def build_release(prepared: PreparedConfig, output: Path, *, version: str, sha: 
         from works_release import Create, require
         require(type(works) is Create)
         return works.transfer(sha, version, repository=repository, prepared=prepared, output=output, memories=memories)
-    if is_works(repository):
-        raise PipelineError("Works release withheld")
     # One publisher-owned instant for every project, image and RID: discovery,
     # restore, build, pack and each publish receive the same global property.
     created = publisher_created(clock)
@@ -514,8 +512,6 @@ def main() -> int:
             raise PipelineError("Python 3.12 or later is required")
         workspace = Path(os.environ["GITHUB_WORKSPACE"])
         repository, sha = os.environ["GITHUB_REPOSITORY"], os.environ["RELEASE_SHA"]
-        if is_works(repository):
-            raise PipelineError("Works release withheld")
         # Checkout is explicitly frozen by the composite; never trust a moved workspace.
         actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=workspace, text=True).strip()
         if actual != sha:

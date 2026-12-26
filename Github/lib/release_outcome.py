@@ -14,7 +14,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_config import LANGUAGES
-from release_state import is_works, valid_repository
+from release_state import valid_repository
 
 
 SCHEMA = "hexalith.release-outcome.v1"
@@ -105,9 +105,6 @@ def _reduce(*, dispatch_sha, sha, version, enabled, codeql, nightly_hook, needs,
         from works_release import Create
         if type(works) is not Create or repository != works.api.repository or enabled != "true":
             return failed("Works release withheld")
-    if is_works(repository) and enabled == "true" and (mode != "create" or noop_reason or works is None
-                                                        or publish != "false"):
-        return failed("Works release withheld")
     if not isinstance(needs, dict):
         return failed("release prerequisite results must be an object")
     # Failure and cancellation dominate switches, no-op decisions and handoffs.
@@ -163,8 +160,6 @@ def _reduce(*, dispatch_sha, sha, version, enabled, codeql, nightly_hook, needs,
         return {"document": None, "upload": "false", "publish": "false", "error": ""}
     # A disabled job that ran is harmless; an enabled job that skipped is not.
     if publish == "true":
-        if is_works(repository):
-            return failed("Works release withheld")
         required = ("draft",) if mode == "complete" else ("version", "build", "draft")
         draft_outputs = needs.get("draft", {}).get("outputs", {})
         if (enabled != "true" or noop_reason or not sha or not version

@@ -29,7 +29,7 @@ from release_draft import (DIGEST, MAX_ARCHIVE, MAX_JSON, DraftApi, artifact_inv
                            artifact_metadata, bounded, limited_read, match_release_trailers, release_body,
                            package_identity, strict_json, workflows_match)
 from release_outcome import outcome_document, validate_outcome, write_document
-from release_state import Git, ReleaseError, SHA, STABLE, is_works, outputs
+from release_state import Git, ReleaseError, SHA, STABLE, outputs, valid_repository
 import package_publication as publication
 import memories_release as memories
 
@@ -120,8 +120,8 @@ def positive(value):
 
 
 def handoff(environment):
-    if is_works(environment.get("GITHUB_REPOSITORY", "")):
-        raise ReleaseError("Works release withheld")
+    if not valid_repository(environment.get("GITHUB_REPOSITORY", "")):
+        raise ReleaseError("invalid repository identity")
     values = {name: environment.get("RELEASE_" + name.upper().replace("-", "_"), "") for name in
               ("publish", "sha", "version", "last-tag", "draft-id", "artifact-id", "artifact-digest", "artifact-run")}
     if (values["publish"] != "true" or not SHA.fullmatch(values["sha"])
@@ -239,8 +239,6 @@ def authenticate(git, api, values, directory, workflow_ref, *, registry=Registry
             checked = dict(values, inventory={"packages": works.request["packages"], "containers": []})
             validate_release(strict_json(works.draft), checked, draft=True)
             return values.copy()
-    if is_works(api.repository):
-        raise ReleaseError("Works release withheld")
     validate_source(git, values)
     files, policies, package_paths = {}, {}, {}
     has_companion = any(values.get(key) for key in
@@ -331,8 +329,6 @@ def push_packages(directory, values, key, *, run=subprocess.run, works=None):
             require(archives == works.artifact.evidence.archives)
             works.attempts.record(works, works.recorder.publish, MappingProxyType(archives), final=True)
             return
-    if is_works(values.get("repository")):
-        raise ReleaseError("Works release withheld")
     if values["packages"] and (not key or key.isspace()):
         raise ReleaseError("NuGet login returned an empty temporary key")
     empty = directory / "empty"
@@ -554,8 +550,6 @@ def write_failure_receipt(values, workflow):
 
 
 def finalize_release(git, api, values, *, refresh=workflows_match):
-    if is_works(api.repository):
-        raise ReleaseError("Works release withheld")
     equal = refresh(git, api.repository, values["sha"])
     validate_source(git, values)
     live = api.get(f"/repos/{api.repository}/releases/{values['draft-id']}", deadline=api.clock() + 120)
@@ -580,7 +574,7 @@ def ready_document(values, outcome, environment):
     """Snapshot the original verified archive and asset for this ready attempt."""
     repository = environment.get("GITHUB_REPOSITORY", "")
     head = environment.get("GITHUB_SHA", "")
-    if (is_works(repository) or outcome["outcome"] != "ready" or not repository or values["repository"] != repository
+    if (outcome["outcome"] != "ready" or not repository or values["repository"] != repository
             or not SHA.fullmatch(head)
             or any(values[key] != outcome[key] for key in ("sha", "version"))
             or positive(values["draft-id"]) != outcome["draftId"] or values["last-tag"] != outcome["lastTag"]):
@@ -673,8 +667,8 @@ def main():
             raise ReleaseError("Python 3.12 or later is required")
         # A retry can carry state prepared by an earlier release revision.
         repository = os.environ.get("GITHUB_REPOSITORY", "")
-        if args.phase != "outcome" and is_works(repository):
-            raise ReleaseError("Works release withheld")
+        if args.phase != "outcome" and not valid_repository(repository):
+            raise ReleaseError("invalid repository identity")
         if args.phase == "rehearse":
             if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch" or os.environ.get("GITHUB_REF") != "refs/heads/main":
                 raise ReleaseError("Memories rehearsal requires workflow_dispatch on main")
@@ -754,8 +748,8 @@ def main():
             try:
                 state_path = os.environ.get("RELEASE_STATE", "")
                 directory = Path(state_path) if state_path else None
-                if is_works(repository):
-                    raise ReleaseError("Works release withheld")
+                if not valid_repository(repository):
+                    raise ReleaseError("invalid repository identity")
                 document = outcome_document(os.environ.get("GITHUB_SHA", ""), "failed")
                 failure_receipt = None
                 if directory:

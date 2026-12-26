@@ -84,7 +84,7 @@ class GuardTests(unittest.TestCase):
         self.assertFalse(case.sink)
 
     def test_enabled_noop_and_invalid_identities_fail(self):
-        for repo in ("", None, [], {}, 0, " / ", "..//repo", "owner/.", "a/b\n", release_state.WORKS_REPOSITORY):
+        for repo in ("", None, [], {}, 0, " / ", "..//repo", "owner/.", "a/b\n"):
             for publish, reason, mode in (("true", "", "create"), ("false", "no-version", "create"),
                                           ("false", "stale-draft-deleted", "complete")):
                 with self.subTest(repository=repo, reason=reason):
@@ -103,7 +103,7 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(1, release_publish.main())
             return Path(sink.call_args.args[0]["state"])
 
-    def test_outcome_phase_will_not_replay_works_success(self):
+    def test_outcome_phase_will_not_replay_invalid_repository_success(self):
         def refused(directory, repository):
             env = dict(RELEASE_STATE=str(directory), GITHUB_SHA=outcome.SELECTED_SHA,
                        GITHUB_REPOSITORY=repository, RELEASE_PREPARE_RESULT="success",
@@ -120,7 +120,7 @@ class GuardTests(unittest.TestCase):
             marker.write_text("untouched")
             link = Path(root) / "alias"
             link.symlink_to(unrelated)
-            for repository in (release_state.WORKS_REPOSITORY, "", "owner/."):
+            for repository in ("", "owner/."):
                 with self.subTest(repository=repository):
                     directory = self.publisher_directory()
                     doc = release_outcome.outcome_document(outcome.SELECTED_SHA, "published", "2.0.0")
@@ -138,7 +138,7 @@ class GuardTests(unittest.TestCase):
             directory.mkdir(mode=0o700)
             for path in original.iterdir():
                 (directory / path.name).write_bytes(path.read_bytes())
-            refused(directory, release_state.WORKS_REPOSITORY)
+            refused(directory, "owner/.")
             self.assertTrue((directory / "state.json").exists())
             directory.rename(Path(root) / "replacement")
 
@@ -174,12 +174,12 @@ class GuardTests(unittest.TestCase):
                                              json.loads((Path(root) / "outcome.json").read_bytes()))
                             self.assertFalse(directory.exists())
 
-    def test_build_refuses_independent_pack(self):
+    def test_build_requires_valid_works_custody_when_explicitly_supplied(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "payload"
-            with self.assertRaisesRegex(ValueError, "Works release withheld"):
+            with self.assertRaises(ValueError):
                 release_build.build_release(None, output, version="2.2.2", sha=outcome.SELECTED_SHA,
-                                            repository=release_state.WORKS_REPOSITORY)
+                                            repository=release_state.WORKS_REPOSITORY, works=object())
             self.assertFalse(output.exists())
 
     def test_group_signalled_before_wait_or_pid_reuse(self):
