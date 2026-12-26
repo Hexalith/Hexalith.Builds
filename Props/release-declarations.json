@@ -468,6 +468,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "a02a5e6c2213841ef1f0a573f3b69c5077c39bc9fcdb754b262c74f4bfb9d625"
   },
+  "parties/4.1.0": {
+    "repository": "Hexalith.Parties",
+    "version": "4.1.0",
+    "commit": "205316559c1527b1e679c745b4379cdee0a0856a",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "a02a5e6c2213841ef1f0a573f3b69c5077c39bc9fcdb754b262c74f4bfb9d625"
+  },
   "projects/2.1.0": {
     "repository": "Hexalith.Projects",
     "version": "2.1.0",
