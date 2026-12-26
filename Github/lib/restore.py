@@ -49,6 +49,7 @@ class Context:
     module_root: str = ""
     expected_source: str = ""
     cancelled: str = "false"
+    source_sha: str = ""
 
     def validate(self) -> str:
         """Reject forbidden invocations before any source/network operation."""
@@ -58,6 +59,8 @@ class Context:
                 or self.ref != "refs/heads/main" or self.drift != "true" or self.cancelled != "false"
                 or any(part in {".", ".."} for part in self.repository.split("/"))):
             raise RestoreError("ineligible restore invocation")
+        if self.source_sha and not state.SHA.fullmatch(self.source_sha):
+            raise RestoreError("invalid validated source commit identity")
         prefix = state.BUILDS_REPOSITORY + "/.github/workflows/ci.yml@"
         if (self.workflow_repository != state.BUILDS_REPOSITORY
                 or not self.workflow_ref.startswith(prefix)
@@ -242,6 +245,19 @@ def _preserved(before, after, protected):
             raise RestoreError("candidate changes a protected path: " + state.escaped(path))
 
 
+def _is_restore_child(git: Git, commit: str, expected_parent: str) -> bool:
+    """Whether commit is the bot's own single-parent restore commit on expected_parent."""
+    raw = git.run("cat-file", "commit", commit)
+    headers, separator, body = raw.partition(b"\n\n")
+    if not separator or body != COMMIT_MESSAGE.encode():
+        return False
+    lines = headers.decode("utf-8", "replace").splitlines()
+    parents = [line[7:] for line in lines if line.startswith("parent ")]
+    authors = [line[7:] for line in lines if line.startswith("author ")]
+    return (parents == [expected_parent] and len(authors) == 1
+            and authors[0].startswith("github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com> "))
+
+
 @dataclass(frozen=True)
 class Result:
     parent: str
@@ -287,11 +303,16 @@ def run(context: Context, token: str, *, transport: Transport | None = None,
                 report("restore: skipped entry " + str(index) + " " + state.escaped(entry.get("path", entry.get("pattern"))))
             if not selected_drift:
                 if not full_drift:
+                    if (context.source_sha and parent != context.source_sha
+                            and not _is_restore_child(git, parent, context.source_sha)):
+                        raise RestoreError("module main advanced past validated commit")
                     dispatch.send(context.repository, token)
                     report("restore: current main is clean; dispatched CI without a commit")
                     return Result(parent, accepted.delivered_sha, dispatched=True, skipped=tuple(skipped))
                 report("restore: unchanged; remaining ownership drift requires delivery")
                 return Result(parent, accepted.delivered_sha, skipped=tuple(skipped))
+            if context.source_sha and parent != context.source_sha:
+                raise RestoreError("module main advanced past validated commit")
             perimeter.apply(accepted.document, git, selected=selected, **arguments)
             candidate = git.snapshot("index")
             _preserved(actual, candidate, protected)
@@ -315,7 +336,7 @@ def main() -> int:
         workflow_ref=env.get("RESTORE_WORKFLOW_REF", ""), workflow_sha=env.get("RESTORE_WORKFLOW_SHA", ""),
         workflow_repository=env.get("RESTORE_WORKFLOW_REPOSITORY", ""),
         module_root=env.get("RESTORE_MODULE_ROOT", ""), expected_source=env.get("RESTORE_EXPECTED_SOURCE", ""),
-        cancelled=env.get("RESTORE_CANCELLED", ""))
+        cancelled=env.get("RESTORE_CANCELLED", ""), source_sha=env.get("RESTORE_SOURCE_SHA", ""))
     token = env.get("RESTORE_TOKEN", "")
     try:
         run(context, token)

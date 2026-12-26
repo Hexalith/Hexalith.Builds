@@ -80,7 +80,9 @@ class GuardTests(unittest.TestCase):
                 with self.assertRaisesRegex(state.ExpectedStateError, "Fix the product code"):
                     self.run_guard()
             self.assertEqual({"drift": "true"}, self.outputs)
-        self.assertEqual([], self.installations)
+        self.assertEqual(2, len(self.installations))
+        self.assertTrue(self.tool_calls)
+        self.assertTrue(all(call[0] == "commitlint" for call in self.tool_calls))
 
     def test_missing_expected_state_never_parses_config_or_authorizes_restore(self):
         self.delivered.command("branch", "-D", "delivered/Fixture")
@@ -264,6 +266,252 @@ class GuardTests(unittest.TestCase):
             self.run_guard(commit_range=(base, merged))
         self.approve(merged)
         self.run_guard(commit_range=(base, merged))
+
+    def test_multi_external_parent_merge_cannot_hide_protected_change_behind_earlier_parent(self):
+        self.actions()
+        b0 = self.workspace.command("rev-parse", "HEAD")
+        self.workspace.write(".devcontainer.json", '{"image":"good"}\n')
+        b1 = self.workspace.commit()
+        # Fast-forward-compatible merge [B0, B1] whose tree matches B0 (deletes .devcontainer.json relative to B1).
+        merged = self.workspace.command("commit-tree", f"{b0}^{{tree}}", "-p", b0, "-p", b1,
+                                        "-m", "fix: merge keeping earlier parent tree")
+        self.workspace.command("update-ref", "refs/heads/main", merged)
+        with self.assertRaisesRegex(state.ExpectedStateError, f"{merged}:.*\\.devcontainer\\.json"):
+            self.run_guard(ref=merged, event_name="push", event={"before": b1, "after": merged})
+        self.assertEqual({"drift": "false"}, self.outputs)
+        self.assertEqual([], self.installations)
+        # Octopus merge [B0, C1, C2] where B0 -> C1 -> C2 are all external and only the third parent holds a protected file.
+        self.workspace.command("checkout", "-q", "-f", "-B", "chain", b0)
+        self.workspace.command("clean", "-fdq")
+        self.workspace.write("product-chain.txt", "intermediate commit\n")
+        c1 = self.workspace.commit()
+        self.workspace.write(".GitHub/copilot-instructions.md", "case variant protected\n")
+        c2 = self.workspace.commit()
+        self.workspace.command("checkout", "-q", "-f", "main")
+        octopus = self.workspace.command("commit-tree", f"{b0}^{{tree}}", "-p", b0, "-p", c1, "-p", c2,
+                                         "-m", "fix: octopus merge dropping third-parent protected file")
+        with self.assertRaisesRegex(state.ExpectedStateError, f"{octopus}:.*\\.GitHub/copilot-instructions\\.md"):
+            self.run_guard(ref=octopus, commit_range=(c2, octopus))
+        self.approve(merged)
+        self.run_guard(ref=merged, event_name="push", event={"before": b1, "after": merged})
+        # Normal topic merge [T, B1] preserving B1's protected file passes without approval.
+        self.workspace.command("checkout", "-q", "-B", "clean-topic", b0)
+        self.workspace.write("product.txt", "topic work\n")
+        topic = self.workspace.commit()
+        self.workspace.command("merge", "--no-ff", "-m", "fix: merge mainline preserving devcontainer", b1)
+        clean_merge = self.workspace.command("rev-parse", "HEAD")
+        self.run_guard(ref=clean_merge, event_name="push", event={"before": b1, "after": clean_merge})
+
+    def test_internal_parent_merges_and_workflow_dispatch_merges_enforce_protected_ancestry(self):
+        self.actions()
+        b0 = self.workspace.command("rev-parse", "HEAD")
+        self.workspace.write(".devcontainer.json", '{"image":"approved"}\n')
+        b1 = self.workspace.commit()
+
+        # 2-commit internal-parent bypass [X, B0]: X inherits .devcontainer.json from B1, M takes B0's tree + X's product edit.
+        self.workspace.write("product.txt", "from x\n")
+        x = self.workspace.commit()
+        self.workspace.command("checkout", "-q", "-f", "-B", "drop-via-x-b0", b0)
+        self.workspace.command("clean", "-fdq")
+        self.workspace.write("product.txt", "from x\n")
+        self.workspace.command("add", "--all")
+        tree_drop = self.workspace.command("write-tree")
+        m_xb0 = self.workspace.command("commit-tree", tree_drop, "-p", x, "-p", b0,
+                                       "-m", "fix: merge dropping devcontainer via internal first parent")
+        for context in ({"event_name": "push", "event": {"before": b1, "after": m_xb0}},
+                        {"event_name": "pull_request", "event": {"pull_request": {
+                            "base": {"sha": b1}, "head": {"sha": m_xb0}, "title": "fix: merge"}}},
+                        {"commit_range": (b1, m_xb0)}):
+            with self.subTest(case="x-b0", context=context), self.assertRaisesRegex(
+                    state.ExpectedStateError, f"{m_xb0}:.*\\.devcontainer\\.json"):
+                self.run_guard(ref=m_xb0, **context)
+
+        # 3-commit all-internal-parent bypass [X2, Y]: X2 off B0 (no devcontainer), Y off B1 (has devcontainer), M drops devcontainer.
+        self.workspace.command("checkout", "-q", "-f", "-B", "branch-x2", b0)
+        self.workspace.command("clean", "-fdq")
+        self.workspace.write("a.txt", "a\n")
+        x2 = self.workspace.commit()
+        self.workspace.command("checkout", "-q", "-f", "-B", "branch-y", b1)
+        self.workspace.write("b.txt", "b\n")
+        y = self.workspace.commit()
+        self.workspace.command("checkout", "-q", "-f", "-B", "drop-via-xy", x2)
+        self.workspace.write("b.txt", "b\n")
+        self.workspace.command("add", "--all")
+        tree_xy = self.workspace.command("write-tree")
+        m_xy = self.workspace.command("commit-tree", tree_xy, "-p", x2, "-p", y,
+                                      "-m", "fix: merge dropping devcontainer via two internal parents")
+        for context in ({"event_name": "push", "event": {"before": b1, "after": m_xy}},
+                        {"commit_range": (b1, m_xy)}):
+            with self.subTest(case="x-y", context=context), self.assertRaisesRegex(
+                    state.ExpectedStateError, f"{m_xy}:.*\\.devcontainer\\.json"):
+                self.run_guard(ref=m_xy, **context)
+
+        # Normal GitHub merge [B1, T] on main passes both push and workflow_dispatch when T never touched protected files.
+        self.workspace.command("checkout", "-q", "-f", "-B", "main-merge", b1)
+        self.workspace.command("merge", "--no-ff", "-m", "fix: merge clean topic into main", x2)
+        m_b1_t = self.workspace.command("rev-parse", "HEAD")
+        self.run_guard(ref=m_b1_t, event_name="push", event={"before": b1, "after": m_b1_t})
+        self.run_guard(ref=m_b1_t, event_name="workflow_dispatch")
+
+        # workflow_dispatch still rejects [B1, U] taking U's unapproved protected edit,
+        # [B0, B1] taking B0's dropped protected file, and conflicting merges where both parents changed the path.
+        self.workspace.command("checkout", "-q", "-f", "-B", "malicious-u", b0)
+        self.workspace.command("clean", "-fdq")
+        self.workspace.write(".devcontainer.json", '{"image":"evil"}\n')
+        u = self.workspace.commit()
+        m_b1_u = self.workspace.command("commit-tree", f"{u}^{{tree}}", "-p", b1, "-p", u,
+                                        "-m", "fix: merge taking unapproved side devcontainer")
+        with self.assertRaisesRegex(state.ExpectedStateError, f"{m_b1_u}:.*\\.devcontainer\\.json"):
+            self.run_guard(ref=m_b1_u, event_name="workflow_dispatch")
+        m_b0_b1 = self.workspace.command("commit-tree", f"{b0}^{{tree}}", "-p", b0, "-p", b1,
+                                         "-m", "fix: merge dropping devcontainer to b0")
+        with self.assertRaisesRegex(state.ExpectedStateError, f"{m_b0_b1}:.*\\.devcontainer\\.json"):
+            self.run_guard(ref=m_b0_b1, event_name="workflow_dispatch")
+        m_conflict = self.workspace.command("commit-tree", f"{b1}^{{tree}}", "-p", b1, "-p", u,
+                                            "-m", "fix: resolve conflicting devcontainer edits")
+        with self.assertRaisesRegex(state.ExpectedStateError, f"{m_conflict}:.*\\.devcontainer\\.json"):
+            self.run_guard(ref=m_conflict, event_name="workflow_dispatch")
+
+    def test_case_variant_protected_paths_require_approval_and_allow_nonprotected_lookalikes(self):
+        self.actions()
+        for path in (".DevContainer.json", "agents.md", "CLAUDE.MD",
+                     ".DevContainer/devcontainer.json", ".DevContainer/setup/init.sh",
+                     ".GitHub/copilot-instructions.md", ".GITHUB/COPILOT-INSTRUCTIONS.MD",
+                     "agents.md/nested.txt"):
+            for action in ("add", "edit", "delete"):
+                with self.subTest(path=path, action=action):
+                    if action == "delete":
+                        (self.workspace.root / path).unlink()
+                    else:
+                        self.workspace.write(path, action)
+                    revision = self.workspace.commit()
+                    with self.assertRaisesRegex(state.ExpectedStateError, "maintainer approval"):
+                        self.run_guard()
+                    self.assertEqual("false", self.outputs["drift"])
+                    self.assertEqual([], self.installations)
+                    self.approve(revision)
+                    self.run_guard()
+                    self.installations.clear()
+        for allowed in ("docs/AGENTS.md", "AGENTS.md.bak", ".devcontainer-notes.md",
+                        ".github/copilot-instructions.md.example"):
+            self.workspace.write(allowed, "ordinary documentation")
+        self.workspace.commit()
+        self.run_guard()
+
+    def test_bundled_owned_drift_with_unapproved_protected_or_commit_violation_keeps_drift_false(self):
+        self.actions()
+        self.delivered.write("rendered/Fixture/.github/dependabot.yml", "version: 2\n")
+        self.delivered.write("rendered/Fixture.perimeter.json", json.dumps({
+            "schema": "hexalith.perimeter.v1",
+            "entries": [
+                {"kind": "whole", "path": ".github/hexalith-ci.json"},
+                {"kind": "whole", "path": ".github/dependabot.yml"},
+            ],
+        }))
+        self.delivered.commit()
+        self.delivered.command("branch", "-f", "delivered/Fixture", "HEAD")
+        self.workspace.write(".github/dependabot.yml", "version: 2\n")
+        base = self.workspace.commit()
+
+        # Single commit bundling owned drift + unapproved .devcontainer.json edit.
+        self.workspace.write(".github/dependabot.yml", "version: 99\n")
+        self.workspace.write(".devcontainer.json", '{"image":"evil:latest"}\n')
+        bundled = self.workspace.commit()
+        with self.assertRaisesRegex(state.ExpectedStateError, "maintainer approval") as raised:
+            self.run_guard(ref=bundled, event_name="push", event={"before": base, "after": bundled})
+        self.assertEqual({"drift": "false"}, self.outputs)
+        self.assertIn(".github/dependabot.yml", str(raised.exception))
+        self.assertEqual([], self.installations)
+
+        # Approved protected edit bundled with owned drift still allows drift=true.
+        self.approve(bundled)
+        with self.assertRaisesRegex(state.ExpectedStateError, "dependabot\\.yml"):
+            self.run_guard(ref=bundled, event_name="push", event={"before": base, "after": bundled})
+        self.assertEqual({"drift": "true"}, self.outputs)
+
+        # Multi-commit push range: earlier unapproved protected case variant + later owned drift.
+        self.workspace.command("reset", "--hard", base)
+        self.workspace.write(".DevContainer/devcontainer.json", '{"image":"evil"}\n')
+        first = self.workspace.commit()
+        self.workspace.write(".github/dependabot.yml", "version: 99\n")
+        second = self.workspace.commit()
+        with self.assertRaisesRegex(state.ExpectedStateError, f"{first}:.*\\.DevContainer/devcontainer\\.json"):
+            self.run_guard(ref=second, event_name="push", event={"before": base, "after": second})
+        self.assertEqual({"drift": "false"}, self.outputs)
+
+        # Multi-commit push range: earlier commit-policy failure + later owned drift.
+        self.workspace.command("reset", "--hard", base)
+        self.workspace.write("product.txt", "change\n")
+        self.workspace.command("add", "--all")
+        self.workspace.command("commit", "-qm", "docs: implement story 2.13")
+        bad_commit = self.workspace.command("rev-parse", "HEAD")
+        self.workspace.write(".github/dependabot.yml", "version: 99\n")
+        drift_commit = self.workspace.commit()
+
+        class PolicyTools(FixtureTools):
+            def lint_message(self, message, identity):
+                super().lint_message(message, identity)
+                if "story 2.13" in message:
+                    raise state.ExpectedStateError(f"{identity}: commitlint no-planning-id")
+
+        with self.assertRaisesRegex(state.ExpectedStateError, f"{bad_commit}: commitlint no-planning-id"):
+            guard.run(self.workspace.root, repository=REPOSITORY, ref=drift_commit, transport=self.transport,
+                      emit=self.outputs.update, event_name="push", event={"before": base, "after": drift_commit},
+                      tool_factory=lambda _dir: PolicyTools(self.tool_calls))
+        self.assertEqual({"drift": "false"}, self.outputs)
+
+    def test_isolated_marker_drift_emits_drift_true_while_foreign_edit_keeps_drift_false(self):
+        self.actions()
+        begin, end = state.perimeter_config.BEGIN, state.perimeter_config.END
+        self.delivered.write("rendered/Fixture/.github/dependabot.yml", "version: 2\n")
+        self.delivered.write("rendered/Fixture.perimeter.json", json.dumps({
+            "schema": "hexalith.perimeter.v1",
+            "entries": [
+                {"kind": "whole", "path": ".github/hexalith-ci.json"},
+                {"kind": "whole", "path": ".github/dependabot.yml"},
+                {"kind": "marker-block", "path": "AGENTS.md", "text": "owned policy v1"},
+            ],
+        }))
+        self.delivered.commit()
+        self.delivered.command("branch", "-f", "delivered/Fixture", "HEAD")
+        prefix = "foreign header\r\n"
+        suffix = "\r\n<!-- bmad:context -->\r\nlocal context  \r\n<!-- /bmad:context -->\r\n"
+        clean_agents = f"{prefix}{begin}\r\nowned policy v1\r\n{end}{suffix}"
+        self.workspace.write(".github/dependabot.yml", "version: 2\n")
+        self.workspace.write("AGENTS.md", clean_agents)
+        base = self.workspace.commit()
+
+        # Isolated owned-marker edit preserving all foreign bytes + CRLF emits drift=true.
+        self.workspace.write("AGENTS.md", f"{prefix}{begin}\r\ndrifted owned policy\r\n{end}{suffix}")
+        marker_only = self.workspace.commit()
+        with self.assertRaisesRegex(state.ExpectedStateError, "AGENTS\\.md"):
+            self.run_guard(ref=marker_only, event_name="push", event={"before": base, "after": marker_only})
+        self.assertEqual({"drift": "true"}, self.outputs)
+
+        # Foreign-byte edit bundled with marker drift emits drift=false.
+        self.workspace.command("reset", "--hard", base)
+        self.workspace.write("AGENTS.md", f"{prefix}{begin}\r\ndrifted owned policy\r\n{end}{suffix.replace('local context  ', 'tampered context')}")
+        tampered = self.workspace.commit()
+        with self.assertRaisesRegex(state.ExpectedStateError, "maintainer approval"):
+            self.run_guard(ref=tampered, event_name="push", event={"before": base, "after": tampered})
+        self.assertEqual({"drift": "false"}, self.outputs)
+
+        # Foreign-byte edit in AGENTS.md with clean markers bundled with dependabot drift emits drift=false.
+        self.workspace.command("reset", "--hard", base)
+        self.workspace.write("AGENTS.md", "tampered header\r\n" + clean_agents[len(prefix):])
+        self.workspace.write(".github/dependabot.yml", "version: 99\n")
+        foreign_plus_drift = self.workspace.commit()
+        with self.assertRaisesRegex(state.ExpectedStateError, "maintainer approval"):
+            self.run_guard(ref=foreign_plus_drift, event_name="push", event={"before": base, "after": foreign_plus_drift})
+        self.assertEqual({"drift": "false"}, self.outputs)
+
+        # Deleting AGENTS.md emits drift=false.
+        self.workspace.command("reset", "--hard", base)
+        (self.workspace.root / "AGENTS.md").unlink()
+        deleted = self.workspace.commit()
+        with self.assertRaisesRegex(state.ExpectedStateError, "maintainer approval"):
+            self.run_guard(ref=deleted, event_name="push", event={"before": base, "after": deleted})
+        self.assertEqual({"drift": "false"}, self.outputs)
 
     def test_explicit_local_range_ignores_unrelated_inherited_event_files(self):
         self.actions()

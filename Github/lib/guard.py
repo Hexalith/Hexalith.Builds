@@ -26,24 +26,148 @@ def outputs(values):
                 stream.write(f"{key}={value}\n")
 
 
-def check_protected_changes(git, commits, approved_revisions):
-    """Check each change, including deletions, renames and merge resolutions."""
-    paths = ("AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md", ".devcontainer.json", ".devcontainer")
+PROTECTED_PATHS = (
+    "agents.md",
+    "claude.md",
+    ".github/copilot-instructions.md",
+    ".devcontainer.json",
+    ".devcontainer",
+)
+
+
+def _is_protected_path(path: str) -> bool:
+    folded = path.casefold()
+    return any(folded == target or folded.startswith(target + "/") for target in PROTECTED_PATHS)
+
+
+def _tree_entry(git, commit: str, path: str) -> tuple[str, str, str] | None:
+    record = git.run("ls-tree", "--full-tree", "-z", commit, "--", path)
+    if not record:
+        return None
+    header, _, _ = record.partition(b"\0")[0].partition(b"\t")
+    mode, kind, oid = header.decode("ascii").split()
+    return mode, kind, oid
+
+
+def _tree_item(git, commit: str, path: str) -> tuple[str, str] | None:
+    entry = _tree_entry(git, commit, path)
+    return (entry[0], entry[2]) if entry is not None and entry[1] == "blob" else None
+
+
+def _bounded_blob(git, oid: str) -> bytes | None:
+    size = int(git.run("cat-file", "-s", oid).strip())
+    if size > expected_state.MAX_DOCUMENT_BYTES:
+        return None
+    data = git.run("cat-file", "blob", oid)
+    return data if len(data) <= expected_state.MAX_DOCUMENT_BYTES else None
+
+
+def _split_marker_block(text: str) -> tuple[str, str] | None:
+    begin = expected_state.perimeter_config.BEGIN
+    end = expected_state.perimeter_config.END
+    begin_count, end_count = text.count(begin), text.count(end)
+    if begin_count == 0 and end_count == 0:
+        return None
+    if begin_count != 1 or end_count != 1 or text.index(begin) >= text.index(end):
+        raise expected_state.perimeter.PerimeterError("malformed marker block")
+    start, stop = text.index(begin), text.index(end) + len(end)
+    return text[:start], text[stop:]
+
+
+def _marker_only_change(git, before: str | None, revision: str, path: str) -> bool:
+    """Whether a diff on an owned marker-block file leaves all foreign bytes identical."""
+    if before is None:
+        return False
+    old_item = _tree_item(git, before, path)
+    new_item = _tree_item(git, revision, path)
+    if old_item is None or new_item is None:
+        return False
+    old_mode, old_oid = old_item
+    new_mode, new_oid = new_item
+    if old_mode != new_mode or old_mode not in {"100644", "100755"}:
+        return False
+    old_blob = _bounded_blob(git, old_oid)
+    new_blob = _bounded_blob(git, new_oid)
+    if old_blob is None or new_blob is None:
+        return False
+    try:
+        old_text = old_blob.decode("utf-8")
+        new_text = new_blob.decode("utf-8")
+        old_parts = _split_marker_block(old_text)
+        new_parts = _split_marker_block(new_text)
+    except (UnicodeError, expected_state.perimeter.PerimeterError):
+        return False
+    if old_parts is None:
+        return new_parts is not None and new_parts[0] == old_text and new_parts[1] in {"", "\n", "\r\n"}
+    if new_parts is None:
+        return old_parts[0] == new_text and old_parts[1] in {"", "\n", "\r\n"}
+    return old_parts == new_parts
+
+
+def _stale_merge_parent(git, revision: str, before: str, keepers: list[str], path: str,
+                        *, drifted_markers=frozenset()) -> bool:
+    """Whether `before` never changed `path` since diverging from a preserved `keeper`."""
+    before_entry = _tree_entry(git, before, path)
+    revision_entry = _tree_entry(git, revision, path)
+    for keeper in keepers:
+        if keeper == before:
+            continue
+        keeper_entry = _tree_entry(git, keeper, path)
+        preserved = (revision_entry == keeper_entry
+                     or (path in drifted_markers and _marker_only_change(git, keeper, revision, path)))
+        if not preserved:
+            continue
+        merge_bases = git.run("merge-base", "--all", before, keeper, check=False).decode("ascii").split()
+        if merge_bases and all(_tree_entry(git, base, path) == before_entry for base in merge_bases):
+            return True
+    return False
+
+
+def check_protected_changes(git, commits, approved_revisions, *, drifted_markers=frozenset(),
+                            single_commit_dispatch: bool = False):
+    """Check each change, including deletions, renames, case variants and merges."""
     selected = set(commits)
     for revision in commits:
         if revision in approved_revisions:
             continue
         parents = git.run("show", "-s", "--format=%P", revision).decode("ascii").split()
-        # A topic can merge the event base as its second parent. Compare
-        # against that base, so keeping a stale topic file is also a change.
-        base = next((parent for parent in parents if parent not in selected), None)
-        before = [base] if base else parents[:1]
-        changed = git.run("diff-tree", "--root", "--no-commit-id", "--no-renames", "-r",
-                          "--name-only", "-z", *before, revision, "--", *paths)
-        if changed:
-            path = changed.partition(b"\0")[0].decode("utf-8", "backslashreplace")
-            raise expected_state.ExpectedStateError(
-                f"{revision}: {path} requires maintainer approval in the accepted CiCd delivery")
+        # Compare a merge against every parent so neither external nor internal
+        # parents can hide a protected deletion or edit. Exempt a parent only
+        # when it stayed identical to every merge-base with a preserved keeper.
+        if len(parents) < 2:
+            keepers: list[str] = []
+        elif single_commit_dispatch:
+            keepers = parents[:1]
+        else:
+            keepers = [parent for parent in parents if parent not in selected]
+        for before in (parents if parents else [None]):
+            arguments = [before, revision] if before is not None else [revision]
+            changed = git.run("diff-tree", "--root", "--no-commit-id", "--no-renames", "-r",
+                              "--name-only", "-z", *arguments, "--")
+            for raw_path in changed.split(b"\0"):
+                if not raw_path:
+                    continue
+                try:
+                    path = raw_path.decode("utf-8")
+                    utf8_ok = True
+                except UnicodeError:
+                    path = raw_path.decode("utf-8", "backslashreplace")
+                    utf8_ok = False
+                if not _is_protected_path(path):
+                    continue
+                if utf8_ok and path in drifted_markers and _marker_only_change(git, before, revision, path):
+                    continue
+                if utf8_ok and before is not None and keepers and _stale_merge_parent(
+                        git, revision, before, keepers, path, drifted_markers=drifted_markers):
+                    continue
+                raise expected_state.ExpectedStateError(
+                    f"{revision}: {path} requires maintainer approval in the accepted CiCd delivery")
+
+
+def _load_event_payload(event_path: str, event, commit_range) -> dict:
+    if commit_range is not None:
+        return {}
+    return guard_commitlint.load_event(event_path) if event_path else ({} if event is None else event)
 
 
 def run(workspace: str | Path, *, repository: str, module_root: str = "",
@@ -59,8 +183,30 @@ def run(workspace: str | Path, *, repository: str, module_root: str = "",
     comparison = expected_state.compare_repository(git, repository=repository, ref=frozen_head,
         module_root=module_root, expected_source=expected_source, transport=transport)
     if comparison is not None:
-        emit({"drift": str(bool(comparison.drift)).lower()})
-        comparison.require_clean()
+        if comparison.drift:
+            # Never authorize automated restore when the evaluated commit range
+            # has an unapproved protected change, a commit-policy violation, or
+            # an invalid event range.
+            try:
+                payload = _load_event_payload(event_path, event, commit_range)
+                commits, title = guard_commitlint.select(git, event_name=event_name, event=payload,
+                                                         frozen_head=frozen_head, commit_range=commit_range)
+                if not module_root:
+                    drifted_markers = frozenset(
+                        item.path for item in comparison.drift if item.kind == "marker-block"
+                    )
+                    check_protected_changes(git, commits, comparison.approved_revisions,
+                                            drifted_markers=drifted_markers,
+                                            single_commit_dispatch=(commit_range is None and event_name == "workflow_dispatch"))
+                if commits or title is not None:
+                    with tempfile.TemporaryDirectory(prefix="hexalith-guard-tools-") as directory:
+                        tools = tool_factory(Path(directory))
+                        guard_commitlint.lint(git, tools, event_name=event_name, event=payload,
+                                              frozen_head=frozen_head, commit_range=commit_range)
+            except expected_state.ExpectedStateError as error:
+                raise expected_state.ExpectedStateError(*comparison.report, *error.diagnostics) from error
+            emit({"drift": "true"})
+            comparison.require_clean()
         actual, workspace_snapshot = comparison.actual, comparison.workspace
     else:
         actual = workspace_snapshot = expected_state.tree_snapshot(git, frozen_head)
@@ -77,15 +223,14 @@ def run(workspace: str | Path, *, repository: str, module_root: str = "",
     if missing:
         raise expected_state.ExpectedStateError(*missing)
     if comparison is not None:
-        payload = {}
-        if commit_range is None:
-            payload = guard_commitlint.load_event(event_path) if event_path else ({} if event is None else event)
+        payload = _load_event_payload(event_path, event, commit_range)
         # Validate event endpoints before a network install. A malformed event
         # never silently becomes dispatch/HEAD or a one-commit range.
         commits, _ = guard_commitlint.select(git, event_name=event_name, event=payload,
                                              frozen_head=frozen_head, commit_range=commit_range)
         if not module_root:
-            check_protected_changes(git, commits, comparison.approved_revisions)
+            check_protected_changes(git, commits, comparison.approved_revisions,
+                                    single_commit_dispatch=(commit_range is None and event_name == "workflow_dispatch"))
         audit_lint.lint(actual)
         with tempfile.TemporaryDirectory(prefix="hexalith-guard-tools-") as directory:
             tools = tool_factory(Path(directory))

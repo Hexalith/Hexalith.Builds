@@ -697,8 +697,11 @@ literal text matching can report false positives and obfuscation remains outside
 this lint's scope. Release's existing real NuGet audit remains authoritative.
 
 The guard installs only its action-sourced exact CLI/preset 21.3.0 and js-yaml
-5.5.0 manifests/lock in a private temporary directory after ownership succeeds,
-using `npm ci --ignore-scripts` followed by `npm audit signatures`. Parser and
+5.5.0 manifests/lock in a private temporary directory after clean ownership (for
+action YAML and commit policy) and before emitting `drift=true` on owned drift
+when commits or a pull request title exist (for commit policy only, without
+parsing CI configuration or action YAML), using `npm ci --ignore-scripts`
+followed by `npm audit signatures`. Parser and
 commitlint share that installation. A sanitized process environment and explicit
 action-sourced `--config` prevent module npm configuration, hooks, plugins or
 Node injection from steering policy. Runtime policy is stdlib Python; YAML is
@@ -721,8 +724,11 @@ Owned differences print deterministic escaped diagnostics and
 `CI/CD is owned by Hexalith.CiCd. Fix the product code, not the pipeline.`
 Missing branches, malformed perimeters, unreadable expected blobs or failed tag
 resolution fail closed before config parsing. The guard's internal `drift`
-output is `true` only for completed perimeter comparisons with owned drift;
-missing expected state, unavailable actions and lint-only failures emit `false`. The CI job keeps
+output is `true` only for completed perimeter comparisons with owned drift whose
+evaluated commit range has no unapproved non-marker protected changes,
+commit-policy violations, or invalid event endpoints; missing expected state,
+unavailable actions, bundled policy violations and lint-only failures emit
+`false`. The CI job keeps
 that internal flag for the isolated restore job, without adding a public workflow
 output or CI-job write permission. Lint failures stop prepare, SDK, build, tests and
 hooks. The retired Builds commitlint caller is replaced by this sample guard;
@@ -741,7 +747,11 @@ using a fresh bare repository and private index without executing module code.
 It protects every workflow path/mode, permits Builds gitlink/section repair only
 at the verified running tag, and additionally requires matching workflows to
 repair CI configuration. It pushes at most one ordinary repair commit and then
-dispatches `ci.yml` on `main`. Rejected pushes stop without retry. A dispatch
+dispatches `ci.yml` on `main`. When `RESTORE_SOURCE_SHA` (wired to `github.sha`
+in `ci.yml`) is supplied, restore refuses to push a repair or dispatch CI if
+live `main` has advanced past that validated commit, permitting dispatch-only
+recovery only at that commit or its own single-parent bot restore child.
+Rejected pushes stop without retry. A dispatch
 failure preserves the pushed repair; already-clean main supports dispatch-only
 recovery, while excluded-only drift waits for delivery. Guard failure remains
 visible in the original run. The

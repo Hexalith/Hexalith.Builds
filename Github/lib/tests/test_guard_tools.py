@@ -218,3 +218,65 @@ class RealPinnedToolsTests(unittest.TestCase):
             input="fix: subject\n\nskip-checks: false\n", text=True, capture_output=True)
         self.assertNotEqual(0, result.returncode)
         self.assertIn("no-skip-ci", result.stdout)
+
+    def test_real_commitlint_blocks_drift_true_for_bundled_commit_policy_violations(self):
+        from test_expected_state import LocalTransport, REPOSITORY
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = Repository(root / "workspace")
+            delivered = Repository(root / "delivered")
+            builds = Repository(root / "builds")
+            builds.write("data", "trusted")
+            builds.commit()
+            config = json.dumps(configuration(solution="none"))
+            workspace.write(".github/hexalith-ci.json", config)
+            workspace.write(".github/dependabot.yml", "version: 2\n")
+            base = workspace.commit()
+            delivered.write("rendered/Fixture/.github/hexalith-ci.json", config)
+            delivered.write("rendered/Fixture/.github/dependabot.yml", "version: 2\n")
+            delivered.write("rendered/Fixture.perimeter.json", json.dumps({
+                "schema": "hexalith.perimeter.v1",
+                "entries": [
+                    {"kind": "whole", "path": ".github/hexalith-ci.json"},
+                    {"kind": "whole", "path": ".github/dependabot.yml"},
+                ],
+            }))
+            delivered.commit()
+            delivered.command("branch", "delivered/Fixture")
+            transport = LocalTransport(delivered, builds)
+
+            for label, messages, expected_rule in (
+                ("single-planning-id", ["docs: implement story 2.13 bypass"], "no-planning-id"),
+                ("multi-commit-planning-id", ["fix(epic-2): early violation", "fix: later dependabot drift"], "no-planning-id"),
+                ("bundled-skip-ci", ["fix: dependabot drift\n\n[skip ci]"], "no-skip-ci"),
+                ("bundled-invalid-type", ["chore: dependabot drift"], "type-enum"),
+            ):
+                with self.subTest(label=label):
+                    workspace.command("reset", "--hard", base)
+                    for index, message in enumerate(messages):
+                        if index == len(messages) - 1:
+                            workspace.write(".github/dependabot.yml", "version: 99\n")
+                        else:
+                            workspace.write("product.txt", message)
+                        workspace.command("add", "--all")
+                        workspace.command("commit", "-qm", message)
+                    head = workspace.command("rev-parse", "HEAD")
+                    outputs = {}
+                    with self.assertRaisesRegex(state.ExpectedStateError, expected_rule):
+                        guard.run(workspace.root, repository=REPOSITORY, ref=head, transport=transport,
+                                  emit=outputs.update, event_name="push", event={"before": base, "after": head},
+                                  tool_factory=lambda _directory: self.tools)
+                    self.assertEqual({"drift": "false"}, outputs)
+
+            # Control: clean conventional commit with dependabot drift emits drift=true.
+            workspace.command("reset", "--hard", base)
+            workspace.write(".github/dependabot.yml", "version: 99\n")
+            workspace.command("add", "--all")
+            workspace.command("commit", "-qm", "fix: clean conventional commit")
+            head = workspace.command("rev-parse", "HEAD")
+            outputs = {}
+            with self.assertRaisesRegex(state.ExpectedStateError, "dependabot\\.yml"):
+                guard.run(workspace.root, repository=REPOSITORY, ref=head, transport=transport,
+                          emit=outputs.update, event_name="push", event={"before": base, "after": head},
+                          tool_factory=lambda _directory: self.tools)
+            self.assertEqual({"drift": "true"}, outputs)
