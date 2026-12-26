@@ -230,4 +230,5 @@ jobs:
           RESTORE_WORKFLOW_REF: ${{ job.workflow_ref }}
           RESTORE_WORKFLOW_SHA: ${{ job.workflow_sha }}
           RESTORE_WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          RESTORE_SOURCE_SHA: ${{ github.sha }}
           RESTORE_TOKEN: ${{ github.token }}

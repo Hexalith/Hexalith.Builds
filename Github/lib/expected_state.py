@@ -324,7 +324,7 @@ def compare_repository(actual: perimeter.Git, *, repository: str, ref: str = "HE
                 accepted.rendered_root, accepted.delivered_sha,
                 _report(drift, actual_snapshot, accepted.expected, accepted.document,
                         accepted.rendered_root, accepted.builds),
-                frozenset() if module_root or drift else approved_revisions(accepted.expected, repository))
+                frozenset() if module_root else approved_revisions(accepted.expected, repository))
     except ExpectedStateError:
         raise
     except (perimeter.PerimeterError, perimeter_config.ConfigError, OSError, UnicodeError) as error:

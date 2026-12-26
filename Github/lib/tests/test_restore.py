@@ -176,6 +176,97 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(accepted, rerun().delivered_sha)
         self.assertEqual([repaired], self.transport.pushes)
 
+    def test_guard_to_restore_contract_blocks_bundled_violations_and_preserves_isolated_marker_repair(self):
+        config = json.dumps(configuration(solution="none"))
+        self.delivered.write("rendered/Fixture/.github/hexalith-ci.json", config)
+        self.publish()
+        self.module.write(".github/hexalith-ci.json", config)
+        begin, end = R.perimeter.config.BEGIN, R.perimeter.config.END
+        marker_text = next(entry["text"] for entry in self.document["entries"]
+                           if entry["kind"] == "marker-block" and entry["path"] == "AGENTS.md")
+        prefix = b"foreign header\r\n"
+        suffix = b"\r\n<!-- bmad:context -->\r\nlocal instructions  \r\n<!-- /bmad:context -->\r\n"
+        clean_agents = prefix + f"{begin}\r\n{marker_text}\r\n{end}".encode() + suffix
+        self.module.write("AGENTS.md", clean_agents)
+        base = self.module.commit()
+
+        # Bundled violation: owned drift + unapproved .devcontainer.json keeps drift=false and blocks restore.
+        self.module.write(".github/dependabot.yml", "version: 99\n")
+        self.module.write(".devcontainer.json", '{"image":"evil:latest"}\n')
+        bundled = self.module.commit()
+        outputs = {}
+        with self.assertRaisesRegex(R.state.ExpectedStateError, "maintainer approval"):
+            guard.run(self.module.root, repository="Example/Fixture", ref=bundled,
+                      transport=self.transport, emit=outputs.update,
+                      event_name="push", event={"before": base, "after": bundled},
+                      tool_factory=lambda _: unittest.mock.Mock())
+        self.assertEqual({"drift": "false"}, outputs)
+        with self.assertRaisesRegex(R.RestoreError, "ineligible restore invocation"):
+            self.invoke(drift=outputs["drift"], source_sha=bundled)
+        self.assertEqual([], self.transport.pushes)
+        self.assertEqual([], self.dispatch.calls)
+
+        # Isolated marker drift: guard emits drift=true, restore preserves foreign bytes + CRLF,
+        # and the repaired commit still requires maintainer approval before passing workflow_dispatch CI.
+        self.module.command("reset", "--hard", base)
+        self.module.write("AGENTS.md", prefix + f"{begin}\r\ndrifted owned text\r\n{end}".encode() + suffix)
+        drifted = self.module.commit()
+        outputs.clear()
+        with self.assertRaisesRegex(R.state.ExpectedStateError, "AGENTS\\.md"):
+            guard.run(self.module.root, repository="Example/Fixture", ref=drifted,
+                      transport=self.transport, emit=outputs.update,
+                      event_name="push", event={"before": base, "after": drifted},
+                      tool_factory=lambda _: unittest.mock.Mock())
+        self.assertEqual({"drift": "true"}, outputs)
+        repaired = self.invoke(drift=outputs["drift"], source_sha=drifted).commit
+        repaired_bytes = self.snapshot().read("AGENTS.md")
+        self.assertTrue(repaired_bytes.startswith(prefix))
+        self.assertTrue(repaired_bytes.endswith(suffix))
+        self.assertIn(marker_text.encode(), repaired_bytes)
+        with self.assertRaisesRegex(R.state.ExpectedStateError, "maintainer approval"):
+            guard.run(self.module.root, repository="Example/Fixture", ref=repaired,
+                      transport=self.transport, emit=lambda _: None,
+                      event_name="workflow_dispatch", tool_factory=lambda _: unittest.mock.Mock())
+        self.delivered.write("policies/maintainer-approvals/Fixture.json", json.dumps({
+            "repository": "Example/Fixture", "approvals": {repaired: "reviewer"}}))
+        accepted = self.publish()
+        self.assertEqual(accepted, guard.run(self.module.root, repository="Example/Fixture", ref=repaired,
+                         transport=self.transport, emit=lambda _: None,
+                         event_name="workflow_dispatch", tool_factory=lambda _: unittest.mock.Mock()).delivered_sha)
+
+    def test_source_sha_blocks_stale_restore_and_allows_bot_child_dispatch_recovery(self):
+        self.module.write("AGENTS.md", "repair")
+        validated = self.module.commit()
+        with self.assertRaisesRegex(R.RestoreError, "validated source commit"):
+            self.invoke(source_sha="HEAD")
+        self.assertEqual([], self.transport.calls)
+
+        # Concurrent push after validated commit blocks repair and dispatch.
+        self.module.write(".devcontainer.json", '{"image":"unvalidated"}\n')
+        self.module.commit()
+        with self.assertRaisesRegex(R.RestoreError, "advanced past validated commit"):
+            self.invoke(source_sha=validated)
+        self.assertEqual([], self.transport.pushes)
+        self.assertEqual([], self.dispatch.calls)
+
+        # Dispatch-only recovery still works when main is the bot's own restore child of source_sha.
+        self.module.command("reset", "--hard", validated)
+        self.dispatch.failure = R.RestoreError("controlled dispatch unavailable")
+        with self.assertRaisesRegex(R.RestoreError, "dispatch unavailable"):
+            self.invoke(source_sha=validated)
+        repaired = self.module.command("rev-parse", "main")
+        self.dispatch.failure = None
+        result = self.invoke(source_sha=validated)
+        self.assertEqual("", result.commit)
+        self.assertTrue(result.dispatched)
+        self.assertEqual(repaired, self.module.command("rev-parse", "main"))
+
+        # Clean main commit that is not the bot's restore child of source_sha refuses dispatch recovery.
+        self.module.write("product.txt", "unrelated clean commit\n")
+        self.module.commit()
+        with self.assertRaisesRegex(R.RestoreError, "advanced past validated commit"):
+            self.invoke(source_sha=validated)
+
     def test_missing_and_malformed_partial_files_are_recreated_with_owned_content(self):
         (self.module.root / 'CLAUDE.md').unlink()
         self.module.write('.claude/settings.json', 'malformed JSON')

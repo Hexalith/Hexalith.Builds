@@ -2,7 +2,7 @@ name: Guard owned CI/CD content
 description: Compare committed ownership, then lint custom actions, audit controls and commit policy.
 outputs:
   drift:
-    description: Internal perimeter drift flag; unavailable expected state and missing actions report false.
+    description: Internal perimeter drift flag; unavailable expected state, missing actions, invalid events and bundled policy violations report false.
     value: ${{ steps.guard.outputs.drift }}
 runs:
   using: composite

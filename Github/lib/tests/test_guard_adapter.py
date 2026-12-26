@@ -169,7 +169,9 @@ raise SystemExit(subprocess.call([{REAL_GIT!r},*args]))
         result, values = self.invoke()
         self.assertEqual(1, result.returncode)
         self.assertEqual({"drift": "true"}, values)
-        self.assertEqual([], self.tools())
+        # Commit policy is verified before authorizing restore, while action YAML and CI config are untouched.
+        self.assertFalse(any(call["tool"] == "node" and call["args"][0].endswith("js-yaml.mjs") for call in self.tools()))
+        self.assertTrue(any(call["tool"] == "node" and call["args"][0].endswith("cli.js") for call in self.tools()))
         self.assertIn(OWNERSHIP, result.stderr + result.stdout)
         self.assertIn(".github/hexalith-ci.json", result.stderr + result.stdout)
         self.assertNotIn("unsupported schema", result.stderr + result.stdout)
@@ -359,14 +361,14 @@ raise SystemExit(subprocess.call([{REAL_GIT!r},*args]))
                 self.assertNotIn("private-tool-error", result.stdout + result.stderr)
                 self.assertNotIn("\x1b", result.stdout + result.stderr)
 
-    def test_owned_drift_precedes_malformed_event_and_never_installs_npm_tools(self):
+    def test_owned_drift_with_malformed_event_keeps_drift_false_and_never_installs_npm_tools(self):
         self.write(self.workspace, ".github/hexalith-ci.json", "owned malformed configuration")
         self.commit(self.workspace)
         result, values = self.invoke(event_name="pull_request", event={"pull_request": {"head": {"sha": "bad"}}})
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        self.assertEqual("true", values["drift"])
+        self.assertEqual("false", values["drift"])
         self.assertIn(".github/hexalith-ci.json", result.stderr)
-        self.assertNotIn("endpoint", result.stderr)
+        self.assertIn("pull_request: missing base/head context", result.stderr)
         self.assertEqual([], self.tools())
 
 

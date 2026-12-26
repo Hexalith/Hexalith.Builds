@@ -32,7 +32,7 @@ class RestoreAdapterTests(unittest.TestCase):
         self.parent = self.fixture.module.commit()
         self.context = {
             'github': {'repository': 'Example/Fixture', 'event_name': 'push', 'ref': 'refs/heads/main',
-                       'token': 'secret-marker'},
+                       'sha': self.parent, 'token': 'secret-marker'},
             'inputs': {'module-root': '', 'expected-source': ''},
             'needs': {'ci': {'result': 'failure', 'outputs': {'drift': 'true',
                 'expected-sha': 'untrusted', 'module-root': '/untrusted', 'tag': 'v99.0.0',
@@ -157,6 +157,16 @@ raise SystemExit(module.main())
         self.assertNotEqual(0, processes[0].returncode)
         self.assertIn('workflow identity', processes[0].stderr)
         self.assertEqual([], self.operations())
+        self.assertFalse(self.dispatches.exists())
+
+    def test_restore_refuses_when_main_advances_past_github_sha(self):
+        self.fixture.module.write('.devcontainer.json', '{"image":"unvalidated"}\n')
+        advanced = self.fixture.module.commit()
+        enabled, processes = self.invoke()
+        self.assertTrue(enabled)
+        self.assertNotEqual(0, processes[0].returncode)
+        self.assertIn('advanced past validated commit', processes[0].stderr)
+        self.assertEqual(advanced, self.fixture.module.command('rev-parse', 'main'))
         self.assertFalse(self.dispatches.exists())
 
     def test_permission_union_keeps_ci_hooks_and_windows_read_only(self):
