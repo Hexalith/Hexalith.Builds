@@ -335,6 +335,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "bd3c5a501e95813c8fef795c6fd1e6d3bc12f9326b50012a0b2e22ce2008efbe"
   },
+  "folders/2.7.5": {
+    "repository": "Hexalith.Folders",
+    "version": "2.7.5",
+    "commit": "cda8b6ce1286ab134f50ded9f770979f3e781dd3",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "bd3c5a501e95813c8fef795c6fd1e6d3bc12f9326b50012a0b2e22ce2008efbe"
+  },
   "mcpcli/3.0.0": {
     "repository": "Hexalith.McpCli",
     "version": "3.0.0",
@@ -405,6 +412,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "79556a3d886e450cf8e7c8fedbf09e51300e8f9aa56e1cb7baedbd82a0037219"
   },
+  "mcpcli/6.0.5": {
+    "repository": "Hexalith.McpCli",
+    "version": "6.0.5",
+    "commit": "417a214c77e9cdee44260d1cbd2ca2bca0c61123",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "79556a3d886e450cf8e7c8fedbf09e51300e8f9aa56e1cb7baedbd82a0037219"
+  },
   "memories/4.1.0": {
     "repository": "Hexalith.Memories",
     "version": "4.1.0",
@@ -454,6 +468,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "56f6dc8134d3f7cea06910e923a4736a450e00241e8e4a565ac9226897881840"
   },
+  "memories/4.4.0": {
+    "repository": "Hexalith.Memories",
+    "version": "4.4.0",
+    "commit": "81860016d75228720fe197b6ba430e92a98f2a6c",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "68e0bcec9ee9d57cb60745ed613297f7a2f78ff8697997c353cbfbde15860b65"
+  },
   "parties/3.1.1": {
     "repository": "Hexalith.Parties",
     "version": "3.1.1",
@@ -486,6 +507,13 @@
     "repository": "Hexalith.Parties",
     "version": "4.1.0",
     "commit": "205316559c1527b1e679c745b4379cdee0a0856a",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "a02a5e6c2213841ef1f0a573f3b69c5077c39bc9fcdb754b262c74f4bfb9d625"
+  },
+  "parties/4.2.0": {
+    "repository": "Hexalith.Parties",
+    "version": "4.2.0",
+    "commit": "b4aa462828315a977c35206c11f5bfb3082d79bd",
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "a02a5e6c2213841ef1f0a573f3b69c5077c39bc9fcdb754b262c74f4bfb9d625"
   },
