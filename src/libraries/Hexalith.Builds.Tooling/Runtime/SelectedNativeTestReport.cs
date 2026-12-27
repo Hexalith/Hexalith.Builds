@@ -28,8 +28,9 @@ internal static class SelectedNativeTestReport
     /// <param name="workspace">The owned workspace.</param>
     /// <param name="secrets">The exact handoff values that cannot be retained.</param>
     /// <param name="cancellationToken">The shared stopping and diagnostic bound.</param>
+    /// <param name="memoriesEntry">The measured candidate entry, only for the dedicated suite.</param>
     /// <returns>Only inspectable, sanitized bytes, including safe failed reports.</returns>
-    internal static async Task<(NativeTestReportLoadResult Report, byte[]? Bytes)> ReadAsync(string path, string workspace, IReadOnlyList<string> secrets, CancellationToken cancellationToken)
+    internal static async Task<(NativeTestReportLoadResult Report, byte[]? Bytes)> ReadAsync(string path, string workspace, IReadOnlyList<string> secrets, CancellationToken cancellationToken, string? memoriesEntry = null)
     {
         bool mayUnlink = false;
         try
@@ -69,7 +70,7 @@ internal static class SelectedNativeTestReport
 
                     byte[] bytes = output.ToArray();
                     cancellationToken.ThrowIfCancellationRequested();
-                    (NativeTestReportLoadResult Report, byte[]? Bytes) inspected = Inspect(path, bytes, secrets);
+                    (NativeTestReportLoadResult Report, byte[]? Bytes) inspected = Inspect(path, bytes, secrets, memoriesEntry);
                     cancellationToken.ThrowIfCancellationRequested();
                     return inspected;
                 }
@@ -335,7 +336,7 @@ internal static class SelectedNativeTestReport
     [DllImport("libc", EntryPoint = "close", SetLastError = true)]
     private static extern int Close(int descriptor);
 
-    private static (NativeTestReportLoadResult Report, byte[]? Bytes) Inspect(string path, byte[] bytes, IReadOnlyList<string> secrets)
+    private static (NativeTestReportLoadResult Report, byte[]? Bytes) Inspect(string path, byte[] bytes, IReadOnlyList<string> secrets, string? memoriesEntry)
     {
         XDocument document;
         try
@@ -357,6 +358,11 @@ internal static class SelectedNativeTestReport
             .Any(value => secrets.Any(secret => value.Contains(secret, StringComparison.Ordinal)) || ManifestSecretDetector.ContainsSecret(value)))
         {
             return Refused("HXT008");
+        }
+
+        if (memoriesEntry is not null && !CandidatePolicy.MemoriesCandidate.HasRequiredResults(document, memoriesEntry))
+        {
+            return Refused("HXT002");
         }
 
         byte[]? sanitized = NativeTestReportRedactor.Redact(bytes);

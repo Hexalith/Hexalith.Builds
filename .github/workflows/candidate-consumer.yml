@@ -1,0 +1,196 @@
+name: Candidate package verification
+on:
+  workflow_call: {}
+permissions: {}
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the reusable workflow commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Hexalith/Hexalith.Builds
+          ref: ${{ job.workflow_sha }}
+          path: authority
+          persist-credentials: false
+          submodules: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: authority/global.json
+      - name: Checkout the GitHub event commit with direct references only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          persist-credentials: false
+          submodules: true
+      - name: Run isolated projects without Platform
+        env:
+          CANDIDATE_BUILDS_WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: /usr/bin/python3 -IB authority/Github/governed-provenance/candidate_consumer.py isolated
+
+  integration:
+    needs: isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write
+    steps:
+      - id: clock
+        run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - name: Checkout the reusable workflow commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Hexalith/Hexalith.Builds
+          ref: ${{ job.workflow_sha }}
+          path: authority
+          persist-credentials: false
+          submodules: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: authority/global.json
+      - name: Checkout the GitHub event commit with direct references only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          persist-credentials: false
+          submodules: true
+      - name: Authenticate the consumer and restore the enrolled tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_BUILDS_WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: /usr/bin/python3 -IB authority/Github/governed-provenance/candidate_consumer.py prepare
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate-request-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate-policy
+      - name: Install integration toolchain without starting services
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import json
+          import os
+          import re
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          builds = Path('authority')
+          root = ET.parse(builds / 'Props/Directory.Packages.props').getroot()
+          versions = {}
+          for key, element in [('CI_ASPIRE_VERSION', 'HexalithAspireAppHostSdkVersion'), ('CI_DAPR_CLI_VERSION', 'HexalithDaprCliVersion'), ('CI_DAPR_RUNTIME_VERSION', 'HexalithDaprRuntimeVersion')]:
+              node = root.find('.//' + element)
+              value = None if node is None or node.text is None else node.text.strip()
+              if not value or any(c not in '0123456789.-abcdefghijklmnopqrstuvwxyz' for c in value):
+                  raise ValueError('missing or invalid workflow-owned toolchain version: ' + element)
+              versions[key] = value
+          # Digests are pinned beside the catalog versions; a missing or malformed entry refuses before any download.
+          digests = json.loads((builds / 'Props/dapr-toolchain-sha256.json').read_text(encoding='utf-8'))
+          if digests.get('schema') != 'hexalith.builds.dapr-toolchain-sha256.v1':
+              raise ValueError('unsupported Dapr toolchain digest schema')
+          pinned = {
+              'CI_DAPR_CLI_SHA256': digests.get('cli', {}).get(versions['CI_DAPR_CLI_VERSION'], {}).get('dapr_linux_amd64.tar.gz'),
+              'CI_DAPRD_SHA256': digests.get('runtime', {}).get(versions['CI_DAPR_RUNTIME_VERSION'], {}).get('daprd_linux_amd64.tar.gz'),
+              'CI_PLACEMENT_SHA256': digests.get('runtime', {}).get(versions['CI_DAPR_RUNTIME_VERSION'], {}).get('placement_linux_amd64.tar.gz'),
+              'CI_SCHEDULER_SHA256': digests.get('runtime', {}).get(versions['CI_DAPR_RUNTIME_VERSION'], {}).get('scheduler_linux_amd64.tar.gz'),
+          }
+          for key, value in pinned.items():
+              if not isinstance(value, str) or re.fullmatch(r'[0-9a-f]{64}', value) is None:
+                  raise ValueError('missing or invalid pinned Dapr archive digest: ' + key)
+          with Path(os.environ['GITHUB_ENV']).open('a') as stream:
+              for key, value in {**versions, **pinned}.items():
+                  stream.write(key + '=' + value + '\n')
+          PYTHON
+      - name: Prepare integration binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/hexalith-ci-tools"
+          dapr_home="$RUNNER_TEMP/hexalith-ci-dapr"
+          mkdir -p "$tools" "$dapr_home/tools" "$dapr_home/.dapr/bin"
+          dotnet tool install --tool-path "$tools" Aspire.Cli --version "$CI_ASPIRE_VERSION"
+          verify_archive() {
+            if [[ ! "$1" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "Refusing $2 without its pinned SHA-256 digest." >&2
+              return 1
+            fi
+            printf '%s  %s\n' "$1" "$2" | sha256sum --check --strict --quiet -
+          }
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 "https://github.com/dapr/cli/releases/download/v$CI_DAPR_CLI_VERSION/dapr_linux_amd64.tar.gz" -o "$RUNNER_TEMP/dapr-cli.tar.gz"
+          verify_archive "${CI_DAPR_CLI_SHA256:-}" "$RUNNER_TEMP/dapr-cli.tar.gz"
+          tar -xzf "$RUNNER_TEMP/dapr-cli.tar.gz" -C "$dapr_home/tools" dapr
+          for binary in daprd placement scheduler; do
+            case "$binary" in
+              daprd) digest="${CI_DAPRD_SHA256:-}" ;;
+              placement) digest="${CI_PLACEMENT_SHA256:-}" ;;
+              scheduler) digest="${CI_SCHEDULER_SHA256:-}" ;;
+            esac
+            curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 "https://github.com/dapr/dapr/releases/download/v$CI_DAPR_RUNTIME_VERSION/${binary}_linux_amd64.tar.gz" -o "$RUNNER_TEMP/$binary.tar.gz"
+            verify_archive "$digest" "$RUNNER_TEMP/$binary.tar.gz"
+            tar -xzf "$RUNNER_TEMP/$binary.tar.gz" -C "$dapr_home/.dapr/bin" "$binary"
+          done
+          echo "$tools" >> "$GITHUB_PATH"
+          echo "HEXALITH_DAPR_HOME=$dapr_home" >> "$GITHUB_ENV"
+      - name: Prepare an unprivileged account with its own rootless engine
+        id: worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
+          sudo -n useradd --create-home --user-group --shell /bin/bash hx-candidate
+          uid=$(id -u hx-candidate)
+          job=/home/hx-candidate/job
+          sudo -n install -d -m 755 /opt/hx-candidate
+          sudo -n cp -R authority/Github /opt/hx-candidate/
+          sudo -n cp -R "$RUNNER_TEMP/hexalith-ci-tools" /opt/hx-candidate/tools
+          sudo -n chmod -R go-w,a+rX /opt/hx-candidate
+          sudo -n install -d -m 700 "$job" "$job/temp"
+          sudo -n cp -RP source runner "$job/"
+          sudo -n cp -RP "$RUNNER_TEMP/hexalith-ci-dapr" "$job/dapr"
+          sudo -n chown -hR hx-candidate:hx-candidate "$job"
+          sudo -n loginctl enable-linger hx-candidate
+          cd /
+          as_worker() {
+            sudo -n -u hx-candidate -- /usr/bin/env -i HOME=/home/hx-candidate USER=hx-candidate \
+              PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$uid" \
+              DOCKER_HOST="unix:///run/user/$uid/docker.sock" "$@"
+          }
+          as_worker dockerd-rootless-setuptool.sh install
+          as_worker docker info --format '{{json .SecurityOptions}}' | grep -F 'name=rootless'
+          as_worker dotnet tool restore --tool-manifest "$job/runner/.config/dotnet-tools.json"
+      - name: Run one blocking package invocation
+        timeout-minutes: 40
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_BUILDS_WORKFLOW_SHA: ${{ job.workflow_sha }}
+          JOB_STARTED_EPOCH: ${{ steps.clock.outputs.start }}
+        run: exec /usr/bin/python3 -IB authority/Github/governed-provenance/candidate_consumer.py run
+      - name: Recover the exact owner and verify cleanup
+        if: always() && steps.worker.outcome == 'success'
+        timeout-minutes: 4
+        env:
+          CI_JOB_STATUS: ${{ job.status }}
+        run: exec /usr/bin/python3 -IB authority/Github/governed-provenance/candidate_consumer.py finalize
+      - name: Recheck the pending decision and independent proofs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_BUILDS_WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: /usr/bin/python3 -IB authority/Github/governed-provenance/candidate_consumer.py validate
+      - name: Retain classified attempt diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            TestResults/candidate/cleanup.json
+            TestResults/candidate/test-environment.json
+            TestResults/candidate/test-result.json
+            TestResults/candidate/candidate-producer.json
+          if-no-files-found: warn
+          retention-days: 7

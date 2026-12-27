@@ -43,3 +43,22 @@ def register(root, expected_commit):
 
 if __name__ == "__main__":
     register(Path.cwd(), os.environ["CANDIDATE_BUILDS_WORKFLOW_SHA"])
+
+
+def clean(root, target):
+    """Check all direct gitlinks, including ignored files invisible to the parent status."""
+    if (git(root, "rev-parse", "HEAD") != target
+            or git(root, "status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none")):
+        raise ValueError("clean-exact-candidate-checkout-required")
+    for record in git(root, "ls-files", "--stage", "-z").split("\0"):
+        if not record.startswith("160000 "):
+            continue
+        header, path = record.split("\t", 1)
+        child = root / path
+        if (not re.fullmatch(r"references/[A-Za-z0-9._-]+", path)
+                or child.resolve() != child or Path(git(child, "rev-parse", "--show-toplevel")) != child
+                or git(child, "rev-parse", "HEAD") != header.split()[1]
+                or git(child, "status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none")
+                or any(line.startswith("160000 ") and (child / line.split("\t", 1)[1] / ".git").exists()
+                       for line in git(child, "ls-files", "--stage", "-z").split("\0"))):
+            raise ValueError("candidate-reference-mismatch")

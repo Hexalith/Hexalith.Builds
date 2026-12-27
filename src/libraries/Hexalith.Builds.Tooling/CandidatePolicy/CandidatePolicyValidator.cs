@@ -67,8 +67,7 @@ public static class CandidatePolicyValidator
             throw new CandidatePolicyException("contract-invalid");
         }
 
-        ValidateEvidence(authority, descriptor.Document!.Value, result.Document!.Value);
-        JsonElement bindings = result.Document.Value.GetProperty("bindings");
+        JsonElement bindings = result.Document!.Value.GetProperty("bindings");
         await gate.VerifyExecutionAsync(authority, bindings.GetProperty("environment").GetProperty("executionContext"), cancellationToken).ConfigureAwait(false);
 
         CandidatePolicyBinding current = await gate.ResolveAsync(requestPath, cancellationToken).ConfigureAwait(false);
@@ -77,6 +76,7 @@ public static class CandidatePolicyValidator
             throw new CandidatePolicyException("decision-producer-mismatch");
         }
 
+        ValidateEvidence(authority, descriptor.Document!.Value, result.Document.Value);
         if (authority.Artifacts is not { Count: > 0 })
         {
             throw new CandidatePolicyException("candidate-build-inventory-required");

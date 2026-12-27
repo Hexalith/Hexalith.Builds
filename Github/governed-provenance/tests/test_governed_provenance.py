@@ -340,6 +340,8 @@ class ClosureResolutionTests(unittest.TestCase):
 
     def test_nested_workflow_execution_bytes_are_bound_in_the_existing_projection(self):
         self.builder.workflow("jobs:\n  gate:\n    uses: ./.github/workflows/candidate-policy.yml\n")
+        for filename in ("candidate_authority.py", "candidate_policy.py", "candidate-enrollment.json", "candidate-caller.yml.in"):
+            self.builder.write("Github/governed-provenance/" + filename, "fixture")
         nested = Path(self.temporary) / ".github/workflows/candidate-policy.yml"
         nested.write_text("jobs:\n  issue:\n    environment: candidate-policy\n    steps:\n      - run: echo original\n")
         self.collector.visit_workflow(WORKFLOW_PATH)
@@ -351,6 +353,26 @@ class ClosureResolutionTests(unittest.TestCase):
             changed = evaluator.ClosureCollector(self.temporary, COMMIT)
             changed.visit_workflow(WORKFLOW_PATH)
             self.assertNotEqual(original["closure_digest"], changed.projection(WORKFLOW_PATH)["closure_digest"])
+
+    def test_candidate_consumer_closure_covers_trust_workspace_and_finalizer(self):
+        workflow = ".github/workflows/candidate-consumer.yml"
+        self.builder.workflow("jobs: {}\n", workflow)
+        paths = {"Github/governed-provenance/" + filename for filename in (
+            "candidate_authority.py", "candidate_consumer.py", "candidate_worker.py", "candidate_workspace.py",
+            "candidate-enrollment.json", "candidate-caller.yml.in")}
+        paths.update({"Github/run-module-integration/run_module_integration.py",
+                      "Github/prepare-module-build/prepare_module_build.py", "global.json",
+                      "Props/Directory.Packages.props", "Props/dapr-toolchain-sha256.json"})
+        for path in paths:
+            self.builder.write(path, "fixture")
+        self.collector.visit_workflow(workflow)
+        self.assertEqual(paths, set(self.collector.helpers))
+        for path in paths:
+            original = (Path(self.temporary) / path)
+            original.unlink()
+            with self.subTest(path=path), self.assertRaises(evaluator.ProvenanceError):
+                evaluator.ClosureCollector(self.temporary, COMMIT).visit_workflow(workflow)
+            self.builder.write(path, "fixture")
 
     def test_only_reusable_workflow_paths_may_be_the_closure_root(self):
         for path in ("Github/dapr-init/action.yml", ".github/workflows/notes.md", "domain-ci.yml"):

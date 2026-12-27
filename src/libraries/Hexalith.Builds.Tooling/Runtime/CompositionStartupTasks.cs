@@ -69,6 +69,7 @@ public static class CompositionStartupTasks
     /// <param name="mapping">The command-selected source/package mapping.</param>
     /// <param name="workspace">The run workspace that receives environment-creation invocation documents, when known.</param>
     /// <returns>The environment-creation and per-start verification tasks in declaration order.</returns>
+    /// <exception cref="CandidatePolicy.CandidatePolicyException">The authenticated suite lost its required tenant fixture.</exception>
     internal static IReadOnlyList<CompositionStartupTask> Select(string manifestPath, IReadOnlyList<PlatformModuleDeclaration>? declarations, SourceMapping? mapping, string? workspace = null)
     {
         if (declarations is null || declarations.Count == 0)
@@ -128,6 +129,9 @@ public static class CompositionStartupTasks
                 tasks.Add(new CompositionStartupTask(moduleId, name, resolved, arguments)
                 {
                     Scope = scope,
+                    ExecutableSha256 = mapping?.Candidate?.DeclarationBinding is not null && moduleId == "tenants" && name == "create-synthetic-tenant"
+                        ? CandidatePolicy.MemoriesCandidate.TenantTaskHash
+                        : null,
                     WorkingDirectory = declaringRoot,
                     ExecutableError = pathDiagnostics.Count == 0 ? null : pathDiagnostics[0].RuleId + ": " + pathDiagnostics[0].Message,
                     InvocationPath = scope == EnvironmentCreationScope && workspace is not null ? InvocationPathFor(workspace, moduleId, name) : null,
@@ -135,7 +139,11 @@ public static class CompositionStartupTasks
             }
         }
 
-        return tasks;
+        bool invalidFixture = mapping?.Candidate?.DeclarationBinding is not null
+            && tasks.Where(task => task.ModuleId == "tenants").ToArray() is not [{ Scope: EnvironmentCreationScope, ExecutableSha256: not null, Arguments.Count: 0, ExecutableError: null }];
+        return invalidFixture
+            ? throw CandidatePolicy.CandidatePolicyException.Artifact("tenants.create-synthetic-tenant")
+            : tasks;
     }
 
     /// <summary>Runs startup tasks with the owning run tag inherited by all descendants.</summary>
@@ -197,6 +205,16 @@ public static class CompositionStartupTasks
         if (string.IsNullOrWhiteSpace(task.ExecutablePath) || !File.Exists(task.ExecutablePath))
         {
             return false;
+        }
+
+        if (task.ExecutableSha256 is { } digest)
+        {
+            FileInfo file = new(task.ExecutablePath);
+            if (file.LinkTarget is not null || file.Length is <= 0 or > 1048576
+                || Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(task.ExecutablePath, cancellationToken).ConfigureAwait(false))) != digest)
+            {
+                return false;
+            }
         }
 
         TimeSpan remaining = CompositionStartupClock.Remaining(deadlineUtc, DateTimeOffset.UtcNow);

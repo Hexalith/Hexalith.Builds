@@ -207,7 +207,13 @@ public static class SourceMappingMaterializer
             }
         }
 
-        _ = xml.AppendLine("</PropertyGroup></Project>");
+        _ = xml.AppendLine("</PropertyGroup>");
+        if (initializeObserved && mapping.Candidate?.DeclarationBinding is not null)
+        {
+            _ = xml.AppendLine("""<ItemGroup><PackageVersion Include="Hexalith.Memories.AccessTelemetry.Contracts" Version="$(HexalithMemoriesVersion)" /></ItemGroup>""");
+        }
+
+        _ = xml.AppendLine("</Project>");
         return xml.ToString();
     }
 

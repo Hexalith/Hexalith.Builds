@@ -125,6 +125,8 @@ public static class TestEnvironmentDescriptorWriter
             CompositionDeclarationOptions declarationOptions = new(mapping, plan.PlatformDeclarationPaths)
             {
                 ActiveModule = plan.PlatformActiveModule,
+                Authority = plan.CandidatePolicy,
+                Suite = plan.SelectedTest,
                 QualificationOwners = plan.QualificationOwners ?? [],
                 Workspace = plan.Workspace,
                 ConsumerProjectName = CompositionDeclarationOptions.PlatformCompositionProjectName,

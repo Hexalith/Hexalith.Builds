@@ -49,7 +49,34 @@ internal static class CandidateRelease
         sources.Add(Source("candidate", map.Feed));
         XElement candidate = new("packageSource", new XAttribute("key", "candidate"), packages.Select(Pattern), Pattern(map.Owner), Pattern(map.Owner + ".*"));
         XElement other = new("packageSource", new XAttribute("key", "public"), Pattern("*"));
-        new XDocument(new XElement("configuration", sources, new XElement("packageSourceMapping", candidate, other))).Save(map.Config);
+        XElement routes = new("packageSourceMapping", candidate, other);
+        Dictionary<string, string> released = [with(StringComparer.Ordinal)];
+        if (map.DeclarationBinding is not null)
+        {
+            string verified = Path.Combine(directory, "verified");
+            CompositionWorkspace.CreatePrivateDirectory(verified);
+            foreach (CandidateArtifact dependency in map.Artifacts.Where(item => item.Catalog is not null))
+            {
+                try
+                {
+                    if (!Name(dependency.Id) || !Name(dependency.Version) || pins.GetValueOrDefault(dependency.Id) != dependency.Version)
+                    {
+                        throw CandidatePolicyException.Artifact(dependency.Id);
+                    }
+
+                    released.Add(dependency.Id, LockedIdentity(mapping, dependency, verified));
+                }
+                catch (Exception exception) when (exception is IOException or InvalidOperationException or InvalidDataException or UnauthorizedAccessException or JsonException or System.Xml.XmlException or KeyNotFoundException)
+                {
+                    throw CandidatePolicyException.Artifact(dependency.Id);
+                }
+            }
+
+            sources.Add(Source("verified", verified));
+            routes.Add(new XElement("packageSource", new XAttribute("key", "verified"), released.Keys.Select(Pattern)));
+        }
+
+        new XDocument(new XElement("configuration", sources, routes)).Save(map.Config);
         List<object> items = [];
 
         // Libraries precede their dependents. Enrollment orders peers of the same kind.
@@ -80,15 +107,33 @@ internal static class CandidateRelease
                     }
 
                     IReadOnlyDictionary<string, string> environment = SourceMappingMaterializer.Environment(mapping, workspace);
+                    string[] packageOptions = [];
+                    if (map.DeclarationBinding is not null)
+                    {
+                        packageOptions =
+                        [
+                            "-p:HexalithCandidatePackages=true", "-p:HexalithUsePublishedSdkForHostedTests=true",
+                            "-p:CentralPackageTransitivePinningEnabled=true",
+                            "-p:Hexalith1BuildPackageProps=" + Path.Combine(workspace, "source-mapping", "pinned-tree", "Props", "Directory.Packages.props"),
+                        ];
+                    }
+
                     string[] options =
                     [
                         project, "-c", "Release", "--artifacts-path", outputs, "--disable-build-servers", "-m:1", "-nodeReuse:false",
+                        .. packageOptions,
                         "-p:GeneratePackageOnBuild=false", "-p:ContinuousIntegrationBuild=true", "-p:UseHexalithProjectReferences=false",
                         "-p:InformationalVersion=" + spec.Version + "+" + revision + "." + authority.RunId + "." + authority.AttemptId,
                         "-p:RepositoryCommit=" + revision, "-p:RepositoryUrl=https://github.com/" + repository,
                         "-p:Version=" + spec.Version, "-p:PackageVersion=" + spec.Version, "-p:RestoreConfigFile=" + map.Config,
                     ];
                     await RunAsync(["build", .. options]).ConfigureAwait(false);
+                    if (map.DeclarationBinding is not null)
+                    {
+                        using JsonDocument assets = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(outputs, "obj", id, "project.assets.json"), token).ConfigureAwait(false));
+                        VerifyProducer(map, id, assets.RootElement);
+                    }
+
                     string body = Path.Combine(outputs, "bin", id, "release", id + ".dll");
                     identity = Hash(body);
                     if (spec.Kind is "contracts" or "server" or "extension")
@@ -116,7 +161,7 @@ internal static class CandidateRelease
                 }
                 else
                 {
-                    identity = LockedIdentity(mapping, spec);
+                    identity = released.GetValueOrDefault(id) ?? LockedIdentity(mapping, spec);
                 }
 
                 items.Add(new
@@ -141,6 +186,97 @@ internal static class CandidateRelease
         return JsonSerializer.SerializeToElement(new { state = "populated", items });
     }
 
+    /// <summary>Requires the complete package closure of each producer before packing or accepting its entry.</summary>
+    /// <param name="map">Runner-owned feed, cache and enrolled artifacts.</param>
+    /// <param name="producer">Measured owner project.</param>
+    /// <param name="assets">Resolved NuGet graph.</param>
+    /// <exception cref="CandidatePolicyException">An edge or cached body differs.</exception>
+    internal static void VerifyProducer(CandidateArtifactMap map, string producer, JsonElement assets)
+    {
+        const string owner = "Hexalith.Memories.";
+        const string contracts = MemoriesCandidate.Contracts;
+        const string telemetry = owner + "Telemetry";
+        const string defaults = owner + "ServiceDefaults";
+        const string store = owner + "EventStore";
+        const string extension = owner + "EventStoreExtensions";
+        string[] domain =
+        [
+            "Hexalith.Commons.UniqueIds", "Hexalith.EventStore.Contracts", "Hexalith.EventStore.Client",
+            "Hexalith.EventStore.DomainService", "Hexalith.EventStore.ServiceDefaults", contracts, store,
+        ];
+        HashSet<string> required = producer switch
+        {
+            contracts or MemoriesCandidate.Telemetry or telemetry => [],
+            defaults => [contracts, telemetry],
+            store => ["Hexalith.Commons.UniqueIds", "Hexalith.EventStore.Contracts", contracts],
+            extension => [.. domain],
+            "Hexalith.Memories.DomainService" => [.. domain, extension],
+            "Hexalith.Memories.Server" => [.. domain, MemoriesCandidate.Telemetry, defaults, telemetry],
+            "Hexalith.Memories.AccessTelemetry.Clock" or "Hexalith.Memories.AccessTelemetry" => [contracts, MemoriesCandidate.Telemetry, defaults, telemetry],
+            MemoriesCandidate.Test => [contracts, MemoriesCandidate.Telemetry],
+            _ => throw CandidatePolicyException.Artifact(producer),
+        };
+        if (!assets.GetProperty("packageFolders").EnumerateObject().Select(folder => Path.TrimEndingDirectorySeparator(folder.Name)).SequenceEqual([map.Cache]))
+        {
+            throw CandidatePolicyException.Artifact(producer);
+        }
+
+        foreach (JsonProperty library in assets.GetProperty("libraries").EnumerateObject())
+        {
+            string id = library.Name.Split('/')[0];
+            if (library.Value.GetProperty("type").GetString() != "package")
+            {
+                throw CandidatePolicyException.Artifact(id);
+            }
+
+            if (!id.StartsWith("Hexalith.", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string relative = library.Name.ToLowerInvariant();
+            if (!required.Remove(id) || map.Artifacts.SingleOrDefault(item => item.Id == id) is not { } spec
+                || library.Name != id + "/" + spec.Version || library.Value.GetProperty("path").GetString() != relative)
+            {
+                throw CandidatePolicyException.Artifact(id);
+            }
+
+            string folder = Path.Combine(map.Cache, relative);
+            string archive = (id + "." + spec.Version + ".nupkg").ToLowerInvariant();
+            string origin = spec.Catalog is null
+                ? Path.Combine(map.Feed, id + "." + spec.Version + ".nupkg")
+                : Path.Combine(map.DirectoryPath, "verified", archive);
+            string body = Path.Combine(folder, "lib", "net11.0", id + ".dll");
+            string cached = Path.Combine(folder, archive);
+            if (!File.Exists(cached) || !File.Exists(origin) || !File.Exists(body)
+                || !File.ReadAllBytes(cached).AsSpan().SequenceEqual(File.ReadAllBytes(origin)))
+            {
+                throw CandidatePolicyException.Artifact(id);
+            }
+
+            using FileStream source = File.OpenRead(origin);
+            if (spec.Catalog is null && Convert.ToBase64String(SHA512.HashData(source)) != map.Archives.GetValueOrDefault(id))
+            {
+                throw CandidatePolicyException.Artifact(id);
+            }
+
+            source.Position = 0;
+            using ZipArchive package = new(source, ZipArchiveMode.Read);
+            using Stream member = package.Entries.Single(entry => entry.FullName == "lib/net11.0/" + id + ".dll").Open();
+            string digest = Hash(body);
+            if ("sha256:" + Convert.ToHexStringLower(SHA256.HashData(member)) != digest
+                || (spec.Catalog is not null && spec.Catalog.ContentIdentity != digest))
+            {
+                throw CandidatePolicyException.Artifact(id);
+            }
+        }
+
+        if (required.Count != 0)
+        {
+            throw CandidatePolicyException.Artifact(required.First());
+        }
+    }
+
     private static bool Name(string? value) => value is { Length: > 0 and <= 180 } && char.IsAsciiLetterOrDigit(value[0])
         && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_');
 
@@ -148,16 +284,31 @@ internal static class CandidateRelease
 
     private static XElement Source(string name, string value) => new("add", new XAttribute("key", name), new XAttribute("value", value));
 
-    private static string LockedIdentity(SourceMapping mapping, CandidateArtifact spec)
+    private static string LockedIdentity(SourceMapping mapping, CandidateArtifact spec, string? verified = null)
     {
         CandidateCatalogPin pin = spec.Catalog!;
         string platform = mapping.PlatformIdentity!.PlatformPath;
-        using JsonDocument owners = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(platform, "eng", "owner-packages.lock.json")));
+        bool supplement = mapping.Candidate?.DeclarationBinding is not null && spec.Id == "Hexalith.Commons.UniqueIds";
+        string path = supplement ? Path.Combine(platform, "eng", "candidate-consumer", "support.lock.json") : Path.Combine(platform, "eng", "owner-packages.lock.json");
+        using JsonDocument owners = JsonDocument.Parse(File.ReadAllBytes(path));
+        if (supplement && (owners.RootElement.GetProperty("schemaVersion").GetInt32() != 1
+            || owners.RootElement.GetProperty("catalogCommit").GetString() != mapping.EffectiveCatalogCommit))
+        {
+            throw CandidatePolicyException.Artifact(spec.Id);
+        }
+
         JsonElement locked = owners.RootElement.GetProperty("packages").EnumerateArray().Single(p => p.GetProperty("id").GetString() == spec.Id);
         string id = spec.Id.ToLowerInvariant();
         string version = spec.Version.ToLowerInvariant();
         string packages = Environment.GetEnvironmentVariable("NUGET_PACKAGES") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
         string archive = Path.Combine(packages, id, version, id + "." + version + ".nupkg");
+        if (verified is not null)
+        {
+            string copy = Path.Combine(verified, Path.GetFileName(archive));
+            File.Copy(archive, copy);
+            archive = copy;
+        }
+
         using FileStream stream = File.OpenRead(archive);
         bool mismatch = locked.GetProperty("version").GetString() != spec.Version || Convert.ToBase64String(SHA512.HashData(stream)) != locked.GetProperty("contentHash").GetString()
             || pin.Repository != "Hexalith/" + CompositionDeclarationClosure.Repository(pin.ModuleId)

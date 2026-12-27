@@ -993,18 +993,16 @@ qualify; queued, failed and cancelled successors supersede older passes.
 
 Selection and final validation also require a fresh nonce-bound consumer OIDC
 proof from the approved Builds consumer workflow at the same enrolled revision.
-No consumer workflow is enrolled yet, so no shipped workflow can mint this proof;
-the opt-in consumer workflow described in the CI wiring note below will replace the
-verifier's `domain-ci.yml` consumer reference. The proof binds the current run,
-attempt and candidate; copied issuance artifacts or CI environment variables
-cannot authenticate a local process. The fresh proof is not retained as evidence.
+Only `candidate-consumer.yml` can supply that proof. Its fresh nonce binds the
+decision digest and attempt. The host never archives a consumer proof.
 
-Host operators must independently provision `HEXALITH_CANDIDATE_GATE_CONFIG` and
-read-only `HEXALITH_CANDIDATE_GITHUB_TOKEN`. The JSON configuration has the PascalCase
-fields `WorkflowRef`, `WorkflowSha`, `Environment` (exactly `candidate-policy`),
-`CallerWorkflowPath`, `CallerContentIdentity` (`sha256:` plus 64 lowercase hex digits for approved workflow bytes),
-`ConsumerJobId` and `ConsumerJobName`. Enroll the approved reusable workflow ref and
-exact lowercase commit separately from its caller bytes and protected-environment reviewers.
+The [protected enrollment](Github/governed-provenance/README.md#candidate-enrollment)
+is empty. Each dedicated workflow resolves it at its own verified release
+commit. The consumer supplies `HEXALITH_CANDIDATE_GATE_CONFIG` and the read-only
+`HEXALITH_CANDIDATE_GITHUB_TOKEN` to the runner. It derives `WorkflowRef`,
+`WorkflowSha`, `Repository`, `Environment`, `CallerWorkflowPath`,
+`CallerContentIdentity`, `ConsumerJobId` and `ConsumerJobName` independently
+from the repository entry, immutable release and exact managed caller.
 None of these trusted coordinates are accepted from a candidate request. Missing
 enrollment, reviewers, API access, signature keys or complete observations refuses.
 Archived issuance attestations may outlive their JWT expiry: they authenticate only
@@ -1024,14 +1022,14 @@ cancelled, withdrawn, incomplete or foreign evidence.
 GitHub validates a called workflow's job permissions before evaluating `if:`, so
 an opt-in job requesting `id-token: write` breaks every caller that grants only
 `contents: read`. `candidate-policy.yml` remains a standalone reusable workflow.
-A separate opt-in consumer workflow will be added with live issuer enrollment.
+CiCd delivers a separate caller only on explicit opt-in.
 That workflow must supply the trusted gate configuration from Builds-owned
 per-repository enrollment at its own workflow SHA, never from consumer scripts.
 There are no publication permissions or provider credentials in this gate.
 
 Local signed HTTP and workflow fixtures exercise this enforcement. No live issuer,
 tool adoption, Platform acceptance or integration qualification is enrolled by these
-changes. Loaded artifact producers remain Story 3.9. Even fully populated JSON
+changes. Live candidate acceptance remains blocked. Even fully populated JSON
 qualification references cannot authenticate themselves: final acceptance currently
 refuses `tool-qualification-authentication-unavailable` until an independently
 accepted qualification authority exists. Unavailable artifact/suite/tool proof also

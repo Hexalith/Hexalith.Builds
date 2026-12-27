@@ -17,6 +17,10 @@ using Hexalith.Builds.Tooling.Runtime;
 /// <param name="Artifacts">Independent inventory, including released dependencies.</param>
 public sealed record CandidateArtifactMap(string DirectoryPath, string Owner, IReadOnlyList<CandidateArtifact> Artifacts)
 {
+    /// <summary>Gets the binding of the authenticated active declaration and fixture to this attempt.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DeclarationBinding { get; init; }
+
     /// <summary>Gets the attempt-specific notification channel.</summary>
     public string Pipe { get; init; } = Guid.NewGuid().ToString("N");
 
@@ -84,6 +88,14 @@ public sealed record CandidateArtifactMap(string DirectoryPath, string Owner, IR
     /// <returns>The enrolled package, if any.</returns>
     internal CandidateArtifact? Package(string id) => Artifacts.FirstOrDefault(spec => spec.Project is not null
         && spec.Kind is "contracts" or "server" or "extension" && spec.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Identifies the sole released dependency of the privately built generic client.</summary>
+    /// <param name="id">A requested package ID.</param>
+    /// <returns>The independently enrolled released ABI, if applicable.</returns>
+    internal CandidateArtifact? ClientAbi(string id) =>
+        DeclarationBinding is not null && id.Equals("Hexalith.McpCli.Abstractions", StringComparison.OrdinalIgnoreCase)
+            ? Artifacts.SingleOrDefault(a => a.Id == "Hexalith.McpCli.Abstractions" && a.Catalog?.ModuleId == "mcpcli" && a.Project is null)
+            : null;
 
     /// <summary>Sets the same package and load inputs for the mapped processes.</summary>
     /// <param name="environment">The launch environment.</param>

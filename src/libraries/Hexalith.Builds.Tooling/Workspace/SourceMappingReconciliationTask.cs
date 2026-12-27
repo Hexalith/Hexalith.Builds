@@ -107,7 +107,7 @@ public sealed class SourceMappingReconciliationTask : ITask
                 }
 
                 HashSet<string> requested = Packages.Select(package => package.ItemSpec)
-                    .Where(packageId => MatchesIdentity(packageId, identity))
+                    .Where(packageId => MatchesIdentity(packageId, identity) && mapping.Candidate?.ClientAbi(packageId) is null)
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
                 if (requested.Count == 0)
                 {

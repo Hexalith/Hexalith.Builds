@@ -73,6 +73,7 @@ public sealed class CatalogVersionValidationTask : ITask
             IReadOnlyDictionary<string, string> selected = snapshot.ProjectVersions.GetValueOrDefault(ProjectName ?? string.Empty)
                 ?? SelectUnseededProject(mapping, snapshot);
             Dictionary<string, string> pinnedVersions = selected.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+            CandidatePolicy.MemoriesCandidate.Project(mapping.Candidate, pinnedVersions);
 
             List<string> mismatches = [];
             foreach (ITaskItem package in Packages)

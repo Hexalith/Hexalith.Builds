@@ -171,6 +171,13 @@ internal static partial class CatalogVersionMaterializer
         const string defaultProject = "__HXW_DefaultCatalog__";
         Dictionary<string, IReadOnlyDictionary<string, string>> projectVersions = await EvaluateCatalogViewsAsync(
             directory, catalogPath, [defaultProject, .. projectNames], pin, cancellationToken).ConfigureAwait(false);
+        foreach (string project in projectVersions.Keys.ToArray())
+        {
+            Dictionary<string, string> view = projectVersions[project].ToDictionary(StringComparer.OrdinalIgnoreCase);
+            CandidatePolicy.MemoriesCandidate.Project(mapping.Candidate, view);
+            projectVersions[project] = view;
+        }
+
         IReadOnlyDictionary<string, string> versions = projectVersions[defaultProject];
         _ = projectVersions.Remove(defaultProject);
 

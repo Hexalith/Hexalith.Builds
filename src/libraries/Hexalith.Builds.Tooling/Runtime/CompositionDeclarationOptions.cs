@@ -109,6 +109,12 @@ public sealed record CompositionDeclarationOptions(SourceMapping Mapping, IReadO
     /// <summary>Gets the released owner declaration hashes; absent entries have no released v2 declaration.</summary>
     public IReadOnlyDictionary<string, string> ReleaseSnapshotHashes { get; init; } = DefaultReleaseSnapshotHashes;
 
+    /// <summary>Gets the runner-authenticated authority at this boundary.</summary>
+    internal CandidatePolicy.CandidatePolicyBinding? Authority { get; init; }
+
+    /// <summary>Gets the immutable selected entry.</summary>
+    internal ModuleTestSelection? Suite { get; init; }
+
     /// <summary>Resolves the sole catalog version authority while preserving snapshot identity checks.</summary>
     /// <param name="module">The owner identity.</param>
     /// <param name="source">The declaration source for diagnostics.</param>

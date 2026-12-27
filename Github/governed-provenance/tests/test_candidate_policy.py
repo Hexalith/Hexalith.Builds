@@ -2,6 +2,12 @@
 import base64
 import importlib.util
 import json
+import hashlib
+import sys
+import time
+import subprocess
+import tempfile
+import urllib.parse
 from pathlib import Path
 import unittest
 from unittest.mock import MagicMock, patch
@@ -12,9 +18,25 @@ POLICY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(POLICY)
 
 
+import candidate_authority as authority
+
+
 class CandidatePolicyTests(unittest.TestCase):
     def setUp(self):
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.mutation = None
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        home = Path(scratch.name)
+        self.entry = {"ModuleId": "orders", "ReviewerId": 1, "ReleaseActorId": 2, "PullRequests": True,
+                      "ToolVersion": "7.1.2", "Artifacts": [{"Id": "Orders"}], "IsolatedProjects": ["tests/Orders.csproj"]}
+        (home / "candidate-enrollment.json").write_text(json.dumps({"Hexalith/Orders": self.entry}))
+        (home / "candidate-caller.yml.in").write_bytes((ROOT / "candidate-caller.yml.in").read_bytes())
+        self.enterContext(patch.object(authority, "HERE", home))
+        self.enterContext(patch.object(authority.subprocess, "check_output", return_value="f" * 40))
         self.env = {
+            "CANDIDATE_BUILDS_WORKFLOW_SHA": "f" * 40,
             "GITHUB_REPOSITORY": "Hexalith/Orders", "GITHUB_RUN_ID": "101",
             "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "read-only-fixture",
             "GITHUB_EVENT_NAME": "pull_request", "GITHUB_SHA": "a" * 40,
@@ -35,18 +57,71 @@ class CandidatePolicyTests(unittest.TestCase):
         self.merge_commit = "a" * 40
         self.omit_merge_commit = False
 
+    @staticmethod
+    def encoded(value):
+        return base64.urlsafe_b64encode(value).decode().rstrip("=")
+
+    def signed(self, url):
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import padding
+        audience = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["audience"][0]
+        now = int(time.time())
+        claims = {"iss": authority.ISSUER, "aud": audience, "run_id": self.env["GITHUB_RUN_ID"],
+                  "run_attempt": self.env["GITHUB_RUN_ATTEMPT"], "repository": "Hexalith/Orders",
+                  "sha": self.env["GITHUB_SHA"], "ref": self.env["GITHUB_REF"], "event_name": self.event,
+                  "actor_id": "2", "runner_environment": "github-hosted", "environment": "candidate-policy",
+                  "workflow_sha": self.env["GITHUB_SHA"], "job_workflow_sha": "f" * 40,
+                  "workflow_ref": "Hexalith/Orders/.github/workflows/candidate.yml@" + self.env["GITHUB_REF"],
+                  "job_workflow_ref": "Hexalith/Hexalith.Builds/.github/workflows/candidate-policy.yml@v7.1.2",
+                  "iat": now, "nbf": now - 5, "exp": now + 300}
+        if self.mutation == "aud":
+            claims["aud"] = "different"
+        if self.mutation == "alias":
+            claims["job_workflow_ref"] = claims["job_workflow_ref"].split("@")[0] + "@main"
+        data = ".".join(self.encoded(json.dumps(value).encode()) for value in ({"alg": "RS256", "kid": "id"}, claims))
+        signature = self.key.sign(data.encode(), padding.PKCS1v15(), hashes.SHA256())
+        if self.mutation == "signature":
+            signature = bytes(len(signature))
+        return data + "." + self.encoded(signature)
+
     def get(self, url, token):
         self.calls.append((url, token))
         if url.startswith("https://oidc.invalid/"):
             self.assertEqual(token, "fixture-oidc-request")
-            return {"value": "fixture-signed-token"}
+            return {"value": self.signed(url)}
+        if url.endswith("/jwks"):
+            self.assertIsNone(token)
+            public = self.key.public_key().public_numbers()
+            return {"keys": [{"kid": "id", "kty": "RSA", "n": self.encoded(public.n.to_bytes(256, "big")), "e": "AQAB"}]}
         self.assertEqual(token, "read-only-fixture")
+        run, attempt = self.env["GITHUB_RUN_ID"], self.env["GITHUB_RUN_ATTEMPT"]
+        link = f"https://github.com/Hexalith/Orders/actions/runs/{run}/job/55"
+        if "/releases/tags/" in url:
+            return {"tag_name": "v7.1.2", "immutable": self.mutation != "mutable", "draft": False, "prerelease": False}
+        if "/git/ref/tags/" in url:
+            return {"object": {"type": "commit", "sha": "f" * 40}}
+        if "/contents/" in url:
+            body = (ROOT / "candidate-caller.yml.in").read_text().replace("[[ module ]]", "orders").replace(
+                "[[ builds_tag ]]", "v7.1.2").replace("[[ pr_trigger ]]", authority.PR_TRIGGER)
+            return {"encoding": "base64", "content": base64.b64encode((body + (" " if self.mutation == "caller" else "")).encode())}
+        if "/jobs?" in url:
+            return {"total_count": 1, "jobs": [{"name": "issuer / issue", "run_id": int(run), "id": 55,
+                    "run_attempt": int(attempt), "html_url": link, "status": "in_progress",
+                    "runner_group_name": "GitHub Actions", "labels": ["ubuntu-latest"]}]}
+        if "/deployments?" in url:
+            return [{"id": 77, "environment": "candidate-policy", "sha": self.env["GITHUB_SHA"]}]
+        if "/statuses?" in url:
+            return [{"state": "in_progress", "log_url": "foreign" if self.mutation == "deployment" else link}]
         if url.endswith("/approvals"):
-            return [{"state": "approved" if self.review_approved else "rejected", "user": {"id": 1}, "environments": [{"name": "candidate-policy"}]}]
+            return [{"state": "approved" if self.review_approved else "rejected", "user": {"id": 3 if self.mutation == "reviewer" else 1}, "environments": [{"id": 99, "name": "candidate-policy"}],
+                     "comment": "prior" if self.mutation == "prior" else f"candidate-policy {run}/{attempt}"}]
+        if "/deployment-branch-policies" in url:
+            return {"total_count": 2, "branch_policies": [{"type": "branch", "name": "main"},
+                {"type": "branch", "name": "*" if self.mutation == "wide" else "refs/pull/*/merge"}]}
         if "/environments/" in url:
-            return {"protection_rules": [{"type": "required_reviewers", "reviewers": [{"id": 1}] if self.approved else []}]}
+            return {"id": 99, "name": "candidate-policy", "can_admins_bypass": self.mutation == "bypass", "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}, "protection_rules": [{"type": "required_reviewers", "reviewers": [{"type": "User", "reviewer": {"id": 1}}] if self.approved else []}]}
         if "/actions/runs/" in url:
-            return {"id": int(self.env["GITHUB_RUN_ID"]), "repository": {"full_name": "Hexalith/Orders"},
+            return {"id": int(self.env["GITHUB_RUN_ID"]), "actor": {"id": 2}, "status": "in_progress", "path": authority.CALLER, "repository": {"full_name": "Hexalith/Orders"},
                     "run_attempt": self.run_attempt or int(self.env["GITHUB_RUN_ATTEMPT"]), "event": self.event, "head_branch": self.dispatch_branch,
                     "head_sha": self.run_head or ("a" * 40 if self.event == "workflow_dispatch" else "b" * 40), "created_at": "2026-10-10T00:00:00Z", "pull_requests": [{"number": 7, "head": {"sha": "b" * 40}, "base": {"sha": "c" * 40}}]}
         if "/pulls/" in url:
@@ -66,10 +141,16 @@ class CandidatePolicyTests(unittest.TestCase):
     def issue(self):
         result = POLICY.issue("orders", self.env, self.get)
         raw = base64.b64decode(result["payload"])
-        import hashlib
-        self.assertIn("audience=hexalith-candidate-v1%3A" + hashlib.sha256(raw).hexdigest(), self.calls[-1][0])
-        self.assertEqual(result["token"], "fixture-signed-token")
+        self.assertIn("audience=hexalith-candidate-v1%3A" + hashlib.sha256(raw).hexdigest(), self.calls[-2][0])
+        self.assertEqual(result["token"].count("."), 2)
         return json.loads(raw)
+
+    def test_signed_issuer_refusals(self):
+        from cryptography.exceptions import InvalidSignature
+        for change in ("signature", "caller", "alias", "mutable", "prior", "deployment", "bypass", "wide", "reviewer", "aud"):
+            self.mutation = change
+            with self.subTest(change=change), self.assertRaises((ValueError, InvalidSignature)):
+                self.issue()
 
     def test_pr_exact_merge_and_epoch(self):
         self.events = [{"event": "reopened", "id": 9001, "created_at": "2026-10-09T00:00:00Z"}]
@@ -135,7 +216,7 @@ class CandidatePolicyTests(unittest.TestCase):
             self.calls.clear()
             with self.assertRaisesRegex(ValueError, message):
                 self.issue()
-            self.assertFalse(any("oidc.invalid" in url for url, _ in self.calls))
+            self.assertFalse(any("hexalith-candidate-v1" in url for url, _ in self.calls))
 
     def test_unrecognized_event_refuses(self):
         self.event = "push"
@@ -155,7 +236,7 @@ class CandidatePolicyTests(unittest.TestCase):
                 self.calls.clear()
                 with self.assertRaisesRegex(ValueError, "release-authority-mismatch"):
                     self.issue()
-                self.assertFalse(any("oidc.invalid" in url for url, _ in self.calls))
+                self.assertFalse(any("hexalith-candidate-v1" in url for url, _ in self.calls))
 
     def test_missing_merge_result_refuses_before_commit_lookup(self):
         self.merge_commit = None
@@ -197,6 +278,17 @@ class CandidatePolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "authority-response-too-large"):
                 POLICY.get_json("https://fixture.invalid/oversized", "fixture")
         response.__enter__.return_value.read.assert_called_once_with(1024 * 1024 + 1)
+
+
+def load_tests(loader, tests, pattern):
+    # The locked stdlib test driver delegates the signature suite to the same
+    # Linux distribution interpreter and cryptography library used by Actions.
+    if importlib.util.find_spec("cryptography") is None:
+        def system_suite():
+            subprocess.run(["/usr/bin/python3", "-IB", str(Path(__file__).resolve())], check=True)
+        if sys.executable != "/usr/bin/python3":
+            return unittest.TestSuite([unittest.FunctionTestCase(system_suite)])
+    return tests
 
 
 if __name__ == "__main__":

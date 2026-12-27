@@ -191,3 +191,29 @@ runtime verifies the signature and rechecks all current state independently.
 Same-commit nested reusable workflows and the candidate issuance helper are
 included in the governed source closure. Consumer-checkout actions remain refused.
 These fixtures and helper changes enroll no live issuer or publication authority.
+
+## Candidate enrollment
+
+On 2026-12-27 the owner retained HXP301 and the two candidate workflows
+as supported APIs under the CiCd AD-20 and Story 27-1 exception. Preserve
+their helper closure in governed_provenance.py. Ordinary CI stays separate.
+
+The Builds workflow commit owns candidate-enrollment.json. It starts empty.
+Each exact repository key maps to ModuleId, ReviewerId (numeric GitHub user),
+ReleaseActorId (existing dispatch authority), PullRequests (boolean),
+IsolatedProjects (nonempty repository-relative project paths), ToolVersion
+(exact released CLI), and Artifacts (the complete independent runner inventory).
+The immutable release resolves the workflow commit externally. CiCd must
+independently approve that SHA and render candidate-caller.yml.in byte for byte.
+Never accept a revision, trust file, inventory or reviewer from the module.
+
+Require the candidate-policy environment in the calling repository with only
+the enrolled required reviewer, self-review allowed, administrator bypass off
+and selected deployment branches. Initially permit main only. For each waiting
+issuer use Approve and deploy with the exact comment
+`candidate-policy RUN_ID/ATTEMPT` using decimal Actions IDs. Review the
+new issuer again on retry. A prior approval cannot identify the new job.
+Require deployment status linked to that job. Missing API visibility or
+protection metadata blocks the gate. Never add write access to compensate.
+PR enrollment also requires a blocking merge-time check of the same decision.
+This repository supplies no live enrollment, merge or publication authority.

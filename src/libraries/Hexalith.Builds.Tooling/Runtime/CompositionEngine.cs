@@ -111,7 +111,7 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
             string? activeModule = PlatformManifestCommand.ActiveModule(platformDeclarations?.Declarations);
             bool completeEnvironment = activeModule == PlatformManifestCommand.CompleteEnvironmentModule;
             CompositionDeclarationOptions? declarationOptions = platformComposition
-                ? new CompositionDeclarationOptions(_options.SourceMapping ?? throw new InvalidOperationException("Platform v2 requires a resolved source mapping."), [Path.GetFullPath(manifestPath)]) { ActiveModule = activeModule, QualificationOwners = _options.QualificationOwners, ConsumerProjectName = CompositionDeclarationOptions.PlatformCompositionProjectName }
+                ? new CompositionDeclarationOptions(_options.SourceMapping ?? throw new InvalidOperationException("Platform v2 requires a resolved source mapping."), [Path.GetFullPath(manifestPath)]) { ActiveModule = activeModule, Authority = _options.CandidatePolicy, Suite = _options.SelectedTest, QualificationOwners = _options.QualificationOwners, ConsumerProjectName = CompositionDeclarationOptions.PlatformCompositionProjectName }
                 : null;
             if (declarationOptions is { Mapping.Mode: WorkspaceMode.Package })
             {
@@ -250,6 +250,16 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
                     }
 
                     CatalogVersionSnapshot catalog = CatalogVersionMaterializer.ReadVerifiedSnapshot(mapping, mapping.ContentHash, Path.Combine(preparedWorkspace, "source-mapping", "catalog-versions.json"));
+                    if (mapping.Candidate.DeclarationBinding is not null)
+                    {
+                        IReadOnlyList<PlatformModuleDeclaration> replay = CompositionDeclarationClosure.Load(declarationOptions! with { Workspace = preparedWorkspace });
+                        if (TestEnvironment.TestEnvironmentDescriptorWriter.CompositionIdentity(replay, _options.SelectedTest, _options.QualificationOwners)
+                            != TestEnvironment.TestEnvironmentDescriptorWriter.CompositionIdentity(closure!, _options.SelectedTest, _options.QualificationOwners))
+                        {
+                            throw CandidatePolicy.CandidatePolicyException.Artifact(activeModule, "candidate-declaration-changed");
+                        }
+                    }
+
                     expected = await CandidatePolicy.CandidateRelease.PrepareAsync(authority, mapping, catalog.Versions, preparedWorkspace, startupBound.Token).ConfigureAwait(false);
                 }
 
@@ -406,6 +416,7 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
                 platformModel);
             plan = plan with
             {
+                TenantNamespace = _options.SourceMapping?.Candidate?.DeclarationBinding is null ? plan.TenantNamespace : CandidatePolicy.MemoriesCandidate.Tenant(runId),
                 ExecutingTool = issued.ExecutingTool,
                 AttemptId = issued.AttemptId!,
                 CandidatePolicy = _options.CandidatePolicy,
@@ -2730,9 +2741,24 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
             FileStream issuanceLock = await OpenOutcomeLockAsync(Path.Combine(StateStore.Directory, "candidate-issuance-" + runId + ".lock"), cancellationToken).ConfigureAwait(false);
             await using (issuanceLock.ConfigureAwait(false))
             {
-                return Path.Exists(StateStore.PathFor(runId)) || Path.Exists(DiagnosticsDirectory(runId))
-                    ? throw new CandidatePolicy.CandidatePolicyException("fresh-producing-run-required")
-                    : await InitializeOwnedStateAsync(runId, manifestHash, requestedAt, deadline, cancellationToken).ConfigureAwait(false);
+                if (Path.Exists(StateStore.PathFor(runId)) || Path.Exists(DiagnosticsDirectory(runId)))
+                {
+                    throw new CandidatePolicy.CandidatePolicyException("fresh-producing-run-required");
+                }
+
+                // Job lifetime, independent of the selected state directory. Never release on cleanup.
+                string reservation = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? Path.GetTempPath(), "candidate-issued-" + runId);
+                try
+                {
+                    FileStream claim = new(reservation, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    await claim.DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    throw new CandidatePolicy.CandidatePolicyException("fresh-producing-run-required");
+                }
+
+                return await InitializeOwnedStateAsync(runId, manifestHash, requestedAt, deadline, cancellationToken).ConfigureAwait(false);
             }
         }
 

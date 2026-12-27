@@ -41,7 +41,7 @@ public static class CompositionTokenFactory
         Dictionary<string, object> claims = new(StringComparer.Ordinal)
         {
             ["iss"] = CompositionEnvironment.TokenIssuer,
-            ["aud"] = CompositionEnvironment.TokenAudience,
+            ["aud"] = request.MemoriesApi ? "memories-api" : CompositionEnvironment.TokenAudience,
             ["sub"] = request.Subject,
             ["iat"] = now.ToUnixTimeSeconds(),
             ["nbf"] = now.AddMinutes(-1).ToUnixTimeSeconds(),

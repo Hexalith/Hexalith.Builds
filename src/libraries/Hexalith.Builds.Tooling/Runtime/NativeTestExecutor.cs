@@ -571,6 +571,15 @@ internal static class NativeTestExecutor
 
         DateTimeOffset issued = DateTimeOffset.UtcNow;
         CompositionNativeTestScope? nativeScope = session.Readiness.NativeTestScope;
+        bool memories = session.Plan.SourceMapping?.Candidate?.DeclarationBinding is not null;
+        if (memories && (attached is not null || selection is not { ModuleId: "memories", Name: "platform-candidate", Mode: "package" }
+            || nativeScope is not { Domains: ["memories-api"], Tenants: [_] }
+            || session.Readiness.NativeHttpEndpoints is not [{ ResourceId: "memories", ModuleId: "memories", EndpointName: "dapr-invocation" } endpoint]
+            || endpoint.Uri.AbsolutePath != "/v1.0/invoke/memories/method/api/v1/"))
+        {
+            return Failed("HXT009", ToolPhase.Test, ToolFailureCategory.ProductOrTest, ToolExitCode.ProductOrTest);
+        }
+
         if (nativeScope is not null && (nativeScope.RunId != session.Plan.RunId || nativeScope.ModuleId != selection.ModuleId
             || nativeScope.RoutingCatalogRoot.Length != 64 || nativeScope.Domains.Count == 0 || nativeScope.Tenants.Count == 0
             || nativeScope.Domains.Concat(nativeScope.Tenants).Any(value => string.IsNullOrWhiteSpace(value) || value.Contains('*', StringComparison.Ordinal))
@@ -593,6 +602,15 @@ internal static class NativeTestExecutor
             Surface = nativeScope is null ? null : "agent",
             TokenId = attached is null ? null : "g4-attached-tests:" + attached.RunId,
         };
+        if (memories)
+        {
+            nativeIdentity = new("g4-native-tests", [session.Plan.TenantNamespace], [], [], false, credentialLifetime)
+            {
+                MemoriesApi = true,
+                TokenId = session.Plan.AttemptId,
+            };
+        }
+
         string token = CompositionTokenFactory.Create(session.SigningKey, nativeIdentity, issued);
         DateTimeOffset credentialExpiry = DateTimeOffset.FromUnixTimeSeconds(issued.Add(credentialLifetime).ToUnixTimeSeconds());
         List<string> handoffSecrets = [token, session.SigningKey];
@@ -868,7 +886,7 @@ internal static class NativeTestExecutor
             await processing.CancelAsync().ConfigureAwait(false);
         }
 
-        (NativeTestReportLoadResult report, byte[]? bytes) = await SelectedNativeTestReport.ReadAsync(reportPath, privateWorkspace, handoffSecrets, processing.Token).ConfigureAwait(false);
+        (NativeTestReportLoadResult report, byte[]? bytes) = await SelectedNativeTestReport.ReadAsync(reportPath, privateWorkspace, handoffSecrets, processing.Token, memories ? preparedEntry : null).ConfigureAwait(false);
         bool requiresObservations = selection is { ModuleId: "memories", Name: "functional-retention" }
             or { ModuleId: "parties", Name: "platform-source" or "platform-package" } || File.Exists(observationPath);
         byte[]? observations = requiresObservations

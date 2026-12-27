@@ -20,6 +20,10 @@ public sealed record CompositionStartupTask(
     string ExecutablePath,
     IReadOnlyList<string> Arguments)
 {
+    /// <summary>Gets the expected executable digest for an authenticated fixture.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExecutableSha256 { get; init; }
+
     /// <summary>Gets the declared task scope.</summary>
     public string Scope { get; init; } = CompositionStartupTasks.PerStartVerifyScope;
 

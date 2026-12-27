@@ -101,7 +101,7 @@ public sealed class SourceMappingValidationTask : ITask
     {
         foreach (ITaskItem package in Packages)
         {
-            if (candidate?.Package(package.ItemSpec) is not null)
+            if (candidate?.Package(package.ItemSpec) is not null || candidate?.ClientAbi(package.ItemSpec) is not null)
             {
                 continue;
             }
@@ -168,6 +168,26 @@ public sealed class SourceMappingValidationTask : ITask
             }
 
             string packageId = library.Name[..separator];
+            if (candidate?.DeclarationBinding is not null && candidate.Artifacts.FirstOrDefault(item =>
+                item.Catalog is not null && item.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase)) is { } dependency)
+            {
+                string relative = (dependency.Id + "/" + dependency.Version).ToLowerInvariant();
+                string archive = (dependency.Id + "." + dependency.Version + ".nupkg").ToLowerInvariant();
+                string cache = Path.Combine(candidate.Cache, relative, archive);
+                string body = Path.Combine(candidate.Cache, relative, "lib", "net11.0", dependency.Id + ".dll");
+                string verified = Path.Combine(candidate.DirectoryPath, "verified", archive);
+                if (library.Name[(separator + 1)..] != dependency.Version || library.Value.GetProperty("path").GetString() != relative
+                    || !File.Exists(cache) || !File.Exists(body) || !File.Exists(verified)
+                    || !assets.RootElement.GetProperty("packageFolders").EnumerateObject().Select(item => Path.TrimEndingDirectorySeparator(item.Name)).SequenceEqual([candidate.Cache])
+                    || !File.ReadAllBytes(cache).AsSpan().SequenceEqual(File.ReadAllBytes(verified))
+                    || "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(body))) != dependency.Catalog!.ContentIdentity)
+                {
+                    return Error("HXW005", $"Released '{packageId}' restore differs from its verified catalog archive.");
+                }
+
+                continue;
+            }
+
             if (candidate?.Package(packageId) is { } expected)
             {
                 string relative = (expected.Id + "/" + expected.Version).ToLowerInvariant();

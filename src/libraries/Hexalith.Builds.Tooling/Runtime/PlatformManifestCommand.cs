@@ -228,6 +228,14 @@ public static class PlatformManifestCommand
             SourceMappingMaterializer.VerifyModelCommonProps(buildMapping, mappingWorkspace);
             environment = SourceMappingMaterializer.Environment(buildMapping, mappingWorkspace);
             arguments = McpCliBuildArguments(project, workspace, pinnedCatalog, buildMode, SourceMappingMaterializer.ModelCommonPropsPath(mappingWorkspace));
+            if (mapping.Candidate?.DeclarationBinding is not null)
+            {
+                environment = new Dictionary<string, string>(environment, StringComparer.Ordinal)
+                {
+                    ["HexalithCandidateContracts"] = CandidatePolicy.MemoriesCandidate.Contracts + ";" + CandidatePolicy.MemoriesCandidate.Telemetry,
+                    ["HexalithCandidatePackages"] = "true",
+                };
+            }
         }
 
         CompositionProcessResult result = await CompositionProcess.RunAsync(
@@ -258,11 +266,23 @@ public static class PlatformManifestCommand
 
         async Task DiscoverAsync(string entry, IReadOnlyDictionary<string, string>? variables)
         {
+            if (mapping.Candidate?.DeclarationBinding is not null)
+            {
+                string home = Path.Combine(workspace, "tools", "discovery-home");
+                CompositionWorkspace.CreatePrivateDirectory(home);
+                variables = new Dictionary<string, string>(variables!, StringComparer.Ordinal) { ["MCPCLI_HOME"] = home };
+            }
+
             CompositionProcessResult discovery = await CompositionProcess.RunAsync(
                 CompositionProcess.CreateStartInfo("dotnet", [entry, "modules", "--strict"], workspace, variables),
                 CompositionStartupClock.Remaining(startupDeadlineUtc, DateTimeOffset.UtcNow),
                 cancellationToken).ConfigureAwait(false);
-            if (discovery.ExitCode != 0 || !discovery.Started || discovery.TimedOut)
+            if (mapping.Candidate?.DeclarationBinding is not null && discovery.Output.Contains("memories", StringComparison.OrdinalIgnoreCase))
+            {
+                throw CandidatePolicy.CandidatePolicyException.Artifact(_mcpCliRepository, "candidate-operation-eligibility-changed");
+            }
+
+            if (discovery.ExitCode != 0 || !discovery.Started || discovery.TimedOut || discovery.OutputTruncated)
             {
                 throw CandidatePolicy.CandidatePolicyException.Artifact(_mcpCliRepository, "candidate-consumer-unavailable");
             }
@@ -368,6 +388,7 @@ public static class PlatformManifestCommand
     {
         string catalog = Path.Combine(workspace, "source-mapping", "catalog-versions.json");
         Dictionary<string, string> pins = await CatalogVersionMaterializer.EvaluateForProjectAsync(catalog, _mcpCliRepository, mapping.EffectiveCatalogCommit!, cancellationToken).ConfigureAwait(false);
+        CandidatePolicy.MemoriesCandidate.Project(mapping.Candidate, pins);
         string assets = Path.Combine(McpCliArtifactsPath(workspace), "obj", _mcpCliRepository, "project.assets.json");
         using JsonDocument restored = JsonDocument.Parse(await File.ReadAllBytesAsync(assets, cancellationToken).ConfigureAwait(false));
         foreach (JsonProperty library in restored.RootElement.GetProperty("libraries").EnumerateObject())

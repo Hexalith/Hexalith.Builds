@@ -123,8 +123,9 @@ public sealed class CandidatePolicyTests
     [InlineData("io")]
     public async Task ExecutionTransportFailuresRefuseAsUnavailableAsync(string failure)
     {
-        using CandidateGateFixture fixture = new() { JobFailure = failure };
+        using CandidateGateFixture fixture = new();
         CandidatePolicyBinding binding = await fixture.Gate.ResolveAsync(fixture.Sign(), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        fixture.JobFailure = failure;
         CandidatePolicyException refusal = await Should.ThrowAsync<CandidatePolicyException>(() => fixture.Gate.VerifyExecutionAsync(binding, fixture.Context, TestContext.Current.CancellationToken)).ConfigureAwait(true);
         refusal.Condition.ShouldBe("authority-unavailable");
         refusal.Message.ShouldNotContain("Private transport");
@@ -159,6 +160,7 @@ public sealed class CandidatePolicyTests
     /// <returns>The named incomplete-authority refusal.</returns>
     [Theory]
     [InlineData("missing")]
+    [InlineData("absent")]
     [InlineData("ceiling")]
     [InlineData("truncated")]
     [InlineData("negative")]
@@ -353,6 +355,7 @@ public sealed class CandidatePolicyTests
     [InlineData("run_id")]
     [InlineData("run_attempt")]
     [InlineData("sha")]
+    [InlineData("workflow_sha")]
     [InlineData("runner_environment")]
     [InlineData("workflow_ref")]
     [InlineData("event_name")]
@@ -576,6 +579,58 @@ public sealed class CandidatePolicyTests
         };
         CandidatePolicyException refusal = await Should.ThrowAsync<CandidatePolicyException>(() => fixture.Gate.VerifyExecutionAsync(binding, fixture.Context, TestContext.Current.CancellationToken)).ConfigureAwait(true);
         refusal.Condition.ShouldBe("consumer-authentication-required");
+    }
+
+    /// <summary>Run-level approvals and stale job records do not authorize a retry.</summary>
+    /// <param name="mutation">Authority substitution.</param>
+    /// <returns>The refusal observation.</returns>
+    [Theory]
+    [InlineData("wide")]
+    [InlineData("bypass")]
+    [InlineData("prior")]
+    [InlineData("reviewer")]
+    [InlineData("deployment")]
+    [InlineData("consumer-only")]
+    [InlineData("rejected")]
+    [InlineData("mutable")]
+    [InlineData("tag")]
+    [InlineData("duplicate")]
+    public async Task RefusesAmbiguousAttemptAsync(string mutation)
+    {
+        using CandidateGateFixture fixture = new() { CurrentAttempt = 2, Mutation = mutation };
+        fixture.Payload["attemptSequence"] = 2;
+        CandidatePolicyException refusal = await Should.ThrowAsync<CandidatePolicyException>(async () =>
+        {
+            CandidatePolicyBinding binding = await fixture.Gate.ResolveAsync(fixture.Sign(), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            await fixture.Gate.VerifyExecutionAsync(binding, fixture.Context, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        }).ConfigureAwait(true);
+        refusal.Condition.ShouldBe(mutation switch
+        {
+            "mutable" or "tag" => "issuer-workflow-mismatch",
+            "duplicate" => "authority-pagination-incomplete",
+            _ => "approval-unavailable",
+        });
+    }
+
+    /// <summary>A completed check only remains current for its exact pending merge.</summary>
+    /// <returns>The merge-time authority observations.</returns>
+    [Fact]
+    public async Task MergeRechecksSuccessfulAttemptAndExactPairAsync()
+    {
+        using CandidateGateFixture fixture = new();
+        string request = fixture.Sign();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        CandidatePolicyBinding decision = await fixture.Gate.ResolveAsync(request, token).ConfigureAwait(true);
+        await fixture.Gate.VerifyExecutionAsync(decision, fixture.Context, token).ConfigureAwait(true);
+        fixture.RunStatus = "completed";
+        await fixture.Gate.RecheckMergeAsync(request, decision, token).ConfigureAwait(true);
+        fixture.ChangedBase = true;
+        CandidatePolicyException changed = await Should.ThrowAsync<CandidatePolicyException>(() => fixture.Gate.RecheckMergeAsync(request, decision, token)).ConfigureAwait(true);
+        changed.Condition.ShouldBe("pr-binding-mismatch");
+        fixture.ChangedBase = false;
+        fixture.NewerRequest = true;
+        CandidatePolicyException newer = await Should.ThrowAsync<CandidatePolicyException>(() => fixture.Gate.RecheckMergeAsync(request, decision, token)).ConfigureAwait(true);
+        newer.Condition.ShouldBe("latest-issued-attempt-required");
     }
 
     private static void MutateLifetime(JsonObject claims, string lifetime)

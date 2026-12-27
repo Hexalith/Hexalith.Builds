@@ -4,6 +4,7 @@
 // </copyright>
 
 using Hexalith.Builds.ModuleTool.Cli;
+using Hexalith.Builds.Tooling.CandidatePolicy;
 using Hexalith.Builds.Tooling.Diagnostics;
 using Hexalith.Builds.Tooling.Manifest;
 
@@ -11,6 +12,11 @@ if (args.Length > 0 && string.Equals(args[0], "--descriptor-child", StringCompar
 {
     return await ToolCommandHost.RunWithConsoleCancellationAsync(cancellationToken =>
         DescriptorChildWorker.RunAsync(args[1..], Console.Out, cancellationToken)).ConfigureAwait(false);
+}
+
+if (args.Any(argument => argument == "--candidate-request" || argument.StartsWith("--candidate-request=", StringComparison.Ordinal)))
+{
+    CandidateGateClient.CaptureHost();
 }
 
 using StringWriter bufferedOutput = new();

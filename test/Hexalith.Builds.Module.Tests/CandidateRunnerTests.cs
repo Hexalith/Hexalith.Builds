@@ -165,10 +165,18 @@ public sealed class CandidateRunnerTests
 
     /// <summary>Even a complete, reader-valid fixture cannot authenticate its own tool qualification references.</summary>
     /// <returns>The explicit acceptance refusal without claiming live qualification.</returns>
-    [Fact]
-    public async Task CompleteFixtureStillRequiresAuthenticToolQualificationAsync()
+    /// <param name="release">Whether the gate selected main dispatch.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompleteFixtureStillRequiresAuthenticToolQualificationAsync(bool release)
     {
         using CandidateGateFixture fixture = new();
+        if (release)
+        {
+            UseReleaseDispatch(fixture);
+        }
+
         string request = fixture.Sign();
         CandidatePolicyBinding binding = await fixture.Gate.ResolveAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(true);
         (JsonObject descriptor, JsonObject result) = Evidence(binding, fixture.Context);
@@ -196,6 +204,11 @@ public sealed class CandidateRunnerTests
         CandidateGateClient wrong = new(fixture.Client, enrolled with { ArtifactContentIdentities = null }, "fixture-read-token") { ConsumerTokenRequestOverride = fixture.Gate.ConsumerTokenRequestOverride };
         CandidatePolicyException mismatch = await Should.ThrowAsync<CandidatePolicyException>(() => CandidatePolicyValidator.ValidateAcceptanceAsync(wrong, request, environmentPath, resultPath, TestContext.Current.CancellationToken)).ConfigureAwait(true);
         mismatch.ArtifactId.ShouldBe("Orders");
+        fixture.ConsumerProofMode = "replay";
+        result["bindings"]!["suite"]!["completion"] = new JsonObject { ["state"] = "not-yet-populated" };
+        await File.WriteAllTextAsync(resultPath, result.ToJsonString(), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        CandidatePolicyException replay = await Should.ThrowAsync<CandidatePolicyException>(() => CandidatePolicyValidator.ValidateAcceptanceAsync(gate, request, environmentPath, resultPath, TestContext.Current.CancellationToken)).ConfigureAwait(true);
+        replay.Condition.ShouldBe("issuer-authentication-required");
     }
 
     /// <summary>The actual descriptor writer and terminal writer preserve one issued attempt of either kind. Fixture execution grants no qualification.</summary>
@@ -208,8 +221,7 @@ public sealed class CandidateRunnerTests
     {
         using PlatformManifestTestWorkspace workspace = new();
         (ModuleTestSelection selected, CompositionRunState original) = LocalRunLifecycleFixture.Create(workspace);
-        using CandidateGateFixture fixture = new();
-        fixture.Payload["moduleId"] = selected.ModuleId;
+        using CandidateGateFixture fixture = new(module: selected.ModuleId);
         fixture.Payload["attemptSequence"] = 2;
         fixture.CurrentAttempt = 2;
         if (release)
@@ -294,8 +306,7 @@ public sealed class CandidateRunnerTests
     {
         using PlatformManifestTestWorkspace workspace = new();
         (ModuleTestSelection selected, _) = LocalRunLifecycleFixture.Create(workspace);
-        using CandidateGateFixture fixture = new();
-        fixture.Payload["moduleId"] = selected.ModuleId;
+        using CandidateGateFixture fixture = new(module: selected.ModuleId);
         string request = fixture.Sign();
         fixture.ChangedHead = true;
         int starts = 0;
@@ -542,8 +553,7 @@ public sealed class CandidateRunnerTests
         _ = await GitAsync(workspace.Root, "checkout", "--quiet", "-b", "candidate", baseCommit).ConfigureAwait(true);
         _ = await GitAsync(workspace.Root, "merge", "--quiet", "--no-ff", "feature", "-m", "test: merge candidate").ConfigureAwait(true);
         string merge = (await GitAsync(workspace.Root, "rev-parse", "HEAD").ConfigureAwait(true)).Output.Trim();
-        using CandidateGateFixture fixture = new();
-        fixture.Payload["moduleId"] = selected.ModuleId;
+        using CandidateGateFixture fixture = new(module: selected.ModuleId);
         fixture.BindCandidate(merge, head, baseCommit);
         if (mutation == "startup-release")
         {
@@ -747,8 +757,7 @@ public sealed class CandidateRunnerTests
         using PlatformManifestTestWorkspace workspace = new();
         (ModuleTestSelection selected, _) = LocalRunLifecycleFixture.Create(workspace);
         string manifest = workspace.Save();
-        using CandidateGateFixture fixture = new();
-        fixture.Payload["moduleId"] = selected.ModuleId;
+        using CandidateGateFixture fixture = new(module: selected.ModuleId);
         CandidatePolicyBinding binding = await fixture.Gate.ResolveAsync(fixture.Sign(), TestContext.Current.CancellationToken).ConfigureAwait(true);
         CompositionRunPlan plan = await TestEnvironmentProvisioningFixture.PrepareAsync(CompositionTestFiles.CreatePlan(workspace.Root) with { SelectedTest = selected }, manifest, workspace.Root).ConfigureAwait(true);
         CompositionEngineOptions options = LocalRunLifecycleFixture.Options(workspace.Root, selected) with
@@ -908,7 +917,7 @@ public sealed class CandidateRunnerTests
     public async Task CancellationWhileCandidateInitializationWaitsRemainsUnownedAsync(bool startupTimeout)
     {
         using PlatformManifestTestWorkspace workspace = new();
-        using CandidateGateFixture fixture = new();
+        using CandidateGateFixture fixture = new(module: "sample");
         (string manifest, CandidatePolicyBinding binding, CompositionEngineOptions options) = await PrepareCandidateEngineAsync(workspace, fixture).ConfigureAwait(true);
         options = options with { SelectedExecutionOwnerToken = startupTimeout ? CancellationToken.None : null };
         CompositionEngine engine = new(options);
@@ -941,7 +950,7 @@ public sealed class CandidateRunnerTests
     public async Task MalformedExistingCandidateStateRefusesBeforeTouchingDiagnosticsAsync()
     {
         using PlatformManifestTestWorkspace workspace = new();
-        using CandidateGateFixture fixture = new();
+        using CandidateGateFixture fixture = new(module: "sample");
         (string manifest, CandidatePolicyBinding binding, CompositionEngineOptions options) = await PrepareCandidateEngineAsync(workspace, fixture).ConfigureAwait(true);
         CompositionEngine engine = new(options);
         _ = Directory.CreateDirectory(options.StateDirectory);
@@ -962,7 +971,7 @@ public sealed class CandidateRunnerTests
     public async Task ConcurrentCandidateStartsIssueExactlyOneOwnerAsync()
     {
         using PlatformManifestTestWorkspace workspace = new();
-        using CandidateGateFixture fixture = new();
+        using CandidateGateFixture fixture = new(module: "sample");
         (string manifest, CandidatePolicyBinding binding, CompositionEngineOptions options) = await PrepareCandidateEngineAsync(workspace, fixture).ConfigureAwait(true);
         CompositionEngine first = new(options);
         CompositionEngine second = new(options);
@@ -979,6 +988,8 @@ public sealed class CandidateRunnerTests
         results.Count(result => result is null).ShouldBe(1);
         results.OfType<CandidatePolicyException>().ShouldHaveSingleItem().Condition.ShouldBe("fresh-producing-run-required");
         new[] { first, second }.Count(engine => engine.CandidateStateIssued).ShouldBe(1);
+        CompositionEngine alternate = new(options with { StateDirectory = Path.Combine(workspace.Root, "alternate-state") });
+        (await AttemptAsync(alternate).ConfigureAwait(true)).ShouldNotBeNull().Condition.ShouldBe("fresh-producing-run-required");
         JsonElement result = TestEnvironmentContractReader.ReadResult(Path.Combine(options.StateDirectory, "diagnostics", binding.RunId, "test-result.json"), TestContext.Current.CancellationToken).Document!.Value;
         result.GetProperty("bindings").GetProperty("run").GetProperty("runId").GetString().ShouldBe(binding.RunId);
         result.GetProperty("bindings").GetProperty("decision").GetProperty("producingAttemptId").GetString().ShouldBe(binding.AttemptId);
@@ -990,7 +1001,7 @@ public sealed class CandidateRunnerTests
     public async Task WaitingDuplicatePreservesOwnerWhenActiveStateIsRemovedAsync()
     {
         using PlatformManifestTestWorkspace workspace = new();
-        using CandidateGateFixture fixture = new();
+        using CandidateGateFixture fixture = new(module: "sample");
         (string manifest, CandidatePolicyBinding binding, CompositionEngineOptions options) = await PrepareCandidateEngineAsync(workspace, fixture).ConfigureAwait(true);
         CompositionEngine owner = new(options);
         _ = await owner.StartAsync(manifest, TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -1061,7 +1072,7 @@ public sealed class CandidateRunnerTests
     {
         (ModuleTestSelection selected, _) = LocalRunLifecycleFixture.Create(workspace);
         string manifest = workspace.Save();
-        fixture.Payload["moduleId"] = selected.ModuleId;
+        selected.ModuleId.ShouldBe(fixture.Configuration.ModuleId);
         CandidatePolicyBinding binding = await fixture.Gate.ResolveAsync(fixture.Sign(), TestContext.Current.CancellationToken).ConfigureAwait(false);
         CompositionRunPlan plan = await TestEnvironmentProvisioningFixture.PrepareAsync(CompositionTestFiles.CreatePlan(workspace.Root) with { SelectedTest = selected }, manifest, workspace.Root).ConfigureAwait(false);
         CompositionEngineOptions options = LocalRunLifecycleFixture.Options(workspace.Root, selected) with

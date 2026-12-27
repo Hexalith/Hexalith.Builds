@@ -422,13 +422,23 @@ class ClosureCollector:
                 "blob_sha256": hashlib.sha256(payload).hexdigest(),
             }
             text = self._decode(payload, workflow_path)
+            shared = ("Github/governed-provenance/candidate_authority.py",
+                      "Github/governed-provenance/candidate-enrollment.json",
+                      "Github/governed-provenance/candidate-caller.yml.in")
             workflow_helpers = {
-                ".github/workflows/candidate-policy.yml": "Github/governed-provenance/candidate_policy.py",
-                ".github/workflows/domain-ci.yml": "Github/governed-provenance/candidate_workspace.py",
-                ".github/workflows/domain-ci-v2.yml": "Github/run-module-integration/run_module_integration.py",
+                ".github/workflows/candidate-policy.yml": (*shared, "Github/governed-provenance/candidate_policy.py"),
+                ".github/workflows/candidate-consumer.yml": (
+                    *shared, "Github/governed-provenance/candidate_consumer.py", "Github/governed-provenance/candidate_worker.py",
+                    "Github/governed-provenance/candidate_workspace.py",
+                    "Github/run-module-integration/run_module_integration.py",
+                    "Github/prepare-module-build/prepare_module_build.py", "global.json",
+                    "Props/Directory.Packages.props", "Props/dapr-toolchain-sha256.json"),
+                ".github/workflows/domain-ci.yml": ("Github/governed-provenance/candidate_workspace.py",),
+                ".github/workflows/domain-ci-v2.yml": ("Github/run-module-integration/run_module_integration.py",),
             }
-            if workflow_path in workflow_helpers and workflow_helpers[workflow_path] in text and not self.workflow_root:
-                helper = workflow_helpers[workflow_path]
+            for helper in workflow_helpers.get(workflow_path, ()):
+                if self.workflow_root or ("/candidate-" not in workflow_path and helper not in text):
+                    continue
                 helper_bytes = self._read_source(helper, workflow_path)
                 self.helpers[helper] = {
                     "repository": BUILDS_IDENTITY, "path": helper, "commit": self.commit,

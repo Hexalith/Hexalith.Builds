@@ -19,6 +19,7 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
 {
     private readonly RSA _rsa = RSA.Create(2048);
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "candidate-fixture-" + Guid.NewGuid().ToString("N"));
+    private readonly string _repository;
     private int _runReads;
     private string _targetCommit = Merge;
     private string _headCommit = Head;
@@ -27,16 +28,31 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
     private string? _consumerToken;
 
     /// <summary>Initializes a new instance of the <see cref="CandidateGateFixture"/> class.</summary>
-    public CandidateGateFixture()
+    /// <param name="repository">The repository in both independent proofs.</param>
+    /// <param name="module">The selected owner.</param>
+    /// <param name="artifacts">The trusted test inventory.</param>
+    public CandidateGateFixture(string repository = "Hexalith/Orders", string module = "orders", IReadOnlyList<CandidateArtifact>? artifacts = null)
     {
+        _repository = repository;
         _ = Directory.CreateDirectory(_directory);
-        Configuration = new("Hexalith/Hexalith.Builds/.github/workflows/candidate-policy.yml@" + new string('f', 40), new string('f', 40), "candidate-policy", ".github/workflows/ci.yml", "sha256:" + Convert.ToHexStringLower(SHA256.HashData("trusted workflow"u8)), "integration", "Integration");
+        Configuration = new("Hexalith/Hexalith.Builds/.github/workflows/candidate-policy.yml@v7.1.2", new string('f', 40), "candidate-policy", ".github/workflows/candidate.yml", "sha256:" + Convert.ToHexStringLower(SHA256.HashData("trusted workflow"u8)), "integration", "consumer / integration")
+        {
+            Repository = repository,
+            ModuleId = module,
+            ReviewerId = 1,
+            ReleaseActorId = 2,
+            PullRequests = true,
+            Artifacts = artifacts,
+        };
         Payload = new JsonObject
         {
             ["policyId"] = TestEnvironmentContractReader.PolicyId,
-            ["repository"] = "Hexalith/Orders",
-            ["moduleId"] = "orders",
+            ["repository"] = _repository,
+            ["moduleId"] = module,
             ["gateRunId"] = "101",
+            ["environmentId"] = 99,
+            ["issuerJobId"] = 55,
+            ["deploymentId"] = 77,
             ["attemptSequence"] = 1,
             ["runId"] = Guid.NewGuid().ToString("N"),
             ["attemptId"] = Guid.NewGuid().ToString("N"),
@@ -161,7 +177,7 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
     public string KeyMode { get; set; } = "valid";
 
     /// <summary>Gets or sets the caller workflow API path.</summary>
-    public string CallerPath { get; set; } = ".github/workflows/ci.yml";
+    public string CallerPath { get; set; } = ".github/workflows/candidate.yml";
 
     /// <summary>Gets or sets a value indicating whether the approved caller bytes changed.</summary>
     public bool ChangedCallerBytes { get; set; }
@@ -175,8 +191,11 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
     /// <summary>Gets the filtered workflow pages requested by the verifier.</summary>
     public List<int> WorkflowPages { get; } = [];
 
+    /// <summary>Gets or sets the independent API mutation.</summary>
+    public string? Mutation { get; set; }
+
     /// <summary>Gets the actual CI representation used by the runner fixture.</summary>
-    public JsonElement Context => JsonSerializer.SerializeToElement(new { kind = "ci", repository = "Hexalith/Orders", workflowRunId = GateRunId, workflowAttempt = CurrentAttempt, jobId = "integration", runnerKind = "github-hosted", operatingSystem = "Linux", disposable = true });
+    public JsonElement Context => JsonSerializer.SerializeToElement(new { kind = "ci", repository = _repository, workflowRunId = GateRunId, workflowAttempt = CurrentAttempt, jobId = "integration", runnerKind = "github-hosted", operatingSystem = "Linux", disposable = true });
 
     /// <summary>Signs the request with this fixture's RSA issuer.</summary>
     /// <returns>The private envelope path.</returns>
@@ -190,14 +209,17 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
             ["job_workflow_ref"] = FabricatedIssuer ? "attacker/workflow@main" : Configuration.WorkflowRef,
             ["job_workflow_sha"] = Configuration.WorkflowSha,
             ["environment"] = Configuration.Environment,
-            ["repository"] = "Hexalith/Orders",
+            ["runner_environment"] = "github-hosted",
+            ["actor_id"] = "2",
+            ["repository"] = _repository,
             ["event_name"] = SignedEvent ?? (Payload["kind"]!.GetValue<string>() == "release" ? "workflow_dispatch" : "pull_request"),
             ["sha"] = SignedSha ?? _targetCommit,
             ["ref"] = SignedRef ?? (Payload["kind"]!.GetValue<string>() == "release" ? "refs/heads/main" : "refs/pull/7/merge"),
-            ["workflow_ref"] = "Hexalith/Orders/.github/workflows/ci.yml@" + (SignedRef ?? (Payload["kind"]!.GetValue<string>() == "release" ? "refs/heads/main" : "refs/pull/7/merge")),
+            ["workflow_ref"] = _repository + "/.github/workflows/candidate.yml@" + (SignedRef ?? (Payload["kind"]!.GetValue<string>() == "release" ? "refs/heads/main" : "refs/pull/7/merge")),
             ["workflow_sha"] = _targetCommit,
             ["run_id"] = Payload["gateRunId"]!.GetValue<string>(),
             ["run_attempt"] = Payload["attemptSequence"]!.ToString(),
+            ["nbf"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 150,
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 10,
             ["exp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300,
         };
@@ -304,13 +326,42 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
                 SuccessorQuery = request.RequestUri.Query;
             }
 
+            long run = long.Parse(GateRunId, System.Globalization.CultureInfo.InvariantCulture);
+            string link = $"https://github.com/{_repository}/actions/runs/{GateRunId}/job/55";
+            object consumer = new { id = 56, run_id = run, run_attempt = CurrentAttempt, status = RunStatus, conclusion = Conclusion, name = "consumer / integration", runner_group_name = JobRunnerGroup, labels = JobLabels };
+            object issuer = new
+            {
+                id = 55,
+                run_id = run,
+                run_attempt = CurrentAttempt,
+                status = "completed",
+                conclusion = "success",
+                name = "issuer / issue",
+                runner_group_name = "GitHub Actions",
+                labels = new[] { "ubuntu-latest" },
+                html_url = link,
+                started_at = DateTimeOffset.UtcNow.AddMinutes(-3),
+                completed_at = DateTimeOffset.UtcNow.AddSeconds(-1),
+            };
+            object[] jobs = Mutation switch
+            {
+                "duplicate" => [issuer, consumer, consumer],
+                "consumer-only" => [consumer],
+                _ => [issuer, consumer],
+            };
+            var review = new { state = Mutation == "rejected" ? "rejected" : "approved", comment = Mutation == "prior" ? "candidate-policy 101/1" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"candidate-policy {GateRunId}/{CurrentAttempt}"), user = new { id = Mutation == "reviewer" ? 9 : 1 }, environments = new[] { new { name = "candidate-policy", id = 99 } } };
             result = path switch
             {
-                var value when value.EndsWith("/approvals", StringComparison.Ordinal) => ReviewApproved ? new[] { new { state = "approved", user = new { id = 1 }, environments = new[] { new { name = "candidate-policy" } } } } : [],
-                var value when value.EndsWith("/jobs", StringComparison.Ordinal) => new { jobs = new[] { new { name = "Integration", runner_group_name = JobRunnerGroup, labels = JobLabels } } },
-                var value when value.Contains("/actions/runs/", StringComparison.Ordinal) => new { id = long.Parse(GateRunId, System.Globalization.CultureInfo.InvariantCulture), repository = new { full_name = "Hexalith/Orders" }, run_attempt = CurrentAttempt, run_number = 10, path = CallerPath, head_branch = DispatchBranch, head_sha = RunHead ?? (Payload["kind"]!.GetValue<string>() == "release" ? _targetCommit : _headCommit), created_at = "2026-10-10T00:00:00Z", workflow_id = 1, status = RunStatus, conclusion = Conclusion, @event = Payload["kind"]!.GetValue<string>() == "release" ? "workflow_dispatch" : "pull_request", pull_requests = new[] { new { number = 7, head = new { sha = _headCommit }, @base = new { sha = _baseCommit } } } },
+                var value when value.Contains("/releases/tags/", StringComparison.Ordinal) => new { immutable = Mutation != "mutable", tag_name = "v7.1.2", draft = false, prerelease = false },
+                var value when value.Contains("/git/ref/tags/", StringComparison.Ordinal) => new { @object = new { type = "commit", sha = Mutation == "tag" ? Head : Configuration.WorkflowSha } },
+                var value when value.EndsWith("/deployments/77", StringComparison.Ordinal) => new { id = 77, environment = "candidate-policy", sha = _targetCommit },
+                var value when value.EndsWith("/statuses", StringComparison.Ordinal) => new[] { new { log_url = Mutation == "deployment" ? "other" : link, state = "success" } },
+                var value when value.EndsWith("/approvals", StringComparison.Ordinal) => ReviewApproved ? new[] { review } : [],
+                var value when value.EndsWith("/jobs", StringComparison.Ordinal) => new { total_count = jobs.Length, jobs },
+                var value when value.Contains("/actions/runs/", StringComparison.Ordinal) => new { id = long.Parse(GateRunId, System.Globalization.CultureInfo.InvariantCulture), actor = new { id = 2 }, repository = new { full_name = _repository }, run_attempt = CurrentAttempt, run_number = 10, path = CallerPath, head_branch = DispatchBranch, head_sha = RunHead ?? (Payload["kind"]!.GetValue<string>() == "release" ? _targetCommit : _headCommit), created_at = "2026-10-10T00:00:00Z", workflow_id = 1, status = RunStatus, conclusion = Conclusion, @event = Payload["kind"]!.GetValue<string>() == "release" ? "workflow_dispatch" : "pull_request", pull_requests = new[] { new { number = 7, head = new { sha = _headCommit }, @base = new { sha = _baseCommit } } } },
                 var value when value.Contains("/contents/", StringComparison.Ordinal) => new { encoding = "base64", content = Convert.ToBase64String(request.RequestUri.Query == "?ref=" + _targetCommit && !ChangedCallerBytes ? "trusted workflow"u8 : "wrong workflow source"u8) },
-                var value when value.Contains("/environments/", StringComparison.Ordinal) => new { protection_rules = new[] { new { type = "required_reviewers", reviewers = Approved ? new[] { new { id = 1 } } : [] } } },
+                var value when value.EndsWith("/deployment-branch-policies", StringComparison.Ordinal) => new { total_count = 2, branch_policies = new[] { new { type = "branch", name = Mutation == "wide" ? "*" : "main" }, new { type = "branch", name = "refs/pull/*/merge" } } },
+                var value when value.Contains("/environments/", StringComparison.Ordinal) => new { id = 99, name = "candidate-policy", can_admins_bypass = Mutation == "bypass", deployment_branch_policy = new { protected_branches = false, custom_branch_policies = true }, protection_rules = new[] { new { type = "required_reviewers", reviewers = Approved ? new[] { new { type = "User", reviewer = new { id = 1 } } } : [] } } },
                 var value when value.Contains("/git/commits/", StringComparison.Ordinal) => new { sha = _targetCommit, parents = new[] { new { sha = WrongParents ? _headCommit : _baseCommit }, new { sha = WrongParents ? _baseCommit : _headCommit } } },
                 var value when value.Contains("/git/ref/", StringComparison.Ordinal) => new { @object = new { sha = ChangedBase ? _headCommit : _baseCommit } },
                 var value when value.EndsWith("/pulls/7", StringComparison.Ordinal) => new { state = PrState, merged = false, created_at = "2026-10-01T00:00:00Z", head = new { sha = ChangedHead ? _baseCommit : _headCommit }, @base = new { sha = _baseCommit, @ref = "main" }, merge_commit_sha = _targetCommit },
@@ -377,16 +428,18 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
         {
             ["iss"] = "https://token.actions.githubusercontent.com",
             ["aud"] = audience,
-            ["job_workflow_ref"] = ConsumerProofMode == "wrong-workflow" ? Configuration.WorkflowRef : Configuration.WorkflowRef.Replace("/candidate-policy.yml@", "/domain-ci.yml@", StringComparison.Ordinal),
+            ["job_workflow_ref"] = ConsumerProofMode == "wrong-workflow" ? Configuration.WorkflowRef : Configuration.WorkflowRef.Replace("/candidate-policy.yml@", "/candidate-consumer.yml@", StringComparison.Ordinal),
             ["job_workflow_sha"] = Configuration.WorkflowSha,
-            ["repository"] = "Hexalith/Orders",
-            ["workflow_ref"] = "Hexalith/Orders/.github/workflows/ci.yml@" + (Payload["kind"]!.GetValue<string>() == "release" ? "refs/heads/main" : "refs/pull/7/merge"),
+            ["repository"] = _repository,
+            ["workflow_sha"] = _targetCommit,
+            ["workflow_ref"] = _repository + "/.github/workflows/candidate.yml@" + (Payload["kind"]!.GetValue<string>() == "release" ? "refs/heads/main" : "refs/pull/7/merge"),
             ["runner_environment"] = "github-hosted",
             ["run_id"] = Payload["gateRunId"]!.GetValue<string>(),
             ["run_attempt"] = Payload["attemptSequence"]!.ToString(),
             ["sha"] = _targetCommit,
             ["ref"] = Payload["kind"]!.GetValue<string>() == "release" ? "refs/heads/main" : "refs/pull/7/merge",
             ["event_name"] = Payload["kind"]!.GetValue<string>() == "release" ? "workflow_dispatch" : "pull_request",
+            ["nbf"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 150,
             ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1,
             ["exp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300,
         };
@@ -401,16 +454,28 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
         int page = int.Parse(parameters["page"], System.Globalization.CultureInfo.InvariantCulture);
         WorkflowPages.Add(page);
         JsonArray runs = [];
+        JsonNode self = JsonSerializer.SerializeToNode(new { id = long.Parse(GateRunId, System.Globalization.CultureInfo.InvariantCulture), run_attempt = CurrentAttempt, run_number = 10, pull_requests = new[] { new { number = 7 } } })!;
         if (WorkflowPaginationMode is "paged" or "paged-successor")
         {
             int pageSize = int.Parse(parameters["per_page"], System.Globalization.CultureInfo.InvariantCulture);
             foreach (int index in Enumerable.Range(0, 31).Skip((page - 1) * pageSize).Take(pageSize))
             {
                 bool successor = index == 30 && WorkflowPaginationMode == "paged-successor";
+                if (index == 0)
+                {
+                    runs.Add(self);
+                    continue;
+                }
+
                 runs.Add(JsonSerializer.SerializeToNode(new { id = 200 + index, run_number = successor ? 51 : 20 + index, pull_requests = new[] { new { number = successor ? 7 : 8 } } }));
             }
 
             return new JsonObject { ["workflow_runs"] = runs, ["total_count"] = 31 };
+        }
+
+        if (WorkflowPaginationMode != "absent")
+        {
+            runs.Add(self);
         }
 
         if (NewerRequest)

@@ -1,0 +1,23 @@
+name: Candidate decision
+on:
+  workflow_dispatch:
+[[ pr_trigger ]]permissions: {}
+jobs:
+  issuer:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write
+    uses: Hexalith/Hexalith.Builds/.github/workflows/candidate-policy.yml@[[ builds_tag ]]
+    with:
+      candidate-module: '[[ module ]]'
+  consumer:
+    needs: issuer
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write
+    uses: Hexalith/Hexalith.Builds/.github/workflows/candidate-consumer.yml@[[ builds_tag ]]

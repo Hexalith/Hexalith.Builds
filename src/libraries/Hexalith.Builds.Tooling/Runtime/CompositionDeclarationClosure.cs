@@ -119,17 +119,28 @@ public static class CompositionDeclarationClosure
         bool complete = plan.PlatformActiveModule == PlatformManifestCommand.CompleteEnvironmentModule;
         bool projectsPackage = plan.SourceMapping?.Mode == WorkspaceMode.Package && plan.PlatformActiveModule == "projects"
             && plan.SelectedTest?.RequiresPreparedProjectsOwner() == true;
-        if (!complete && !projectsPackage && !IsProjectsSourceRun(plan.SourceMapping, plan.PlatformActiveModule, plan.PlatformDeclarationPaths))
+        bool memoriesCandidate = plan.PlatformActiveModule == "memories" && (plan.CandidatePolicy is not null || plan.SourceMapping?.Candidate is not null);
+        if (memoriesCandidate && (plan.CandidatePolicy is not { } authority || plan.SourceMapping?.Candidate?.DeclarationBinding is null
+            || authority.RunId != plan.RunId || authority.AttemptId != plan.AttemptId || plan.SourceMappingHash != plan.SourceMapping.ContentHash
+            || plan.SelectedTests is not [var suite] || suite != plan.SelectedTest || plan.PlatformDeclarationHash != suite.ManifestHash))
+        {
+            throw new InvalidDataException("Memories candidate attempt or mapping changed.");
+        }
+
+        if (!memoriesCandidate && !complete && !projectsPackage && !IsProjectsSourceRun(plan.SourceMapping, plan.PlatformActiveModule, plan.PlatformDeclarationPaths))
         {
             return null;
         }
 
         string projectsScope = projectsPackage ? "Projects package" : "Projects source";
         string scope = complete ? "complete Platform" : projectsScope;
+        scope = memoriesCandidate ? "Memories candidate" : scope;
         SourceMapping mapping = plan.SourceMapping ?? throw new InvalidDataException($"The {scope} run has no verified source mapping.");
         IReadOnlyList<PlatformModuleDeclaration> closure = LoadCore(new CompositionDeclarationOptions(mapping, plan.PlatformDeclarationPaths)
         {
             ActiveModule = plan.PlatformActiveModule,
+            Authority = plan.CandidatePolicy,
+            Suite = plan.SelectedTest,
             QualificationOwners = plan.QualificationOwners ?? [],
             Workspace = plan.Workspace,
         });
@@ -243,7 +254,8 @@ public static class CompositionDeclarationClosure
         }
 
         bool projectsPackage = options.Mapping.Mode == WorkspaceMode.Package && options.ActiveModule == "projects";
-        if (projectsPackage)
+        bool memoriesCandidate = options.ActiveModule == "memories" && (options.Mapping.Candidate is not null || options.Authority is not null);
+        if (memoriesCandidate || projectsPackage)
         {
             // Use the same pinned consumer at cold selection, companion preparation and AppHost replay.
             options = options with { ConsumerProjectName = CompositionDeclarationOptions.PlatformCompositionProjectName };
@@ -263,6 +275,22 @@ public static class CompositionDeclarationClosure
             {
                 snapshots.Add(owner, declaration);
             }
+        }
+
+        if (memoriesCandidate)
+        {
+            if (options is not { Authority: { } authority, Suite: { } suite, Mapping.Candidate: { DeclarationBinding: not null } map }
+                || qualificationOwners.Count != 0 || options.TimesheetsEnabled || suppliedDeclarations is not [var active]
+                || Id(active.Declaration) != "memories" || active.SourceHash != suite.ManifestHash
+                || !Dependencies(active).SequenceEqual(["eventstore"])
+                || options.DeclarationPaths is not [var file] || !suite.MatchesSource(file)
+                || !IsCommittedSelector(options, active, pathComparer, cancellationToken, "Hexalith.Memories")
+                || CandidatePolicy.MemoriesCandidate.Bind(options.Mapping, authority, suite, map.Artifacts) != map.DeclarationBinding)
+            {
+                throw new InvalidDataException("Memories requires the authenticated candidate declaration.");
+            }
+
+            paths[paths.IndexOf(snapshots["memories"].Source)] = active.FullPath!;
         }
 
         // A supplied reference-owner file is already part of the source set or release snapshot.
@@ -321,7 +349,7 @@ public static class CompositionDeclarationClosure
         Dictionary<string, PlatformModuleDeclaration> byId = declarations.ToDictionary(declaration => Id(declaration.Declaration), StringComparer.Ordinal);
         bool projectsSource = IsProjectsSourceRun(options.Mapping, options.ActiveModule, options.DeclarationPaths);
         if (projectsSource && (suppliedDeclarations.Count != 1 || !byId.TryGetValue("projects", out PlatformModuleDeclaration? selector)
-            || !IsCommittedProjectsSelector(options, selector, pathComparer, cancellationToken)))
+            || !IsCommittedSelector(options, selector, pathComparer, cancellationToken)))
         {
             throw new InvalidDataException("The Projects source selector requires the committed canonical declaration and an aligned Platform identity.");
         }
@@ -331,7 +359,7 @@ public static class CompositionDeclarationClosure
             || options.Mapping is not { HasGit: true, ActiveModule: "Hexalith.Projects" }
             || !byId.TryGetValue("projects", out PlatformModuleDeclaration? selectedPackage)
             || selectedPackage.SourceHash != packageSelector.SourceHash
-            || !IsCommittedProjectsSelector(options, packageSelector, pathComparer, cancellationToken)
+            || !IsCommittedSelector(options, packageSelector, pathComparer, cancellationToken)
             || !Dependencies(packageSelector).ToHashSet(StringComparer.Ordinal).SetEquals([.. _referenceOwners, .. _projectsPackageOwners])))
         {
             throw new InvalidDataException("The Projects package selector requires the committed canonical declaration and its exact release dependency closure.");
@@ -348,6 +376,15 @@ public static class CompositionDeclarationClosure
         if (options.ActiveModule is not null)
         {
             Select(options.ActiveModule, options.ActiveModule == "projects");
+        }
+
+        if (memoriesCandidate)
+        {
+            Select("tenants");
+            if (byId["memories"].SourceHash != options.Suite!.ManifestHash || !selected.SetEquals(_referenceOwners))
+            {
+                throw new InvalidDataException("Memories candidate declaration or fixture closure changed.");
+            }
         }
 
         foreach (string owner in qualificationOwners)
@@ -429,11 +466,12 @@ public static class CompositionDeclarationClosure
     private static string DirectOwnerManifest(string owner) =>
         Path.Combine("references", Repository(owner), PlatformManifestCommand.OwnerManifestPath);
 
-    private static bool IsCommittedProjectsSelector(
+    private static bool IsCommittedSelector(
         CompositionDeclarationOptions options,
         PlatformModuleDeclaration selector,
         StringComparer pathComparer,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string repository = "Hexalith.Projects")
     {
         string root = options.Mapping.Root;
         string relative = PlatformManifestCommand.OwnerManifestPath;
@@ -445,11 +483,22 @@ public static class CompositionDeclarationClosure
                 ? options.Mapping.IdentityFindings.Count != 0
                 : options.Mapping.IdentityFindings.Any(finding => finding.RuleId is "HXW007" or "HXW008"))
             || !pathComparer.Equals(platform.PlatformPath, Path.Combine(root, "references", "Hexalith.Platform"))
-            || !options.Mapping.Entries.Any(entry => entry.Identity == "Hexalith.Projects" && entry.Origin == "source" && pathComparer.Equals(entry.Path, root))
+            || !options.Mapping.Entries.Any(entry => entry.Identity == repository && entry.Origin == "source" && pathComparer.Equals(entry.Path, root))
             || !pathComparer.Equals(selector.FullPath, canonical)
             || !IsCanonicalSourceFile(root, relative, pathComparer))
         {
             return false;
+        }
+
+        if (repository == "Hexalith.Memories")
+        {
+            CompositionProcessResult head = GitWorkspaceProcess.Run(root, 1024, default, cancellationToken, "rev-parse", "HEAD");
+            CompositionProcessResult dirty = GitWorkspaceProcess.Run(root, 1024, default, cancellationToken, "status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none");
+            if (!GitSucceeded(head) || head.Output.Trim() != options.Authority?.Candidate.GetProperty("committedRevision").GetString()
+                || !GitSucceeded(dirty) || dirty.Output.Length != 0)
+            {
+                return false;
+            }
         }
 
         CompositionProcessResult tracked = GitWorkspaceProcess.Run(root, 1024, default, cancellationToken, "ls-tree", "-z", "HEAD", "--", relative);

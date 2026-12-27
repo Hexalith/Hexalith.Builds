@@ -14,21 +14,12 @@ import os
 import re
 from pathlib import Path
 import urllib.parse
-import urllib.request
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from candidate_authority import approval, enrollment, get_json, proof, require, CALLER
 
 POLICY_ID = "hexalith.platform.candidate-and-attachment-policy.v1"
-
-
-def get_json(url, token):
-    request = urllib.request.Request(url, headers={
-        "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-        "User-Agent": "hexalith-candidate-policy/1", "Cache-Control": "no-cache",
-    })
-    with urllib.request.urlopen(request, timeout=30) as response:
-        data = response.read(1024 * 1024 + 1)
-    if len(data) > 1024 * 1024:
-        raise ValueError("authority-response-too-large")
-    return json.loads(data)
 
 
 def issue(module_id, environ, get=get_json):
@@ -45,16 +36,13 @@ def issue(module_id, environ, get=get_json):
         raise ValueError("latest-issued-attempt-required")
     if run["event"] != environ["GITHUB_EVENT_NAME"]:
         raise ValueError("github-event-binding-mismatch")
-    environment = get(f"{root}/environments/candidate-policy", token)
-    if not any(rule["type"] == "required_reviewers" and rule.get("reviewers") for rule in environment["protection_rules"]):
-        raise ValueError("approval-unavailable")
-    reviews = get(f"{root}/actions/runs/{run_id}/approvals", token)
-    applicable = [review for review in reviews if any(item["name"] == "candidate-policy" for item in review["environments"])]
-    if not applicable or any(review["state"] != "approved" or review["user"]["id"] <= 0 for review in applicable):
-        raise ValueError("approval-unavailable")
+    entry = enrollment(environ, get, "policy")
+    require(entry["ModuleId"] == module_id and run["path"] == CALLER, "issuer-workflow-mismatch")
+    require(run["status"] == "in_progress", "request-not-pending")
+    approved = approval(root, environ, get, entry)
     seed = f"{repository}/{run_id}/{attempt}"
     payload = {
-        "policyId": POLICY_ID, "repository": repository, "moduleId": module_id,
+        **approved, "policyId": POLICY_ID, "repository": repository, "moduleId": module_id,
         "gateRunId": run_id, "attemptSequence": attempt,
         "runId": hashlib.sha256((seed + "/run").encode()).hexdigest()[:32],
         "attemptId": hashlib.sha256((seed + "/attempt").encode()).hexdigest()[:32],
@@ -98,7 +86,7 @@ def issue(module_id, environ, get=get_json):
             "id": number, "headCommit": head, "baseCommit": base, "mergeResultCommit": target,
         })
     elif run["event"] == "workflow_dispatch":
-        if environ["GITHUB_REF"] != "refs/heads/main" or run["head_branch"] != "main":
+        if run["actor"]["id"] != entry["ReleaseActorId"] or environ["GITHUB_REF"] != "refs/heads/main" or run["head_branch"] != "main":
             raise ValueError("release-authority-mismatch")
         target = run["head_sha"]
         if environ["GITHUB_SHA"] != target or get(f"{root}/git/commits/{target}", token)["sha"] != target:
@@ -108,8 +96,9 @@ def issue(module_id, environ, get=get_json):
         raise ValueError("authenticated-request-required")
     raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=True).encode()
     audience = "hexalith-candidate-v1:" + hashlib.sha256(raw).hexdigest()
-    oidc_url = environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=" + urllib.parse.quote(audience, safe="")
-    attestation = get(oidc_url, environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"])["value"]
+    require(get(f"{root}/actions/runs/{run_id}", token) == run, "fresh-request-required")
+    attestation, _, claims = proof(environ, get, audience, "policy")
+    require(claims["job_workflow_ref"] == entry["WorkflowRef"], "issuer-workflow-mismatch")
     return {"payload": base64.b64encode(raw).decode(), "token": attestation}
 
 
@@ -123,4 +112,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        sys.exit("HXP301 authority-unavailable")

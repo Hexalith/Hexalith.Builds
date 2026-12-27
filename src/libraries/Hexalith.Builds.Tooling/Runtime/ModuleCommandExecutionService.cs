@@ -1404,8 +1404,14 @@ public static class ModuleCommandExecutionService
 
                         CandidatePolicy.CandidatePolicyValidator.ValidateSelection(candidate, selected!.ModuleId, selected.Mode, context);
                         await gate.VerifyExecutionAsync(candidate, context, startupToken ?? cancellationToken).ConfigureAwait(false);
+                        CandidatePolicy.CandidatePolicyBinding refreshed = await gate.ResolveAsync(candidateRequestPath, startupToken ?? cancellationToken).ConfigureAwait(false);
+                        if (!System.Text.Json.JsonElement.DeepEquals(candidate.Decision, refreshed.Decision))
+                        {
+                            throw new CandidatePolicy.CandidatePolicyException("decision-producer-mismatch");
+                        }
+
                         CompositionProcessResult head = await GitWorkspaceProcess.RunAsync(mapping.Root, startupToken ?? cancellationToken, "rev-parse", "HEAD").ConfigureAwait(false);
-                        CompositionProcessResult dirty = await GitWorkspaceProcess.RunAsync(mapping.Root, startupToken ?? cancellationToken, "status", "--porcelain", "--untracked-files=normal").ConfigureAwait(false);
+                        CompositionProcessResult dirty = await GitWorkspaceProcess.RunAsync(mapping.Root, startupToken ?? cancellationToken, "status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none").ConfigureAwait(false);
                         if (head.ExitCode != 0 || head.Output.Trim() != candidate.Candidate.GetProperty("committedRevision").GetString() || dirty.ExitCode != 0 || dirty.Output.Length != 0)
                         {
                             throw CandidatePolicy.CandidatePolicyException.Artifact(mapping.ActiveModule, "clean-exact-candidate-checkout-required");
@@ -1414,7 +1420,18 @@ public static class ModuleCommandExecutionService
                         if (candidate.Artifacts is { } inventory)
                         {
                             string directory = Path.Combine(Path.GetFullPath(options.WorkspaceRoot), candidate.RunId, "candidate");
-                            mapping = mapping with { Candidate = new CandidatePolicy.CandidateArtifactMap(directory, mapping.ActiveModule, inventory) };
+                            string? binding = null;
+                            if (selected.ModuleId == "memories")
+                            {
+                                if (selections.Count != 1 || attachedSelections.Count != 0 || filter is not null)
+                                {
+                                    throw CandidatePolicy.CandidatePolicyException.Artifact("memories", "dedicated-package-suite-required");
+                                }
+
+                                binding = CandidatePolicy.MemoriesCandidate.Bind(mapping, candidate, selected, inventory);
+                            }
+
+                            mapping = mapping with { Candidate = new CandidatePolicy.CandidateArtifactMap(directory, mapping.ActiveModule, inventory) { DeclarationBinding = binding } };
                             observer = new CandidatePolicy.CandidateLoadObserver(mapping.Candidate);
                         }
 

@@ -22,6 +22,9 @@ public sealed record CompositionTokenRequest(
     bool GlobalAdministrator,
     TimeSpan Lifetime)
 {
+    /// <summary>Gets a value indicating whether this is a restricted Memories REST bearer.</summary>
+    public bool MemoriesApi { get; init; }
+
     /// <summary>Gets the explicit authenticated owner surface, or null for legacy compositions without surface policy.</summary>
     public string? Surface { get; init; }
 
