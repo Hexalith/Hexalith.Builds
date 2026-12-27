@@ -222,6 +222,7 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
             IReadOnlyList<CompositionRunUiMarker> markers;
             string? platformModel = null;
             string? mcpCliTool = null;
+            System.Text.Json.JsonElement? expected = null;
             if (platformComposition)
             {
                 SourceMapping mapping = _options.SourceMapping ?? throw new InvalidOperationException("Platform v2 requires a resolved source mapping.");
@@ -241,16 +242,28 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
                     await CompositionFixtureProducer.RetrievePackageAsync(mapping, preparedWorkspace, startupBound.Token).ConfigureAwait(false);
                 }
 
-                if (completeEnvironment
+                if (_options.CandidatePolicy is { } authority)
+                {
+                    if (mapping.Candidate is null)
+                    {
+                        throw CandidatePolicy.CandidatePolicyException.Artifact(activeModule, "candidate-build-inventory-required");
+                    }
+
+                    CatalogVersionSnapshot catalog = CatalogVersionMaterializer.ReadVerifiedSnapshot(mapping, mapping.ContentHash, Path.Combine(preparedWorkspace, "source-mapping", "catalog-versions.json"));
+                    expected = await CandidatePolicy.CandidateRelease.PrepareAsync(authority, mapping, catalog.Versions, preparedWorkspace, startupBound.Token).ConfigureAwait(false);
+                }
+
+                bool buildTool = completeEnvironment || mapping.Candidate is not null;
+                if (mapping.Candidate is not null || (completeEnvironment
                     ? closure!.Any(declaration => CompositionDeclarationClosure.Id(declaration.Declaration) == PlatformManifestCommand.McpCliModule)
-                    : PlatformManifestCommand.BuildsMcpCli(activeModule, mapping))
+                    : PlatformManifestCommand.BuildsMcpCli(activeModule, mapping)))
                 {
                     // McpCli is a run-scoped tool, not a server. A missing checkout or project raises
                     // WorkspaceMappingException (HXW004), which refuses the run before any resource starts.
                     try
                     {
                         mcpCliTool = await (_options.McpCliBuildOverride?.Invoke(mapping, preparedWorkspace, startupBound.Token)
-                            ?? PlatformManifestCommand.BuildMcpCliAsync(mapping, preparedWorkspace, deadlineUtc, completeEnvironment, startupBound.Token)).ConfigureAwait(false);
+                            ?? PlatformManifestCommand.BuildMcpCliAsync(mapping, preparedWorkspace, deadlineUtc, buildTool, startupBound.Token)).ConfigureAwait(false);
                     }
                     catch (TimeoutException)
                     {
@@ -409,10 +422,12 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
                 QualificationOwners = _options.QualificationOwners.Count == 0 ? null : _options.QualificationOwners,
                 CompositionContentIdentity = closure is null ? null : TestEnvironment.TestEnvironmentDescriptorWriter.CompositionIdentity(closure, _options.SelectedTest, _options.QualificationOwners),
                 McpCliToolPath = mcpCliTool,
+                CandidateExpected = expected,
                 PreparedNativeBuild = _options.PreparedNativeBuild,
             };
 
             string signingKey = CompositionSigningKey.Create();
+            plan.SourceMapping?.Candidate?.Seal(plan, signingKey);
             plan = CompositionQualificationOwners.Bind(plan, signingKey);
             plan = CompositionFixtureProducer.Bind(plan, signingKey);
             plan = CompositionPreparedNativeBuild.Bind(plan, signingKey);
@@ -436,6 +451,7 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
                     [CompositionEnvironment.DaprRuntimePath] = plan.DaprHome,
                     ["DOTNET_ENVIRONMENT"] = "Development",
                 };
+                plan.SourceMapping?.Candidate?.Apply(preflightEnvironment);
                 if (plan.QualificationOwners is { Count: > 0 })
                 {
                     preflightEnvironment[CompositionEnvironment.QualificationOwnersRequired] = "1";
@@ -558,6 +574,11 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
         {
             ToolDiagnostic blocked = Diagnostic("HXR031", ToolPhase.Topology, ToolFailureCategory.TopologyOrLifecycle, conflict.Message, "resources", "Stop the named owning run or choose independent resources; attachment is never implicit.");
             return await FailAndTearDownAsync(runId, appHost, manifestHash, CompositionRunStatus.Failed, blocked, ToolExitCode.TopologyOrLifecycle, requestedAt, deadline).ConfigureAwait(false);
+        }
+        catch (CandidatePolicy.CandidatePolicyException refusal) when (CandidateStateIssued && runId is not null && refusal.ArtifactId is not null)
+        {
+            ToolDiagnostic diagnostic = Diagnostic("HXP301", ToolPhase.Evidence, ToolFailureCategory.EvidencePolicy, refusal.Message, "artifacts", null);
+            return await FailAndTearDownAsync(runId, appHost, manifestHash, CompositionRunStatus.Failed, diagnostic, ToolExitCode.EvidenceSchemaOrPolicy, requestedAt, deadline).ConfigureAwait(false);
         }
         catch (CandidatePolicy.CandidatePolicyException)
         {

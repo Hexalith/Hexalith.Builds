@@ -14,4 +14,8 @@ using System.Text.Json;
 /// <param name="Candidate">The existing v1 candidate representation.</param>
 /// <param name="Decision">The existing v1 decision representation.</param>
 /// <param name="ReuseLineage">Explicit own production and empty reused sources.</param>
-public sealed record CandidatePolicyBinding(string RunId, string AttemptId, int AttemptSequence, JsonElement Candidate, JsonElement Decision, JsonElement ReuseLineage);
+public sealed record CandidatePolicyBinding(string RunId, string AttemptId, int AttemptSequence, JsonElement Candidate, JsonElement Decision, JsonElement ReuseLineage)
+{
+    /// <summary>Gets the independently enrolled inventory, kept in the issuing runner only.</summary>
+    internal IReadOnlyList<CandidateArtifact>? Artifacts { get; init; }
+}

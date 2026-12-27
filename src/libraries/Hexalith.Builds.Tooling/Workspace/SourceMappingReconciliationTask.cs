@@ -179,6 +179,19 @@ public sealed class SourceMappingReconciliationTask : ITask
             {
                 string path = project.GetMetadata("FullPath");
                 (string Identity, string Path) packageRoot = packageRoots.FirstOrDefault(candidate => IsInPackageRoot(candidate.Path, path));
+                if (mapping.Candidate is { } candidate && candidate.Artifacts.FirstOrDefault(spec =>
+                    spec.Project is not null && spec.Kind is "contracts" or "server" or "extension"
+                    && SamePath(path, Path.Combine(mapping.Root, spec.Project))) is { } library)
+                {
+                    if (!ManagePackageVersionsCentrally || !PackageVersions.Any(pin => pin.ItemSpec == library.Id && pin.GetMetadata("Version") == library.Version)
+                        || Packages.Any(package => package.ItemSpec == library.Id))
+                    {
+                        return Error("HXW006", $"Candidate package '{library.Id}' requires its exact central version and one reference.");
+                    }
+
+                    packageRoot = (candidate.Owner, mapping.Root);
+                }
+
                 if (packageRoot.Path is null)
                 {
                     string? unsupportedRetainedMetadata = UnsupportedMetadata(project, ["SetConfiguration", "SetPlatform", "GlobalPropertiesToRemove"]);

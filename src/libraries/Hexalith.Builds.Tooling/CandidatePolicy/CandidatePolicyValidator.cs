@@ -77,8 +77,26 @@ public static class CandidatePolicyValidator
             throw new CandidatePolicyException("decision-producer-mismatch");
         }
 
-        // No enrolled, authenticated qualification producer exists yet. JSON reference IDs cannot enroll one.
-        // Story 3.9 supplies loaded identities; live tool acceptance and qualification remain independent prerequisites.
+        if (authority.Artifacts is not { Count: > 0 })
+        {
+            throw new CandidatePolicyException("candidate-build-inventory-required");
+        }
+
+        foreach (JsonElement row in bindings.GetProperty("artifacts").GetProperty("expected").GetProperty("items").EnumerateArray())
+        {
+            string id = S(row, "artifactId");
+            if (gate.ArtifactContentIdentities?.GetValueOrDefault(id) != S(row, "contentIdentity"))
+            {
+                throw CandidatePolicyException.Artifact(id, "candidate-producer-proof-required");
+            }
+        }
+
+        if (gate.ArtifactEvidenceIdentity != CandidateArtifactMap.EvidenceIdentity(bindings))
+        {
+            throw new CandidatePolicyException("candidate-producer-proof-required");
+        }
+
+        // JSON reference IDs cannot authenticate tool qualification.
         throw new CandidatePolicyException("tool-qualification-authentication-unavailable");
     }
 
@@ -173,12 +191,19 @@ public static class CandidatePolicyValidator
             }
 
             JsonElement artifacts = after.GetProperty("artifacts");
-            if (!Equal(before.GetProperty("artifacts").GetProperty("expected"), artifacts.GetProperty("expected")))
+            JsonElement original = before.GetProperty("artifacts").GetProperty("expected");
+            JsonElement terminal = artifacts.GetProperty("expected");
+            if (!Equal(original, terminal))
             {
-                throw new CandidatePolicyException("descriptor-result-disagreement");
+                JsonElement[] left = Populated(original) ? [.. original.GetProperty("items").EnumerateArray()] : [];
+                JsonElement[] right = Populated(terminal) ? [.. terminal.GetProperty("items").EnumerateArray()] : [];
+                int index = left.Zip(right).TakeWhile(pair => Equal(pair.First, pair.Second)).Count();
+                JsonElement[] differing = index < left.Length ? left : right;
+                string id = index < differing.Length ? S(differing[index], "artifactId") : S(candidate, "moduleId");
+                throw CandidatePolicyException.Artifact(id, "descriptor-result-disagreement");
             }
 
-            ValidateArtifacts(authority, artifacts);
+            ValidateArtifacts(authority, before.GetProperty("artifacts"), artifacts);
             JsonElement suite = after.GetProperty("suite");
             if (!Equal(before.GetProperty("suite").GetProperty("declared"), suite.GetProperty("declared")))
             {
@@ -245,28 +270,106 @@ public static class CandidatePolicyValidator
         }
     }
 
-    private static void ValidateArtifacts(CandidatePolicyBinding authority, JsonElement artifacts)
+    /// <summary>Reconciles the issued inventory with original and terminal observations.</summary>
+    /// <param name="authority">The trusted selection.</param>
+    /// <param name="prior">Descriptor artifact bindings.</param>
+    /// <param name="artifacts">Result artifact bindings.</param>
+    /// <param name="final">Require full coverage after the last selected profile.</param>
+    /// <exception cref="CandidatePolicyException">An artifact or consumer is missing or changed.</exception>
+    internal static void ValidateArtifacts(CandidatePolicyBinding authority, JsonElement prior, JsonElement artifacts, bool final = true)
     {
         JsonElement expected = artifacts.GetProperty("expected");
         JsonElement loaded = artifacts.GetProperty("loaded");
-        if (!Populated(expected) || !Populated(loaded) || expected.GetProperty("items").GetArrayLength() == 0 || loaded.GetProperty("items").GetArrayLength() == 0)
+        string module = S(authority.Candidate, "moduleId");
+        Dictionary<string, JsonElement> items = [with(StringComparer.OrdinalIgnoreCase)];
+        if (Populated(expected))
         {
-            throw new CandidatePolicyException("artifact-identities-required");
+            foreach (JsonElement item in expected.GetProperty("items").EnumerateArray())
+            {
+                string id = S(item, "artifactId");
+                CandidateArtifact? spec = authority.Artifacts?.FirstOrDefault(a => a.Id == id);
+                CandidateCatalogPin? pin = spec?.Catalog;
+                if (!items.TryAdd(id, item) || !ValidHash(item) || S(item, "configuration") != "Release"
+                    || (authority.Artifacts is not null && (spec is null || spec.Version != S(item, "version") || spec.Kind != S(item, "kind")))
+                    || S(item, "moduleId") != (pin?.ModuleId ?? module)
+                    || S(item, "repository") != (pin?.Repository ?? S(authority.Candidate, "repository"))
+                    || S(item, "committedRevision") != (pin?.CommittedRevision ?? S(authority.Candidate, "committedRevision"))
+                    || (pin is not null && (pin.ModuleId == module || pin.ContentIdentity != S(item, "contentIdentity"))))
+                {
+                    throw CandidatePolicyException.Artifact(id);
+                }
+            }
         }
 
-        JsonElement[] items = [.. expected.GetProperty("items").EnumerateArray()];
-        JsonElement[] observed = [.. loaded.GetProperty("items").EnumerateArray()];
-        string module = S(authority.Candidate, "moduleId");
-        if (items.Select(item => (S(item, "artifactId"), S(item, "moduleId"))).Distinct().Count() != items.Length
-            || !items.Any(item => S(item, "moduleId") == module)
-            || items.Any(item => S(item, "moduleId") == module && (S(item, "configuration") != "Release" || S(item, "committedRevision") != S(authority.Candidate, "committedRevision") || S(item, "repository") != S(authority.Candidate, "repository")))
-            || observed.Any(item => !items.Any(expectedItem => SameArtifact(item, expectedItem)))
-            || items.Any(item => !observed.Any(actual => SameArtifact(item, actual)))
-            || _consumers.Any(consumer => !observed.Any(item => S(item, "consumerKind") == consumer)))
+        if (authority.Artifacts?.FirstOrDefault(spec => !items.ContainsKey(spec.Id)) is { } missing)
         {
-            throw new CandidatePolicyException("artifact-identity-mismatch");
+            throw CandidatePolicyException.Artifact(missing.Id, "artifact-identities-required");
+        }
+
+        if (items.Count == 0 || !Populated(loaded) || loaded.GetProperty("items").GetArrayLength() == 0)
+        {
+            throw CandidatePolicyException.Artifact(items.Keys.FirstOrDefault() ?? module, "artifact-identities-required");
+        }
+
+        HashSet<(string Id, string Consumer, string Kind)> seen = [];
+        foreach (JsonElement observation in loaded.GetProperty("items").EnumerateArray())
+        {
+            string id = S(observation, "artifactId");
+            string consumer = S(observation, "consumerId");
+            string kind = S(observation, "consumerKind");
+            CandidateArtifact? spec = authority.Artifacts?.FirstOrDefault(a => a.Id == id);
+            if (!items.TryGetValue(id, out JsonElement item) || !SameArtifact(observation, item)
+                || !seen.Add((id, consumer, kind)) || !_consumers.Contains(kind, StringComparer.Ordinal)
+                || (spec is not null && spec.Consumers.GetValueOrDefault(consumer) != kind))
+            {
+                throw CandidatePolicyException.Artifact(id);
+            }
+        }
+
+        JsonElement earlier = prior.GetProperty("loaded");
+        if (Populated(earlier))
+        {
+            HashSet<(string, string, string)> previous = [];
+            foreach (JsonElement observation in earlier.GetProperty("items").EnumerateArray())
+            {
+                string id = S(observation, "artifactId");
+                (string, string, string) key = (id, S(observation, "consumerId"), S(observation, "consumerKind"));
+                if (!previous.Add(key) || !seen.Contains(key) || !SameArtifact(observation, items[id]))
+                {
+                    throw CandidatePolicyException.Artifact(id);
+                }
+            }
+        }
+
+        if (!final)
+        {
+            return;
+        }
+
+        foreach ((string id, JsonElement item) in items)
+        {
+            CandidateArtifact? spec = authority.Artifacts?.FirstOrDefault(a => a.Id == id);
+            if ((spec is not null && (spec.Consumers.Count == 0 || spec.Consumers.Any(pair => !seen.Contains((id, pair.Key, pair.Value)))))
+                || (spec?.Catalog is null && RequiredConsumers(S(item, "kind")).Any(kind => !seen.Any(row => row.Id == id && row.Kind == kind))))
+            {
+                throw CandidatePolicyException.Artifact(id);
+            }
+        }
+
+        if (!items.Values.Any(item => S(item, "moduleId") == module)
+            || _consumers.Any(kind => !seen.Any(row => row.Kind == kind && S(items[row.Id], "moduleId") == module)))
+        {
+            throw CandidatePolicyException.Artifact(module);
         }
     }
+
+    private static string[] RequiredConsumers(string kind) => kind switch
+    {
+        "server" or "extension" or "service" => ["composed-host"],
+        "tool" => ["mcpcli"],
+        "test" => ["tests"],
+        _ => _consumers,
+    };
 
     private static void ValidateSuite(JsonElement suite)
     {
@@ -292,7 +395,11 @@ public static class CandidatePolicyValidator
         }
     }
 
-    private static bool SameArtifact(JsonElement left, JsonElement right) => S(left, "artifactId") == S(right, "artifactId")
+    private static bool ValidHash(JsonElement row) => row.TryGetProperty("contentIdentity", out JsonElement value)
+        && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: 71 } hash
+        && hash.StartsWith("sha256:", StringComparison.Ordinal) && hash[7..].All(char.IsAsciiHexDigitLower);
+
+    private static bool SameArtifact(JsonElement left, JsonElement right) => ValidHash(left) && S(left, "artifactId") == S(right, "artifactId")
         && S(left, "moduleId") == S(right, "moduleId") && S(left, "contentIdentity") == S(right, "contentIdentity");
 
     private static void ValidateStartupDeclarations(JsonElement before, JsonElement after)
@@ -398,6 +505,23 @@ public static class CandidatePolicyValidator
                     || (lineage.TryGetProperty("sourceDecisionIds", out JsonElement decisions) && decisions.ValueKind == JsonValueKind.Array && decisions.GetArrayLength() > 0)))
             {
                 throw new CandidatePolicyException("no-cross-decision-reuse");
+            }
+
+            if (bindings.TryGetProperty("artifacts", out JsonElement artifacts))
+            {
+                foreach (JsonProperty section in artifacts.EnumerateObject())
+                {
+                    if (section.Name is not ("expected" or "loaded") || !section.Value.TryGetProperty("items", out JsonElement items))
+                    {
+                        continue;
+                    }
+
+                    JsonElement row = items.EnumerateArray().FirstOrDefault(item => !ValidHash(item));
+                    if (row.ValueKind == JsonValueKind.Object)
+                    {
+                        throw CandidatePolicyException.Artifact(row.TryGetProperty("artifactId", out JsonElement id) ? id.GetString() : null, "artifact-identities-required");
+                    }
+                }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException or InvalidOperationException)

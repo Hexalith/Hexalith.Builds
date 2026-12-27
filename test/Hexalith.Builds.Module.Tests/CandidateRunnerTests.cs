@@ -96,6 +96,73 @@ public sealed class CandidateRunnerTests
         Should.Throw<CandidatePolicyException>(() => CandidatePolicyValidator.ValidateEvidence(binding, JsonSerializer.SerializeToElement(descriptor), JsonSerializer.SerializeToElement(result))).Condition.ShouldBe(condition);
     }
 
+    /// <summary>A second artifact cannot cover a missing consumer or overwrite an earlier observation.</summary>
+    /// <param name="fault">The inconsistent proof.</param>
+    /// <returns>The named artifact refusal.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Unknown case.</exception>
+    [Theory]
+    [InlineData("missing-consumer")]
+    [InlineData("changed-load")]
+    [InlineData("duplicate")]
+    [InlineData("catalog")]
+    [InlineData("descriptor-drift")]
+    [InlineData("wrong-revision")]
+    public async Task RefusesIncompleteArtifactProofAsync(string fault)
+    {
+        using CandidateGateFixture fixture = new();
+        CandidatePolicyBinding binding = await fixture.Gate.ResolveAsync(fixture.Sign(), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        (JsonObject descriptor, JsonObject result) = Evidence(binding, fixture.Context);
+        JsonNode artifacts = result["bindings"]!["artifacts"]!;
+        JsonArray expected = artifacts["expected"]!["items"]!.AsArray();
+        JsonArray loaded = artifacts["loaded"]!["items"]!.AsArray();
+        JsonNode extra = expected[0]!.DeepClone();
+        extra["artifactId"] = "Orders.Contracts";
+        expected.Add(extra);
+        foreach (JsonNode? item in loaded.ToArray())
+        {
+            JsonNode copy = item!.DeepClone();
+            copy["artifactId"] = "Orders.Contracts";
+            loaded.Add(copy);
+        }
+
+        switch (fault)
+        {
+            case "missing-consumer":
+                loaded.RemoveAt(3);
+                break;
+            case "duplicate":
+                loaded.Add(loaded[3]!.DeepClone());
+                break;
+            case "changed-load":
+                descriptor["bindings"]!["artifacts"]!["loaded"] = artifacts["loaded"]!.DeepClone();
+                descriptor["bindings"]!["artifacts"]!["loaded"]!["items"]![3]!["contentIdentity"] = "sha256:" + new string('8', 64);
+                break;
+            case "catalog":
+                extra["moduleId"] = "other";
+                foreach (JsonNode? item in loaded.Skip(3))
+                {
+                    item!["moduleId"] = "other";
+                }
+
+                break;
+            case "descriptor-drift":
+                break;
+            case "wrong-revision":
+                extra["committedRevision"] = new string('b', 40);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(fault));
+        }
+
+        descriptor["bindings"]!["artifacts"]!["expected"] = artifacts["expected"]!.DeepClone();
+        if (fault == "descriptor-drift")
+        {
+            extra["contentIdentity"] = "sha256:" + new string('8', 64);
+        }
+
+        Should.Throw<CandidatePolicyException>(() => CandidatePolicyValidator.ValidateEvidence(binding, JsonSerializer.SerializeToElement(descriptor), JsonSerializer.SerializeToElement(result))).Message.ShouldContain("Orders.Contracts");
+    }
+
     /// <summary>Even a complete, reader-valid fixture cannot authenticate its own tool qualification references.</summary>
     /// <returns>The explicit acceptance refusal without claiming live qualification.</returns>
     [Fact]
@@ -114,7 +181,21 @@ public sealed class CandidateRunnerTests
         TestEnvironmentContractReader.ReadDescriptor(environmentPath, TestContext.Current.CancellationToken).IsValid.ShouldBeTrue();
         TestEnvironmentContractReader.ReadResult(resultPath, TestContext.Current.CancellationToken).IsValid.ShouldBeTrue();
         CandidatePolicyException refusal = await Should.ThrowAsync<CandidatePolicyException>(() => CandidatePolicyValidator.ValidateAcceptanceAsync(fixture.Gate, request, environmentPath, resultPath, TestContext.Current.CancellationToken)).ConfigureAwait(true);
-        refusal.Condition.ShouldBe("tool-qualification-authentication-unavailable");
+        refusal.Condition.ShouldBe("candidate-build-inventory-required");
+        JsonElement bindings = JsonSerializer.SerializeToElement(result["bindings"]);
+        string hash = bindings.GetProperty("artifacts").GetProperty("expected").GetProperty("items")[0].GetProperty("contentIdentity").GetString()!;
+        CandidateGateConfiguration enrolled = fixture.Configuration with
+        {
+            Artifacts = [new("Orders", "contracts", "1.0.0", _consumers.ToDictionary(c => c, StringComparer.Ordinal), "Orders.csproj", null)],
+            ArtifactContentIdentities = new Dictionary<string, string>(StringComparer.Ordinal) { ["Orders"] = hash },
+            ArtifactEvidenceIdentity = CandidateArtifactMap.EvidenceIdentity(bindings),
+        };
+        CandidateGateClient gate = new(fixture.Client, enrolled, "fixture-read-token") { ConsumerTokenRequestOverride = fixture.Gate.ConsumerTokenRequestOverride };
+        CandidatePolicyException unavailable = await Should.ThrowAsync<CandidatePolicyException>(() => CandidatePolicyValidator.ValidateAcceptanceAsync(gate, request, environmentPath, resultPath, TestContext.Current.CancellationToken)).ConfigureAwait(true);
+        unavailable.Condition.ShouldBe("tool-qualification-authentication-unavailable");
+        CandidateGateClient wrong = new(fixture.Client, enrolled with { ArtifactContentIdentities = null }, "fixture-read-token") { ConsumerTokenRequestOverride = fixture.Gate.ConsumerTokenRequestOverride };
+        CandidatePolicyException mismatch = await Should.ThrowAsync<CandidatePolicyException>(() => CandidatePolicyValidator.ValidateAcceptanceAsync(wrong, request, environmentPath, resultPath, TestContext.Current.CancellationToken)).ConfigureAwait(true);
+        mismatch.ArtifactId.ShouldBe("Orders");
     }
 
     /// <summary>The actual descriptor writer and terminal writer preserve one issued attempt of either kind. Fixture execution grants no qualification.</summary>
@@ -702,6 +783,8 @@ public sealed class CandidateRunnerTests
     /// <param name="documentKind">The document carrying the violation.</param>
     /// <returns>The stable HXP301 policy condition.</returns>
     [Theory]
+    [InlineData("expected", "descriptor")]
+    [InlineData("loaded", "result")]
     [InlineData("reuseAllowed", "result")]
     [InlineData("sourceRunIds", "result")]
     [InlineData("sourceDecisionIds", "descriptor")]
@@ -714,7 +797,11 @@ public sealed class CandidateRunnerTests
         CandidatePolicyBinding binding = await fixture.Gate.ResolveAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(true);
         (JsonObject descriptor, JsonObject result) = Evidence(binding, fixture.Context);
         JsonObject target = documentKind == "result" ? result : descriptor;
-        if (mutation == "policyId")
+        if (mutation is "expected" or "loaded")
+        {
+            _ = target["bindings"]!["artifacts"]![mutation]!["items"]![0]!.AsObject().Remove("contentIdentity");
+        }
+        else if (mutation == "policyId")
         {
             target["policyId"] = "foreign-policy";
         }
@@ -733,7 +820,12 @@ public sealed class CandidateRunnerTests
         int exit = await ModuleCommandApplication.InvokeAsync(["validate-result", "--candidate-request", request, "--environment", descriptorPath, "--result", resultPath, "--output", "json"], output, TextWriter.Null, TestContext.Current.CancellationToken, compositionOptions: new("unused", "unused") { CandidateGateClientOverride = fixture.Gate }).ConfigureAwait(true);
         exit.ShouldBe((int)ToolExitCode.UsageOrManifest);
         output.ToString().ShouldContain("HXP301");
-        output.ToString().ShouldContain(mutation == "policyId" ? "exact-policy-required" : "no-cross-decision-reuse");
+        output.ToString().ShouldContain(mutation switch
+        {
+            "policyId" => "exact-policy-required",
+            "expected" or "loaded" => "Orders",
+            _ => "no-cross-decision-reuse",
+        });
     }
 
     /// <summary>A passing observation must measure every populated independent deadline.</summary>

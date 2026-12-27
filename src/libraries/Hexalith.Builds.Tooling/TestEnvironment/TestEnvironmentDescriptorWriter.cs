@@ -180,7 +180,9 @@ public static class TestEnvironmentDescriptorWriter
                 candidate = CandidateBinding(plan, attached),
                 decision = attached is null && plan.CandidatePolicy is { } decision ? decision.Decision : unavailable,
                 reuseLineage = attached is null && plan.CandidatePolicy is { } lineage ? lineage.ReuseLineage : unavailable,
-                artifacts = new { expected = unavailable, loaded = unavailable },
+                artifacts = attached is null && plan.CandidatePolicy is not null && plan.CandidateExpected is { } expected && mapping.Candidate is { } map
+                    ? (object)map.Observe(expected)
+                    : new { expected = unavailable, loaded = unavailable },
                 suite = new { declared = unavailable, completion = unavailable },
                 attachments = System.Text.Json.Nodes.JsonNode.Parse(CompositionAttachmentStore.ReadContractBinding(ownerDiagnosticsDirectory, plan.RunId, DateTimeOffset.UtcNow).ToJsonString()),
                 deadlines = new

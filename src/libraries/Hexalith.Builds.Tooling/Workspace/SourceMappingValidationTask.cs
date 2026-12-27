@@ -73,7 +73,7 @@ public sealed class SourceMappingValidationTask : ITask
                 }
             }
 
-            return CheckDirectPackages(sources) && (ProjectsOnly || CheckPackages(sources));
+            return CheckDirectPackages(sources, mapping.Candidate) && (ProjectsOnly || CheckPackages(sources, mapping.Candidate));
         }
         catch (IOException exception)
         {
@@ -97,10 +97,15 @@ public sealed class SourceMappingValidationTask : ITask
         }
     }
 
-    private bool CheckDirectPackages(IReadOnlyList<(string Identity, string Path)> sources)
+    private bool CheckDirectPackages(IReadOnlyList<(string Identity, string Path)> sources, CandidatePolicy.CandidateArtifactMap? candidate)
     {
         foreach (ITaskItem package in Packages)
         {
+            if (candidate?.Package(package.ItemSpec) is not null)
+            {
+                continue;
+            }
+
             foreach ((string identity, string path) in sources)
             {
                 if (!package.ItemSpec.Equals(identity, StringComparison.OrdinalIgnoreCase)
@@ -127,7 +132,7 @@ public sealed class SourceMappingValidationTask : ITask
         return true;
     }
 
-    private bool CheckPackages(IReadOnlyList<(string Identity, string Path)> sources)
+    private bool CheckPackages(IReadOnlyList<(string Identity, string Path)> sources, CandidatePolicy.CandidateArtifactMap? candidate)
     {
         if (!File.Exists(AssetsFile))
         {
@@ -163,6 +168,21 @@ public sealed class SourceMappingValidationTask : ITask
             }
 
             string packageId = library.Name[..separator];
+            if (candidate?.Package(packageId) is { } expected)
+            {
+                string relative = (expected.Id + "/" + expected.Version).ToLowerInvariant();
+                string archive = expected.Id + "." + expected.Version + ".nupkg";
+                string cache = Path.Combine(candidate.Cache, relative, archive.ToLowerInvariant());
+                if (library.Name[(separator + 1)..] != expected.Version || library.Value.GetProperty("path").GetString() != relative
+                    || !assets.RootElement.GetProperty("packageFolders").EnumerateObject().Select(folder => Path.TrimEndingDirectorySeparator(folder.Name)).SequenceEqual([candidate.Cache])
+                    || !File.Exists(cache) || !File.ReadAllBytes(cache).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(candidate.Feed, archive))))
+                {
+                    return Error("HXW005", $"Candidate '{packageId}' restore differs from its private Release feed.");
+                }
+
+                continue;
+            }
+
             foreach ((string identity, string path) in sources)
             {
                 if (packageId.Equals(identity, StringComparison.OrdinalIgnoreCase)

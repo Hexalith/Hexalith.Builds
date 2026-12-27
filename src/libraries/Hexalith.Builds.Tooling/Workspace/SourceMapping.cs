@@ -24,6 +24,10 @@ public sealed record SourceMapping(
     IReadOnlyList<SourceMappingEntry> Entries,
     bool HasGit)
 {
+    /// <summary>Gets the authenticated candidate package overlay, absent on ordinary runs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CandidatePolicy.CandidateArtifactMap? Candidate { get; init; }
+
     /// <summary>Gets the resolved Platform identity, when one is available.</summary>
     public PlatformIdentity? PlatformIdentity { get; init; }
 
@@ -93,7 +97,11 @@ public sealed record SourceMapping(
         ? EffectiveBuildsRoot
         : entry.Path ?? Path.Combine(Root, "references", entry.Identity);
 
-    private byte[] HashPayload() => ManagedAuthority is null
+    private byte[] HashPayload() => Candidate is not null
+        ? JsonSerializer.SerializeToUtf8Bytes(new { Mode, Root, ActiveModule, Entries, HasGit, PlatformIdentity, IdentityFindings, ManagedAuthority, Candidate })
+        : BasePayload();
+
+    private byte[] BasePayload() => ManagedAuthority is null
         ? JsonSerializer.SerializeToUtf8Bytes(new
         {
             Mode,

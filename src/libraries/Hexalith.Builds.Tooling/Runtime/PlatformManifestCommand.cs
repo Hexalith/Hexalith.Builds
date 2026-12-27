@@ -112,7 +112,7 @@ public static class PlatformManifestCommand
                 "dotnet",
                 arguments,
                 root,
-                mapping.Mode == WorkspaceMode.Source ? SourceMappingMaterializer.Environment(mapping, workspace) : null),
+                mapping.Mode == WorkspaceMode.Source ? SourceMappingMaterializer.Environment(mapping, workspace) : CandidateEnvironment(mapping)),
             CompositionStartupClock.Remaining(startupDeadlineUtc, DateTimeOffset.UtcNow),
             cancellationToken).ConfigureAwait(false);
         string assembly = Path.Combine(output, "Hexalith.Platform.Composition.dll");
@@ -168,6 +168,7 @@ public static class PlatformManifestCommand
     /// <returns>The run-private tool assembly.</returns>
     /// <exception cref="InvalidOperationException">The selected project could not be built with its pinned inputs.</exception>
     /// <exception cref="TimeoutException">The McpCli build exhausted the startup deadline.</exception>
+    /// <exception cref="CandidatePolicy.CandidatePolicyException">Candidate discovery failed.</exception>
     internal static async Task<string> BuildMcpCliAsync(
         SourceMapping mapping,
         string workspace,
@@ -177,6 +178,18 @@ public static class PlatformManifestCommand
     {
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentException.ThrowIfNullOrWhiteSpace(workspace);
+        if (mapping.Candidate is { Owner: _mcpCliRepository } candidate)
+        {
+            string entry = Path.Combine(candidate.DirectoryPath, "release", "bin", _mcpCliRepository, "release", _mcpCliRepository + ".dll");
+            if (!candidate.Artifacts.Any(a => a.Id == _mcpCliRepository && a.Kind == "tool" && a.Project == _mcpCliProject) || !File.Exists(entry))
+            {
+                throw CandidatePolicy.CandidatePolicyException.Artifact(_mcpCliRepository, "candidate-consumer-unavailable");
+            }
+
+            await DiscoverAsync(entry, SourceMappingMaterializer.Environment(mapping, workspace)).ConfigureAwait(false);
+            return entry;
+        }
+
         WorkspaceMode buildMode = completeEnvironment ? mapping.Mode : WorkspaceMode.Source;
         (string root, string project) = buildMode == WorkspaceMode.Package
             ? (string.Empty, McpCliProjectPath(mapping))
@@ -235,9 +248,25 @@ public static class PlatformManifestCommand
         if (buildMode == WorkspaceMode.Package)
         {
             await VerifyMcpCliContractsAsync(mapping, workspace, cancellationToken).ConfigureAwait(false);
+            if (mapping.Candidate is not null)
+            {
+                await DiscoverAsync(tool, environment).ConfigureAwait(false);
+            }
         }
 
         return tool;
+
+        async Task DiscoverAsync(string entry, IReadOnlyDictionary<string, string>? variables)
+        {
+            CompositionProcessResult discovery = await CompositionProcess.RunAsync(
+                CompositionProcess.CreateStartInfo("dotnet", [entry, "modules", "--strict"], workspace, variables),
+                CompositionStartupClock.Remaining(startupDeadlineUtc, DateTimeOffset.UtcNow),
+                cancellationToken).ConfigureAwait(false);
+            if (discovery.ExitCode != 0 || !discovery.Started || discovery.TimedOut)
+            {
+                throw CandidatePolicy.CandidatePolicyException.Artifact(_mcpCliRepository, "candidate-consumer-unavailable");
+            }
+        }
     }
 
     /// <summary>Formats process diagnostics without passing log dumps to command output.</summary>
@@ -367,6 +396,18 @@ public static class PlatformManifestCommand
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspace);
         return Path.Combine(McpCliArtifactsPath(workspace), "bin", _mcpCliRepository, BuildConfiguration(mode).ToLowerInvariant(), _mcpCliRepository + ".dll");
+    }
+
+    private static Dictionary<string, string>? CandidateEnvironment(SourceMapping mapping)
+    {
+        if (mapping.Candidate is not { } candidate)
+        {
+            return null;
+        }
+
+        Dictionary<string, string> environment = [with(StringComparer.Ordinal)];
+        candidate.Apply(environment);
+        return environment;
     }
 
     private static string BuildConfiguration(WorkspaceMode mode) => mode == WorkspaceMode.Source ? "Debug" : "Release";

@@ -149,4 +149,8 @@ public sealed record CompositionRunPlan(
 
     /// <summary>Gets a value indicating whether local selected-test failures retain surviving resources until explicit down.</summary>
     public bool RetainOnFailure { get; init; }
+
+    /// <summary>Gets the pre-launch candidate inventory held by the runner.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal System.Text.Json.JsonElement? CandidateExpected { get; init; }
 }

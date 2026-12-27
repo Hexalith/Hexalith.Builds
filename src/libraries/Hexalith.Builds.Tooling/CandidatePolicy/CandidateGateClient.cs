@@ -23,6 +23,12 @@ public sealed class CandidateGateClient(HttpClient http, CandidateGateConfigurat
 {
     private static readonly HttpClient _transport = new(new HttpClientHandler { AllowAutoRedirect = false, CheckCertificateRevocationList = true }) { BaseAddress = new Uri("https://api.github.com/"), Timeout = TimeSpan.FromSeconds(30) };
 
+    /// <summary>Gets the producer observation digest supplied independently to the decision job.</summary>
+    internal IReadOnlyDictionary<string, string>? ArtifactContentIdentities => configuration.ArtifactContentIdentities;
+
+    /// <summary>Gets the trusted digest for the current attempt.</summary>
+    internal string? ArtifactEvidenceIdentity => configuration.ArtifactEvidenceIdentity;
+
     /// <summary>Gets a fixture-only replacement for the live consumer OIDC request transport.</summary>
     internal Func<string, CancellationToken, Task<string>>? ConsumerTokenRequestOverride { get; init; }
 
@@ -240,7 +246,10 @@ public sealed class CandidateGateClient(HttpClient http, CandidateGateConfigurat
                 decision["pr"] = candidate["pr"]!.DeepClone();
             }
 
-            return new CandidatePolicyBinding(S(payload, "runId"), S(payload, "attemptId"), sequence, JsonSerializer.SerializeToElement(candidate), JsonSerializer.SerializeToElement(decision), JsonSerializer.SerializeToElement(new { state = "populated", producingRunId = S(payload, "runId"), producingDecisionId = requestId, reuseAllowed = false, sourceRunIds = Array.Empty<string>(), sourceDecisionIds = Array.Empty<string>() }));
+            return new CandidatePolicyBinding(S(payload, "runId"), S(payload, "attemptId"), sequence, JsonSerializer.SerializeToElement(candidate), JsonSerializer.SerializeToElement(decision), JsonSerializer.SerializeToElement(new { state = "populated", producingRunId = S(payload, "runId"), producingDecisionId = requestId, reuseAllowed = false, sourceRunIds = Array.Empty<string>(), sourceDecisionIds = Array.Empty<string>() }))
+            {
+                Artifacts = configuration.Artifacts,
+            };
         }
         catch (CandidatePolicyException)
         {

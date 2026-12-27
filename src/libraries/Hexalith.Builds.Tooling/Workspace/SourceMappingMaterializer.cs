@@ -92,7 +92,7 @@ public static class SourceMappingMaterializer
     public static IReadOnlyDictionary<string, string> Environment(SourceMapping mapping, string workspace)
     {
         ArgumentNullException.ThrowIfNull(mapping);
-        return new Dictionary<string, string>(StringComparer.Ordinal)
+        Dictionary<string, string> environment = new(StringComparer.Ordinal)
         {
             ["CustomBeforeDirectoryBuildProps"] = TargetsPath(workspace),
             ["CustomAfterMicrosoftCommonProps"] = PropsPath(workspace),
@@ -102,6 +102,8 @@ public static class SourceMappingMaterializer
             ["HEXALITH_SOURCE_MAPPING_HASH"] = mapping.ContentHash,
             ["Configuration"] = mapping.Mode == WorkspaceMode.Source ? "Debug" : "Release",
         };
+        mapping.Candidate?.Apply(environment);
+        return environment;
     }
 
     /// <summary>Refuses changed model import bytes before starting the model SDK child.</summary>

@@ -6,6 +6,7 @@
 namespace Hexalith.Builds.Tooling.Runtime;
 
 using System.Text;
+using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -415,6 +416,56 @@ internal static class NativeTestExecutor
         }
     }
 
+    /// <summary>Resolves the exact measured native test assembly without rebuilding the project.</summary>
+    /// <param name="map">Run mapping.</param>
+    /// <param name="entry">Selected project.</param>
+    /// <param name="expected">Runner-held expected bodies.</param>
+    /// <returns>The verified Release entry.</returns>
+    /// <exception cref="CandidatePolicy.CandidatePolicyException">The selected test was absent or substituted.</exception>
+    internal static string CandidateTestEntry(CandidatePolicy.CandidateArtifactMap map, string entry, JsonElement expected)
+    {
+        string id = Path.GetFileNameWithoutExtension(entry);
+        string body = Path.Combine(map.DirectoryPath, "release", "bin", id, "release", id + ".dll");
+        if (map.Artifacts.Any(a => a.Kind == "test" && a.Project == entry && a.Id == id))
+        {
+            try
+            {
+                using FileStream file = File.OpenRead(body);
+                string identity = "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(file));
+                if (expected.GetProperty("items").EnumerateArray().Any(a => a.GetProperty("artifactId").GetString() == id && a.GetProperty("contentIdentity").GetString() == identity))
+                {
+                    return body;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                throw CandidatePolicy.CandidatePolicyException.Artifact(id);
+            }
+        }
+
+        throw CandidatePolicy.CandidatePolicyException.Artifact(id);
+    }
+
+    private static NativeTestExecutionResult RecordCandidateLoads(CompositionRunSession session, NativeTestExecutionResult outcome)
+    {
+        if (session.Plan.CandidateExpected is not null && session.Plan.SourceMapping?.Candidate is { } map)
+        {
+            try
+            {
+                map.Complete(session);
+            }
+            catch (CandidatePolicy.CandidatePolicyException refusal)
+            {
+                NativeTestExecutionResult evidence = Failed("HXP301", ToolPhase.Evidence, ToolFailureCategory.EvidencePolicy, ToolExitCode.EvidenceSchemaOrPolicy, refusal.Message);
+                return outcome.Result.Outcome.ExitCode == ToolExitCode.Success
+                    ? evidence
+                    : outcome with { Result = outcome.Result with { Diagnostics = [.. outcome.Result.Diagnostics, .. evidence.Result.Diagnostics] } };
+            }
+        }
+
+        return outcome;
+    }
+
     private static IReadOnlyList<string> BuildArguments(string executor, string project, string results, string workspace, SourceMapping? mapping)
         => executor == "python3"
             ? ["-E", "-s", "-B", project]
@@ -440,7 +491,18 @@ internal static class NativeTestExecutor
         }
 
         string? preparedEntry = null;
-        if (session.Plan.PreparedNativeBuild is { } prepared)
+        if (session.Plan.SourceMapping?.Candidate is { } candidate && selection.Executor != "python3")
+        {
+            try
+            {
+                preparedEntry = CandidateTestEntry(candidate, selection.Entry, session.Plan.CandidateExpected!.Value);
+            }
+            catch (CandidatePolicy.CandidatePolicyException refusal)
+            {
+                return Failed("HXP301", ToolPhase.Evidence, ToolFailureCategory.EvidencePolicy, ToolExitCode.EvidenceSchemaOrPolicy, refusal.Message);
+            }
+        }
+        else if (session.Plan.PreparedNativeBuild is { } prepared)
         {
             try
             {
@@ -479,6 +541,10 @@ internal static class NativeTestExecutor
 
             descriptorSnapshot = Encoding.UTF8.GetBytes(validated.Document!.Value.GetRawText());
             session.EnvironmentBindings = validated.Document.Value.GetProperty("bindings").Clone();
+        }
+        catch (CandidatePolicy.CandidatePolicyException refusal)
+        {
+            return Failed("HXP301", ToolPhase.Evidence, ToolFailureCategory.EvidencePolicy, ToolExitCode.EvidenceSchemaOrPolicy, refusal.Message);
         }
         catch (InvalidDataException exception)
         {
@@ -714,6 +780,7 @@ internal static class NativeTestExecutor
                     DescriptorSnapshot = descriptorSnapshot,
                     OwnerTermination = session.NativeTermination,
                 };
+                first = RecordCandidateLoads(session, first);
                 session.FirstObservedOutcome ??= first;
                 await onOutcome(first, immediate.Token).ConfigureAwait(false);
             }
@@ -866,6 +933,20 @@ internal static class NativeTestExecutor
 
         timing = timing with { ActualDurationSeconds = Math.Max(0, (DateTimeOffset.UtcNow - timing.StartedAtUtc).TotalSeconds - System.Diagnostics.Stopwatch.GetElapsedTime(stoppingTimestamp).TotalSeconds) };
         session.Plan = session.Plan with { ExecutionTiming = timing };
+        evaluated = RecordCandidateLoads(session, evaluated);
+        if (session.Plan.CandidateExpected is { } inventory && archiveDirectory is not null && evaluated.Result.Outcome.ExitCode == ToolExitCode.Success
+            && session.Plan.SelectedTests.Count > 0 && session.Plan.SelectedTests[^1] == selection)
+        {
+            await CompositionDocumentStore.WriteAsync(
+                Path.Combine(archiveDirectory, "candidate-producer.json"),
+                new
+                {
+                    ArtifactEvidenceIdentity = CandidatePolicy.CandidateArtifactMap.EvidenceIdentity(session.EnvironmentBindings.Value),
+                    ArtifactContentIdentities = inventory.GetProperty("items").EnumerateArray().ToDictionary(row => row.GetProperty("artifactId").GetString()!, row => row.GetProperty("contentIdentity").GetString(), StringComparer.Ordinal),
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+
         NativeTestExecutionResult inspected = evaluated with { Report = report.Report, ReportBytes = bytes, ObservationBytes = observations, RoutingCatalogSnapshot = routingCatalogSnapshot, StoppingTimestamp = stoppingTimestamp, TerminalCause = process.TimedOut && !cancelled && !gate.Failed ? "execution-timeout" : null, SurvivingProcessIds = [.. survivors.Concat(process.SurvivingProcessIds).Distinct()], CredentialExpiresAtUtc = launchedProcessId is null ? null : credentialExpiry, DescriptorSnapshot = descriptorSnapshot, OwnerTermination = session.NativeTermination, Launched = launchedProcessId is not null, StopObserved = stopObserved, ObservedAtUtc = nativeObservedAt, ProcessIds = launchedProcessId is { } nativePid ? [nativePid] : [] };
         if (onOutcome is not null)
         {

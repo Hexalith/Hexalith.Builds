@@ -1359,6 +1359,7 @@ public static class ModuleCommandExecutionService
             List<ToolDiagnostic> attachedDiagnostics = [];
             string? fallbackTerminalCause = null;
             AttachedSuiteSupervisor? supervisor = null;
+            CandidatePolicy.CandidateLoadObserver? observer = null;
             try
             {
                 (startupToken ?? cancellationToken).ThrowIfCancellationRequested();
@@ -1407,10 +1408,17 @@ public static class ModuleCommandExecutionService
                         CompositionProcessResult dirty = await GitWorkspaceProcess.RunAsync(mapping.Root, startupToken ?? cancellationToken, "status", "--porcelain", "--untracked-files=normal").ConfigureAwait(false);
                         if (head.ExitCode != 0 || head.Output.Trim() != candidate.Candidate.GetProperty("committedRevision").GetString() || dirty.ExitCode != 0 || dirty.Output.Length != 0)
                         {
-                            throw new CandidatePolicy.CandidatePolicyException("clean-exact-candidate-checkout-required");
+                            throw CandidatePolicy.CandidatePolicyException.Artifact(mapping.ActiveModule, "clean-exact-candidate-checkout-required");
                         }
 
-                        options = options with { CandidatePolicy = candidate };
+                        if (candidate.Artifacts is { } inventory)
+                        {
+                            string directory = Path.Combine(Path.GetFullPath(options.WorkspaceRoot), candidate.RunId, "candidate");
+                            mapping = mapping with { Candidate = new CandidatePolicy.CandidateArtifactMap(directory, mapping.ActiveModule, inventory) };
+                            observer = new CandidatePolicy.CandidateLoadObserver(mapping.Candidate);
+                        }
+
+                        options = options with { CandidatePolicy = candidate, SourceMapping = mapping };
                     }
                     catch (CandidatePolicy.CandidatePolicyException refusal)
                     {
@@ -1621,6 +1629,13 @@ public static class ModuleCommandExecutionService
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 result = PlatformRefusal("HXT007", "The owned execution failed; inspect retained diagnostics.", ToolExitCode.ProductOrTest) with { RunId = ownedRunId };
+            }
+            finally
+            {
+                if (observer is not null)
+                {
+                    await observer.DisposeAsync().ConfigureAwait(false);
+                }
             }
 
             if (native is null && session?.FirstObservedOutcome is { } observedOutcome)

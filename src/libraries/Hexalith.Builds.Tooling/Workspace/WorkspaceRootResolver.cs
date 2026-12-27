@@ -331,7 +331,14 @@ public static class WorkspaceRootResolver
         string? selectedGitlink = tool?.ToolGitlink;
         string? reference = (await ReadDirectReferencesAsync(mapping.Root, cancellationToken).ConfigureAwait(false))
             .SingleOrDefault(path => string.Equals(path, declaredReference, StringComparison.OrdinalIgnoreCase));
-        if (mapping is not { Mode: WorkspaceMode.Package, HasGit: true, PlatformIdentity.IsPlatformRepository: true }
+        if (mapping.Candidate is not null && reference is not null)
+        {
+            CompositionProcessResult committed = await GitWorkspaceProcess.RunAsync(mapping.Root, cancellationToken, "rev-parse", "HEAD:" + reference).ConfigureAwait(false);
+            selectedGitlink = committed.ExitCode == 0 ? committed.Output.Trim() : null;
+        }
+
+        if (mapping is not { Mode: WorkspaceMode.Package, HasGit: true, PlatformIdentity: not null }
+            || (!mapping.PlatformIdentity.IsPlatformRepository && mapping.Candidate is null)
             || selectedGitlink is null
             || reference is null)
         {
