@@ -475,6 +475,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "68e0bcec9ee9d57cb60745ed613297f7a2f78ff8697997c353cbfbde15860b65"
   },
+  "memories/4.5.0": {
+    "repository": "Hexalith.Memories",
+    "version": "4.5.0",
+    "commit": "a3e72d37149838834c89703927538691d4221887",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "68e0bcec9ee9d57cb60745ed613297f7a2f78ff8697997c353cbfbde15860b65"
+  },
   "parties/3.1.1": {
     "repository": "Hexalith.Parties",
     "version": "3.1.1",
