@@ -15,7 +15,7 @@ import candidate_workspace as workspace
 from candidate_authority import enrollment, get_json, loads, require
 import run_module_integration as lifecycle
 
-from candidate_worker import DOCUMENTS
+from candidate_worker import DOCUMENTS, RESOURCES
 
 ACCOUNT = "hx-candidate"
 JOB = Path("/home/hx-candidate/job")
@@ -72,7 +72,7 @@ def worker(phase, handoff):
     variables = {name: os.environ[name] for name in (
         "GITHUB_REPOSITORY", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB", "GITHUB_SHA",
         "GITHUB_ACTIONS", "CI", "RUNNER_ENVIRONMENT", "RUNNER_OS")}
-    variables.update(GITHUB_WORKSPACE=str(JOB), RUNNER_TEMP=str(JOB / "temp"), HOME=str(JOB.parent),
+    variables.update(GITHUB_WORKSPACE=str(JOB), RUNNER_TEMP=str(JOB / "temp"), HOME=str(JOB.parent), USER=ACCOUNT,
                      PATH="/opt/hx-candidate/tools:/usr/local/bin:/usr/bin:/bin",
                      XDG_RUNTIME_DIR=f"/run/user/{uid}", DOCKER_HOST=f"unix:///run/user/{uid}/docker.sock",
                      HEXALITH_DAPR_HOME=str(JOB / "dapr"))
@@ -99,7 +99,18 @@ def record(evidence, code, output, status):
     try:
         summary = loads(output) if output else {}
         verified = code == 0 and summary.get("verified") is True and summary.get("status") == status
+        # Treat the worker response as untrusted even for failed or interrupted runs.
+        attempts = []
+        for attempt in summary.get("attempts", [])[:lifecycle.MAX_CLEANUP_RECORDS]:
+            remaining = attempt["remaining"]
+            counts = {key: remaining[key] for key in RESOURCES
+                      if type(remaining.get(key)) is int and 0 <= remaining[key] <= 2**31 - 1}
+            attempts.append({"verified": attempt.get("verified") is True, "remaining": counts})
+        exit_code = summary.get("processExitCode")
         lifecycle.publish_json(directory, "cleanup.json", {"verified": verified, "jobStatus": status,
+            "cancelled": summary.get("cancelled") is True, "timedOut": summary.get("timedOut") is True,
+            "processExitCode": exit_code if type(exit_code) is int and -255 <= exit_code <= 255 else None,
+            "attempts": attempts,
             "allocated": summary.get("allocated") is True, "retryRequired": not verified}, replace=True)
         require(verified, "cleanup-unverified")
         if status != "success":

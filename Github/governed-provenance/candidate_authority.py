@@ -90,6 +90,8 @@ def proof(env, get, audience, role):
 
 
 def enrollment(env, get, role):
+    require(env["GITHUB_JOB"] == {"policy": "issue", "consumer": "integration"}[role],
+            "issuer-workflow-mismatch")
     repo = env["GITHUB_REPOSITORY"]
     entry = loads((HERE / "candidate-enrollment.json").read_bytes()).get(repo)
     require(entry and re.fullmatch("[a-z][a-z0-9-]*", entry["ModuleId"])

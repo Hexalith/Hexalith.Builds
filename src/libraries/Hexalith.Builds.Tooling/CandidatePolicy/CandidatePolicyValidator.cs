@@ -70,6 +70,26 @@ public static class CandidatePolicyValidator
         JsonElement bindings = result.Document!.Value.GetProperty("bindings");
         await gate.VerifyExecutionAsync(authority, bindings.GetProperty("environment").GetProperty("executionContext"), cancellationToken).ConfigureAwait(false);
 
+        JsonElement tool = bindings.GetProperty("tool");
+        JsonElement catalog = bindings.GetProperty("environment").GetProperty("catalog");
+        if (!Populated(tool) || !catalog.TryGetProperty("commit", out JsonElement commit))
+        {
+            throw new CandidatePolicyException("tool-qualification-required");
+        }
+
+        ToolReferences? references = await ToolQualification.ResolveAsync(gate, S(tool, "version"), S(tool, "contentIdentity"), commit.GetString(), null, authority.Candidate, cancellationToken).ConfigureAwait(false);
+        if (references is null || S(tool, "name") != ExecutingToolIdentity.Name
+            || !Matches("buildsAdoption", references.Adoption) || !Matches("integrationQualification", references.Integration)
+            || !Matches("platformAcceptance", references.Acceptance))
+        {
+            throw new CandidatePolicyException("tool-qualification-authentication-unavailable");
+        }
+
+        bool Matches(string kind, string reference) => tool.GetProperty(kind) is JsonElement qualification && Populated(qualification)
+            && S(qualification, "referenceId") == reference && S(qualification, "toolVersion") == S(tool, "version")
+            && S(qualification, "toolContentIdentity") == S(tool, "contentIdentity")
+            && S(qualification, "policyId") == TestEnvironmentContractReader.PolicyId;
+
         CandidatePolicyBinding current = await gate.ResolveAsync(requestPath, cancellationToken).ConfigureAwait(false);
         if (!Equal(current.Decision, authority.Decision))
         {
@@ -96,8 +116,8 @@ public static class CandidatePolicyValidator
             throw new CandidatePolicyException("candidate-producer-proof-required");
         }
 
-        // JSON reference IDs cannot authenticate tool qualification.
-        throw new CandidatePolicyException("tool-qualification-authentication-unavailable");
+        // The workflow must also independently authenticate suite and producer observations.
+        throw new CandidatePolicyException("candidate-observation-authentication-unavailable");
     }
 
     /// <summary>Compares existing v1 representations and refuses missing or contradictory evidence.</summary>

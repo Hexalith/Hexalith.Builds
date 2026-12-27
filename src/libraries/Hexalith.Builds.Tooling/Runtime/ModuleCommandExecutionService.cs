@@ -1404,6 +1404,13 @@ public static class ModuleCommandExecutionService
 
                         CandidatePolicy.CandidatePolicyValidator.ValidateSelection(candidate, selected!.ModuleId, selected.Mode, context);
                         await gate.VerifyExecutionAsync(candidate, context, startupToken ?? cancellationToken).ConfigureAwait(false);
+                        if (options.ExecutingTool is { } executor && mapping.PlatformIdentity is { } platform)
+                        {
+                            CandidatePolicy.ToolReferences? references = await CandidatePolicy.ToolQualification.ResolveAsync(
+                                gate, executor.Version, executor.ContentIdentity, mapping.EffectiveCatalogCommit, platform.CompositionCommit, candidate.Candidate, startupToken ?? cancellationToken).ConfigureAwait(false);
+                            options = options with { ExecutingTool = executor with { References = references } };
+                        }
+
                         CandidatePolicy.CandidatePolicyBinding refreshed = await gate.ResolveAsync(candidateRequestPath, startupToken ?? cancellationToken).ConfigureAwait(false);
                         if (!System.Text.Json.JsonElement.DeepEquals(candidate.Decision, refreshed.Decision))
                         {

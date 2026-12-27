@@ -1027,13 +1027,18 @@ That workflow must supply the trusted gate configuration from Builds-owned
 per-repository enrollment at its own workflow SHA, never from consumer scripts.
 There are no publication permissions or provider credentials in this gate.
 
-Local signed HTTP and workflow fixtures exercise this enforcement. No live issuer,
-tool adoption, Platform acceptance or integration qualification is enrolled by these
-changes. Live candidate acceptance remains blocked. Even fully populated JSON
-qualification references cannot authenticate themselves: final acceptance currently
-refuses `tool-qualification-authentication-unavailable` until an independently
-accepted qualification authority exists. Unavailable artifact/suite/tool proof also
-refuses; a passing fixture grants no live candidate qualification.
+The protected [Builds issuer](Tools/tool-qualification/adopt.py) signs adoption
+for the exact release and runner conformance cases. Platform separately issues
+integration qualification and acceptance. The [tool verifier](src/libraries/Hexalith.Builds.Tooling/CandidatePolicy/ToolQualification.cs)
+checks the three authenticated records against the original CLI and Tooling
+manifest at launch and again during validation. Its fixed host policy and
+archives must be provisioned independently under `/etc/hexalith/tool-qualification`.
+See Platform's `eng/tool-qualification/README.md` for the issuance order and trust inputs.
+
+Missing or invalid authority refuses with HXP301. The signed test records pass
+only the tool check. Complete fixture documents still refuse with
+`candidate-observation-authentication-unavailable` pending independent suite
+and producer evidence. No live issuer or candidate is enrolled.
 
 ### Platform version catalog and startup prerequisites
 

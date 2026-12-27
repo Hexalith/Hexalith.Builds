@@ -37,7 +37,7 @@ class CandidatePolicyTests(unittest.TestCase):
         self.enterContext(patch.object(authority.subprocess, "check_output", return_value="f" * 40))
         self.env = {
             "CANDIDATE_BUILDS_WORKFLOW_SHA": "f" * 40,
-            "GITHUB_REPOSITORY": "Hexalith/Orders", "GITHUB_RUN_ID": "101",
+            "GITHUB_JOB": "issue", "GITHUB_REPOSITORY": "Hexalith/Orders", "GITHUB_RUN_ID": "101",
             "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "read-only-fixture",
             "GITHUB_EVENT_NAME": "pull_request", "GITHUB_SHA": "a" * 40,
             "GITHUB_REF": "refs/pull/7/merge",
@@ -74,6 +74,9 @@ class CandidatePolicyTests(unittest.TestCase):
                   "workflow_ref": "Hexalith/Orders/.github/workflows/candidate.yml@" + self.env["GITHUB_REF"],
                   "job_workflow_ref": "Hexalith/Hexalith.Builds/.github/workflows/candidate-policy.yml@v7.1.2",
                   "iat": now, "nbf": now - 5, "exp": now + 300}
+        if self.env["GITHUB_JOB"] == "integration":
+            del claims["environment"]
+            claims["job_workflow_ref"] = claims["job_workflow_ref"].replace("candidate-policy", "candidate-consumer")
         if self.mutation == "aud":
             claims["aud"] = "different"
         if self.mutation == "alias":
@@ -144,6 +147,19 @@ class CandidatePolicyTests(unittest.TestCase):
         self.assertIn("audience=hexalith-candidate-v1%3A" + hashlib.sha256(raw).hexdigest(), self.calls[-2][0])
         self.assertEqual(result["token"].count("."), 2)
         return json.loads(raw)
+
+    def test_signed_consumer_bootstrap_requires_the_distinct_job(self):
+        with self.assertRaisesRegex(ValueError, "issuer-workflow-mismatch"):
+            authority.enrollment(self.env, self.get, "consumer")
+        self.env["GITHUB_JOB"] = "integration"
+        entry = authority.enrollment(self.env, self.get, "consumer")
+        self.assertEqual(entry["WorkflowSha"], "f" * 40)
+        self.assertEqual(entry["ConsumerJobName"], "consumer / integration")
+        self.assertTrue(entry["WorkflowRef"].endswith("candidate-policy.yml@v7.1.2"))
+        self.mutation = "signature"
+        with self.assertRaises(Exception) as failed:
+            authority.enrollment(self.env, self.get, "consumer")
+        self.assertEqual(type(failed.exception).__name__, "InvalidSignature")
 
     def test_signed_issuer_refusals(self):
         from cryptography.exceptions import InvalidSignature

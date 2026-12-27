@@ -25,6 +25,11 @@ public sealed record ExecutingToolIdentity(string Version, string ContentIdentit
     /// <summary>Gets the executing tool name.</summary>
     public static string Name => "hexalith-module";
 
+    /// <summary>Gets the original external references, preserved across cleanup processes.</summary>
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal CandidatePolicy.ToolReferences? References { get; init; }
+
     /// <summary>Captures the executing CLI and Tooling assemblies before allocating owner resources.</summary>
     /// <returns>The executor's immutable identity.</returns>
     /// <exception cref="IOException">Either executing binary cannot be read or hashed.</exception>
@@ -67,9 +72,9 @@ public sealed record ExecutingToolIdentity(string Version, string ContentIdentit
         name = Name,
         version = Version,
         contentIdentity = ContentIdentity,
-        buildsAdoption = new { state = "not-yet-populated" },
-        platformAcceptance = new { state = "not-yet-populated" },
-        integrationQualification = new { state = "not-yet-populated" },
+        buildsAdoption = Qualification(References?.Adoption),
+        platformAcceptance = Qualification(References?.Acceptance),
+        integrationQualification = Qualification(References?.Integration),
     };
 
     /// <summary>Retains the exact original manifest bytes without rereading the current executor.</summary>
@@ -91,6 +96,10 @@ public sealed record ExecutingToolIdentity(string Version, string ContentIdentit
         await NativeTestExecutor.WriteSnapshotAsync(Path.Combine(directory, reference), directory, bytes, cancellationToken).ConfigureAwait(false);
         return new { id = "executing-tool", classification = "internal", redacted = true, reference, contentIdentity = ContentIdentity };
     }
+
+    private object Qualification(string? reference) => reference is null
+        ? new { state = "not-yet-populated" }
+        : new { state = "populated", referenceId = reference, toolVersion = Version, toolContentIdentity = ContentIdentity, policyId = TestEnvironmentContractReader.PolicyId };
 
     private void ValidateManifest()
     {

@@ -36,6 +36,15 @@ public sealed class CandidateGateClient(HttpClient http, CandidateGateConfigurat
     /// <summary>Gets a fixture-only replacement for the live consumer OIDC request transport.</summary>
     internal Func<string, CancellationToken, Task<string>>? ConsumerTokenRequestOverride { get; init; }
 
+    /// <summary>Gets the immutable release source verified against the workflow tag.</summary>
+    internal string WorkflowCommit => configuration.WorkflowSha;
+
+    /// <summary>Gets the exact enrolled workflow release.</summary>
+    internal string WorkflowTag => configuration.WorkflowRef.Split('@')[1].Split('/')[^1];
+
+    /// <summary>Gets the in-process host file provider for isolated transports.</summary>
+    internal Func<string, byte[]>? QualificationFiles { get; init; }
+
     private string? Endpoint { get; init; }
 
     private string? OidcCredential { get; init; }
@@ -180,6 +189,28 @@ public sealed class CandidateGateClient(HttpClient http, CandidateGateConfigurat
         }
     }
 
+    /// <summary>Parses strict JSON without duplicate keys.</summary>
+    /// <param name="bytes">Bounded input.</param>
+    /// <returns>The validated root.</returns>
+    internal static JsonElement Parse(byte[] bytes)
+    {
+        using JsonDocument document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 64 });
+        CheckKeys(document.RootElement);
+        return document.RootElement.Clone();
+    }
+
+    /// <summary>Reads separately provisioned host files. No request or environment selects the policy.</summary>
+    /// <param name="name">Fixed policy or archive name.</param>
+    /// <returns>Bounded host file bytes.</returns>
+    internal byte[] ReadQualification(string name)
+        => QualificationFiles?.Invoke(name) ?? ReadFile(Path.Combine("/etc/hexalith/tool-qualification", name));
+
+    /// <summary>Obtains a fresh bounded authenticated observation through the fixed GitHub transport.</summary>
+    /// <param name="path">Relative API path.</param>
+    /// <param name="token">Operation cancellation.</param>
+    /// <returns>The observed document.</returns>
+    internal Task<JsonElement> ObservationAsync(string path, CancellationToken token) => GetAsync(path, token);
+
     private static bool IsApprovedHostedLinuxJob(JsonElement job)
     {
         // The approved consumer workflow requests runs-on: ubuntu-latest. GitHub reports that requested
@@ -200,13 +231,6 @@ public sealed class CandidateGateClient(HttpClient http, CandidateGateConfigurat
         byte[] bytes = new byte[checked((int)file.Length)];
         file.ReadExactly(bytes);
         return bytes;
-    }
-
-    private static JsonElement Parse(byte[] bytes)
-    {
-        using JsonDocument document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 64 });
-        CheckKeys(document.RootElement);
-        return document.RootElement.Clone();
     }
 
     private static void CheckKeys(JsonElement value)

@@ -456,8 +456,7 @@ public static class TestResultWriter
             JsonNode tool = JsonSerializer.SerializeToNode(executor.ToContract())!;
             if (bindings["tool"] is JsonObject existing && existing["state"]?.GetValue<string>() == "populated")
             {
-                if (!JsonNode.DeepEquals(existing["name"], tool["name"]) || !JsonNode.DeepEquals(existing["version"], tool["version"])
-                    || !JsonNode.DeepEquals(existing["contentIdentity"], tool["contentIdentity"]))
+                if (!JsonNode.DeepEquals(existing, tool))
                 {
                     throw new InvalidDataException("The result changed its original executing tool.");
                 }

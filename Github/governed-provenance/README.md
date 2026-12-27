@@ -217,3 +217,18 @@ Require deployment status linked to that job. Missing API visibility or
 protection metadata blocks the gate. Never add write access to compensate.
 PR enrollment also requires a blocking merge-time check of the same decision.
 This repository supplies no live enrollment, merge or publication authority.
+
+The dedicated integration job requires a disposable Linux host with a
+separate unprivileged user, a working rootless Docker installation and no
+access from that user to the host engine. Provisioning fails closed if any
+prerequisite is missing. The worker consumes read and OIDC capabilities once
+through an anonymous pipe before starting candidate processes. The controller
+validates from a separate tool installation. It retains only the classified
+v1 documents, producer evidence and a redacted cleanup report. Leftover
+counts and the first execution outcome survive the independent cleanup retry.
+A missing independent producer, tool or suite proof still denies acceptance.
+
+Before PR opt-in, the merge authority must call CandidateGateClient.RecheckMergeAsync
+with the archived issuance and previously validated binding at the actual
+decision. Require the exact successful attempt, current merge commit and
+ordered base/head pair. A changed pair or epoch requires a new run.

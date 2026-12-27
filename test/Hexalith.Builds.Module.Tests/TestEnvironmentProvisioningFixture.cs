@@ -22,8 +22,9 @@ internal static class TestEnvironmentProvisioningFixture
     /// <param name="plan">The preliminary owned plan.</param>
     /// <param name="manifest">The declaring suite manifest.</param>
     /// <param name="root">The fixture repository root.</param>
+    /// <param name="catalog">Optional exact qualified Builds commit.</param>
     /// <returns>A plan with verified offline catalog and composition identities.</returns>
-    internal static async Task<CompositionRunPlan> PrepareAsync(CompositionRunPlan plan, string manifest, string root)
+    internal static async Task<CompositionRunPlan> PrepareAsync(CompositionRunPlan plan, string manifest, string root, string? catalog = null)
     {
         await File.WriteAllTextAsync(Path.Combine(root, "Hexalith.Builds.slnx"), "<Solution />", TestContext.Current.CancellationToken).ConfigureAwait(false);
         SourceMapping mapping = CompositionTestFiles.CreatePlatformMapping(root);
@@ -32,7 +33,7 @@ internal static class TestEnvironmentProvisioningFixture
         mapping = mapping with
         {
             Entries = [.. mapping.Entries.Where(entry => entry.Identity != repository), new(repository, "source", root)],
-            PlatformIdentity = new PlatformIdentity(new string('a', 40), new string('a', 40), new string('a', 40), root, null, new string('c', 40), null, "offline-fixture", true),
+            PlatformIdentity = new PlatformIdentity(new string('a', 40), new string('a', 40), new string('a', 40), root, null, catalog ?? new string('c', 40), null, "offline-fixture", true),
         };
 
         // Authoritative reference owners must use their canonical module declaration path.

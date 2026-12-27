@@ -35,7 +35,7 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
     {
         _repository = repository;
         _ = Directory.CreateDirectory(_directory);
-        Configuration = new("Hexalith/Hexalith.Builds/.github/workflows/candidate-policy.yml@v7.1.2", new string('f', 40), "candidate-policy", ".github/workflows/candidate.yml", "sha256:" + Convert.ToHexStringLower(SHA256.HashData("trusted workflow"u8)), "integration", "consumer / integration")
+        Configuration = new("Hexalith/Hexalith.Builds/.github/workflows/candidate-policy.yml@v6.99.1", new string('f', 40), "candidate-policy", ".github/workflows/candidate.yml", "sha256:" + Convert.ToHexStringLower(SHA256.HashData("trusted workflow"u8)), "integration", "consumer / integration")
         {
             Repository = repository,
             ModuleId = module,
@@ -197,6 +197,9 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
     /// <summary>Gets the actual CI representation used by the runner fixture.</summary>
     public JsonElement Context => JsonSerializer.SerializeToElement(new { kind = "ci", repository = _repository, workflowRunId = GateRunId, workflowAttempt = CurrentAttempt, jobId = "integration", runnerKind = "github-hosted", operatingSystem = "Linux", disposable = true });
 
+    /// <summary>Gets or sets the optional authenticated qualification observations.</summary>
+    internal Func<string, HttpResponseMessage?>? QualificationApi { get; set; }
+
     /// <summary>Signs the request with this fixture's RSA issuer.</summary>
     /// <returns>The private envelope path.</returns>
     public string Sign()
@@ -298,6 +301,11 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
             }
 
+            if (QualificationApi?.Invoke(request.RequestUri.PathAndQuery[1..]) is { } observation)
+            {
+                return Task.FromResult(observation);
+            }
+
             if (path.EndsWith("/runs/" + GateRunId, StringComparison.Ordinal) && ++_runReads == 2 && AdvanceOnFinalRefetch)
             {
                 CurrentAttempt++;
@@ -352,7 +360,7 @@ internal sealed class CandidateGateFixture : HttpMessageHandler
             var review = new { state = Mutation == "rejected" ? "rejected" : "approved", comment = Mutation == "prior" ? "candidate-policy 101/1" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"candidate-policy {GateRunId}/{CurrentAttempt}"), user = new { id = Mutation == "reviewer" ? 9 : 1 }, environments = new[] { new { name = "candidate-policy", id = 99 } } };
             result = path switch
             {
-                var value when value.Contains("/releases/tags/", StringComparison.Ordinal) => new { immutable = Mutation != "mutable", tag_name = "v7.1.2", draft = false, prerelease = false },
+                var value when value.Contains("/releases/tags/", StringComparison.Ordinal) => new { immutable = Mutation != "mutable", tag_name = "v6.99.1", draft = false, prerelease = false },
                 var value when value.Contains("/git/ref/tags/", StringComparison.Ordinal) => new { @object = new { type = "commit", sha = Mutation == "tag" ? Head : Configuration.WorkflowSha } },
                 var value when value.EndsWith("/deployments/77", StringComparison.Ordinal) => new { id = 77, environment = "candidate-policy", sha = _targetCommit },
                 var value when value.EndsWith("/statuses", StringComparison.Ordinal) => new[] { new { log_url = Mutation == "deployment" ? "other" : link, state = "success" } },

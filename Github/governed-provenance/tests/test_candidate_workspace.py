@@ -95,3 +95,23 @@ class CandidateWorkspaceTests(unittest.TestCase):
         self.assertEqual(exclusion.read_bytes(), original)
         self.assertIn(b"# existing comment\n/existing-output\n", original)
         self.assertEqual(original.count(b"/.hexalith/builds-execution/\n"), 1)
+
+    def test_direct_reference_must_be_clean_even_for_ignored_inputs(self):
+        ref = self.root / "references/Orders"
+        ref.parent.mkdir()
+        self.output.rename(ref)
+        self.gitrun(self.root, "update-index", "--add", "--cacheinfo", "160000," + self.commit + ",references/Orders")
+        self.gitrun(self.root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "--quiet", "-m", "test: direct reference")
+        target = self.gitrun(self.root, "rev-parse", "HEAD").strip()
+        MODULE.clean(self.root, target)
+        for directory in (ref, self.root):
+            with (directory / ".git/info/exclude").open("a") as stream:
+                stream.write("\n/ignored/\n")
+            ignored = directory / "ignored"
+            ignored.mkdir()
+            self.gitrun(ignored, "init", "--quiet")
+            with self.assertRaises(ValueError):
+                MODULE.clean(self.root, target)
+        with self.assertRaises(ValueError):
+            MODULE.clean(ref, "0" * 40)

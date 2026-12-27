@@ -44,6 +44,34 @@ def retain(receipt):
         os.close(held)
 
 
+RESOURCES = ("containerIds", "processIds", "workspaceIds", "claimIds", "discoveryFailures")
+
+
+def diagnostics(evidence):
+    """Keep only the first execution status and counts from each exact-down attempt."""
+    directory = lifecycle.evidence_directory(evidence)
+    def read(name):
+        try:
+            return loads(lifecycle.read_private_artifact(directory, name, lifecycle.FIXED_METADATA_BYTES))
+        except (OSError, ValueError):
+            return {}
+    try:
+        execution = read("execution.json")
+        attempts = []
+        for number in range(1, lifecycle.MAX_CLEANUP_RECORDS + 1):
+            attempt = read(lifecycle.CLEANUP_RECORD.format(number))
+            if not attempt:
+                break
+            result = attempt.get("result") or {}
+            remaining = result.get("remainingResources") or {}
+            counts = {key: len(remaining[key]) for key in RESOURCES if isinstance(remaining.get(key), list)}
+            attempts.append({"verified": attempt.get("verified") is True, "remaining": counts})
+        return {"cancelled": execution.get("cancelled") is True, "timedOut": execution.get("timedOut") is True,
+                "processExitCode": execution.get("processExitCode"), "attempts": attempts}
+    finally:
+        os.close(directory)
+
+
 def execute(phase, handoff):
     os.umask(0o077)
     root = lifecycle.job_root("GITHUB_WORKSPACE")
@@ -54,7 +82,8 @@ def execute(phase, handoff):
     if phase == "finalize":
         status = handoff["status"]
         code = lifecycle.finalize(runner, receipt, evidence, job_status=status)
-        summary = {"verified": code == 0, "allocated": receipt.exists(), "status": status}
+        summary = {"verified": code == 0, "allocated": receipt.exists(), "status": status,
+                   **diagnostics(evidence)}
         if code == 0 and receipt.exists() and status == "success":
             summary["documents"] = retain(receipt)
         print(json.dumps(summary))
@@ -79,6 +108,8 @@ def execute(phase, handoff):
         return lifecycle.execute_integration(command, runner, receipt, evidence, timeout)
     finally:
         os.close(pipe)
+        os.environ.pop("HEXALITH_CANDIDATE_AUTHORITY_PIPE", None)
+        os.environ.pop("HEXALITH_CANDIDATE_GATE_CONFIG", None)
 
 
 if __name__ == "__main__":

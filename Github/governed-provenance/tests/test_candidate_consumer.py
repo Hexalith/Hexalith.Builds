@@ -122,3 +122,21 @@ else:
                           "verified": True, "status": "success"}), "success")
         self.assertEqual((self.evidence / "test-result.json").read_bytes(), data)
         self.assertFalse((self.evidence / "extra.txt").exists())
+
+    def test_interrupted_execution_keeps_first_outcome_and_only_leftover_counts(self):
+        worker.lifecycle.write_evidence(self.evidence, "execution.json", {
+            "cancelled": True, "processExitCode": 130, "stderr": "fixture-api"})
+        worker.lifecycle.write_cleanup_record(self.evidence, {
+            "verified": False, "result": {"remainingResources": {"processIds": [7890], "claimIds": ["fixture-api"]}}})
+        summary = worker.diagnostics(self.evidence)
+        summary.update(status="cancelled", allocated=True)
+        summary["attempts"][0]["remaining"]["containerIds"] = "fixture-api"
+        with self.assertRaisesRegex(ValueError, "cleanup-unverified"):
+            controller.record(self.evidence, 1, json.dumps(summary), "cancelled")
+        report = (self.evidence / "cleanup.json").read_text()
+        self.assertNotIn("fixture-api", report)
+        self.assertNotIn("7890", report)
+        data = json.loads(report)
+        self.assertTrue(data["retryRequired"] and data["cancelled"])
+        self.assertEqual(data["processExitCode"], 130)
+        self.assertEqual(data["attempts"][0]["remaining"], {"processIds": 1, "claimIds": 1})

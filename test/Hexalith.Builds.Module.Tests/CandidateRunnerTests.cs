@@ -20,7 +20,7 @@ using Xunit;
 
 /// <summary>Verifies durable runner/writer and public command candidate bindings.</summary>
 [Collection(nameof(PlatformManifestTestGrouping))]
-public sealed class CandidateRunnerTests
+public sealed partial class CandidateRunnerTests
 {
     private static readonly string[] _consumers = ["composed-host", "mcpcli", "tests"];
     private static readonly string[] _required = ["test-1"];
@@ -189,7 +189,7 @@ public sealed class CandidateRunnerTests
         TestEnvironmentContractReader.ReadDescriptor(environmentPath, TestContext.Current.CancellationToken).IsValid.ShouldBeTrue();
         TestEnvironmentContractReader.ReadResult(resultPath, TestContext.Current.CancellationToken).IsValid.ShouldBeTrue();
         CandidatePolicyException refusal = await Should.ThrowAsync<CandidatePolicyException>(() => CandidatePolicyValidator.ValidateAcceptanceAsync(fixture.Gate, request, environmentPath, resultPath, TestContext.Current.CancellationToken)).ConfigureAwait(true);
-        refusal.Condition.ShouldBe("candidate-build-inventory-required");
+        refusal.Condition.ShouldBe("tool-qualification-authentication-unavailable");
         JsonElement bindings = JsonSerializer.SerializeToElement(result["bindings"]);
         string hash = bindings.GetProperty("artifacts").GetProperty("expected").GetProperty("items")[0].GetProperty("contentIdentity").GetString()!;
         CandidateGateConfiguration enrolled = fixture.Configuration with
@@ -203,7 +203,7 @@ public sealed class CandidateRunnerTests
         unavailable.Condition.ShouldBe("tool-qualification-authentication-unavailable");
         CandidateGateClient wrong = new(fixture.Client, enrolled with { ArtifactContentIdentities = null }, "fixture-read-token") { ConsumerTokenRequestOverride = fixture.Gate.ConsumerTokenRequestOverride };
         CandidatePolicyException mismatch = await Should.ThrowAsync<CandidatePolicyException>(() => CandidatePolicyValidator.ValidateAcceptanceAsync(wrong, request, environmentPath, resultPath, TestContext.Current.CancellationToken)).ConfigureAwait(true);
-        mismatch.ArtifactId.ShouldBe("Orders");
+        mismatch.Condition.ShouldBe("tool-qualification-authentication-unavailable");
         fixture.ConsumerProofMode = "replay";
         result["bindings"]!["suite"]!["completion"] = new JsonObject { ["state"] = "not-yet-populated" };
         await File.WriteAllTextAsync(resultPath, result.ToJsonString(), TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -230,19 +230,23 @@ public sealed class CandidateRunnerTests
         }
 
         CandidatePolicyBinding binding = await fixture.Gate.ResolveAsync(fixture.Sign(), TestContext.Current.CancellationToken).ConfigureAwait(true);
-        CompositionRunPlan plan = CompositionTestFiles.CreatePlan(workspace.Root) with { RunId = binding.RunId, AttemptId = binding.AttemptId, CandidatePolicy = binding, SelectedTest = selected };
-        plan = await TestEnvironmentProvisioningFixture.PrepareAsync(plan, workspace.Save(), workspace.Root).ConfigureAwait(true);
+        ExecutingToolIdentity originalTool = await ToolQualificationFixture.CaptureAsync(new ToolQualificationFixture().Connect(fixture, fixture.Configuration), workspace.Root).ConfigureAwait(true);
+        CompositionRunPlan plan = CompositionTestFiles.CreatePlan(workspace.Root) with { RunId = binding.RunId, AttemptId = binding.AttemptId, CandidatePolicy = binding, SelectedTest = selected, ExecutingTool = originalTool };
+        plan = await TestEnvironmentProvisioningFixture.PrepareAsync(plan, workspace.Save(), workspace.Root, new string('f', 40)).ConfigureAwait(true);
         plan = plan with { ExecutionTiming = ModuleTestExecutionTiming.Start(selected, DateTimeOffset.UtcNow) };
         CompositionReadiness ready = TestEnvironmentProvisioningFixture.Observe(new CompositionReadiness(CompositionReadiness.SupportedSchema, plan.RunId, new Uri("http://127.0.0.1:20012/"), null, [new("eventstore", "project", "Healthy")]), selected.ModuleId);
         using System.Diagnostics.Process host = new();
         CompositionRunSession session = new(plan, ready, "private-offline-fixture-key", host);
         string descriptorPath = await TestEnvironmentDescriptorWriter.WriteAsync(session, TestContext.Current.CancellationToken).ConfigureAwait(true);
         JsonElement descriptor = TestEnvironmentContractReader.ReadDescriptor(descriptorPath, TestContext.Current.CancellationToken).Document!.Value;
-        CompositionRunState state = original with { RunId = plan.RunId, AttemptId = plan.AttemptId, EnvironmentId = plan.EnvironmentId, CandidatePolicy = binding };
+        CompositionRunState state = original with { RunId = plan.RunId, AttemptId = plan.AttemptId, EnvironmentId = plan.EnvironmentId, CandidatePolicy = binding, ExecutingTool = originalTool };
         ModuleTestRunRecord record = new(plan.RunId, plan.RunId, selected, null, null, null, null, null, false, ready.Resources, "passed", ToolOutcome.Passed(), DateTimeOffset.UtcNow, "unknown", new([], [])) { EnvironmentBindings = descriptor.GetProperty("bindings") };
         string resultPath = await TestResultWriter.WriteAsync(Path.Combine(workspace.Root, "diagnostics"), state, record, TestContext.Current.CancellationToken).ConfigureAwait(true);
         JsonElement result = TestEnvironmentContractReader.ReadResult(resultPath, TestContext.Current.CancellationToken).Document!.Value;
-        foreach (string field in new[] { "candidate", "decision", "reuseLineage", "run" })
+        JsonElement executor = descriptor.GetProperty("bindings").GetProperty("tool");
+        JsonElement.DeepEquals(executor, JsonSerializer.SerializeToElement(originalTool.ToContract())).ShouldBeTrue();
+        executor.GetProperty("platformAcceptance").GetProperty("state").GetString().ShouldBe("populated");
+        foreach (string field in new[] { "tool", "candidate", "decision", "reuseLineage", "run" })
         {
             JsonNode.DeepEquals(JsonNode.Parse(descriptor.GetProperty("bindings").GetProperty(field).GetRawText()), JsonNode.Parse(result.GetProperty("bindings").GetProperty(field).GetRawText())).ShouldBeTrue();
         }
@@ -264,7 +268,8 @@ public sealed class CandidateRunnerTests
         CandidatePolicyBinding binding = await fixture.Gate.ResolveAsync(fixture.Sign(), TestContext.Current.CancellationToken).ConfigureAwait(true);
         using PlatformManifestTestWorkspace workspace = new();
         (ModuleTestSelection selected, CompositionRunState original) = LocalRunLifecycleFixture.Create(workspace, "package");
-        CompositionRunState state = original with { RunId = binding.RunId, AttemptId = binding.AttemptId, CandidatePolicy = binding, ExecutionContext = fixture.Context };
+        ExecutingToolIdentity originalTool = await ToolQualificationFixture.CaptureAsync(new ToolQualificationFixture().Connect(fixture, fixture.Configuration), workspace.Root).ConfigureAwait(true);
+        CompositionRunState state = original with { ExecutingTool = originalTool, RunId = binding.RunId, AttemptId = binding.AttemptId, CandidatePolicy = binding, ExecutionContext = fixture.Context };
         ModuleTestRunRecord record = new(binding.RunId, binding.RunId, selected with { ModuleId = "orders" }, null, null, null, null, null, false, [], "failed", ToolOutcome.Passed().Fail(ToolPhase.Prerequisite, ToolFailureCategory.PrerequisiteUnavailable, "HXR014", ToolExitCode.PrerequisiteUnavailable), DateTimeOffset.UtcNow, "unknown", new([], [], true));
         string path = await TestResultWriter.WriteAsync(Path.Combine(workspace.Root, "diagnostics"), state, record, TestContext.Current.CancellationToken).ConfigureAwait(true);
         TestEnvironmentContractReadResult result = TestEnvironmentContractReader.ReadResult(path, TestContext.Current.CancellationToken);
@@ -275,7 +280,15 @@ public sealed class CandidateRunnerTests
         bindings.GetProperty("decision").GetProperty("producingAttemptId").GetString().ShouldBe(binding.AttemptId);
         bindings.GetProperty("artifacts").GetProperty("loaded").GetProperty("state").GetString().ShouldBe("not-yet-populated");
         bindings.GetProperty("suite").GetProperty("completion").GetProperty("state").GetString().ShouldBe("not-yet-populated");
+        JsonElement.DeepEquals(bindings.GetProperty("tool"), JsonSerializer.SerializeToElement(originalTool.ToContract())).ShouldBeTrue();
+        ModuleTestRunRecord retry = record with { CleanupDisposition = "complete", CleanupAttemptId = CompositionRunPlanFactory.NewRunId(), RemainingResources = new([], []) };
+        _ = await TestResultWriter.WriteAsync(Path.Combine(workspace.Root, "diagnostics"), state, retry, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        JsonElement retried = TestEnvironmentContractReader.ReadResult(path, TestContext.Current.CancellationToken).Document!.Value;
+        JsonElement.DeepEquals(bindings.GetProperty("tool"), retried.GetProperty("bindings").GetProperty("tool")).ShouldBeTrue();
         JsonNode changed = JsonNode.Parse(bindings.GetRawText())!;
+        changed["tool"]!["buildsAdoption"]!["referenceId"] = "replacement";
+        _ = await Should.ThrowAsync<InvalidDataException>(() => TestResultWriter.WriteAsync(Path.Combine(workspace.Root, "diagnostics"), state, retry with { EnvironmentBindings = JsonSerializer.SerializeToElement(changed) }, TestContext.Current.CancellationToken)).ConfigureAwait(true);
+        changed = JsonNode.Parse(bindings.GetRawText())!;
         changed["decision"]!["targetCommit"] = new string('d', 40);
         _ = await Should.ThrowAsync<InvalidDataException>(() => TestResultWriter.WriteAsync(Path.Combine(workspace.Root, "diagnostics"), state, record with { EnvironmentBindings = JsonSerializer.SerializeToElement(changed) }, TestContext.Current.CancellationToken)).ConfigureAwait(true);
         TestEnvironmentContractReader.ReadResult(path, TestContext.Current.CancellationToken).Document!.Value.GetProperty("terminal").GetProperty("outcome").GetString().ShouldBe("failed");
