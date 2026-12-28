@@ -18,4 +18,7 @@ public sealed record NativeTestReportLoadResult(NativeTestReport? Report, ToolDi
     /// Gets a value indicating whether the report may contribute to a passing test outcome.
     /// </summary>
     public bool IsValid => Report is not null && Diagnostic is null;
+
+    /// <summary>Gets individual results joined to the measured entry before report redaction.</summary>
+    internal IReadOnlyDictionary<string, string>? Outcomes { get; init; }
 }

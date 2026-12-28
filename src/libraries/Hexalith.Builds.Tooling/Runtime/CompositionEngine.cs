@@ -478,6 +478,8 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
                     preflightEnvironment[CompositionEnvironment.PreparedNativeBuildRequired] = "1";
                 }
 
+                CandidatePolicy.CandidateLoadObserver? observer = plan.SourceMapping?.Candidate?.Observer;
+                observer?.Preflight = true;
                 CompositionProcessResult preflight = await CompositionProcess.RunAsync(
                     CompositionProcess.CreateStartInfo(
                         DotnetHostPath(),
@@ -486,6 +488,7 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
                         preflightEnvironment),
                     CompositionStartupClock.Remaining(deadlineUtc, DateTimeOffset.UtcNow),
                     startupBound.Token).ConfigureAwait(false);
+                observer?.Preflight = false;
                 if (preflight.TimedOut)
                 {
                     return await ReportStartupTimeoutAsync(requestedAt, deadline, runId, manifestHash, appHost).ConfigureAwait(false);
@@ -948,7 +951,7 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
                     Resources = resources.Count > 0 ? resources : record.Resources,
                     Selections = _options.SelectedTests.Count > 0 ? _options.SelectedTests : record.Selections,
                     ExecutionTiming = executionTiming ?? record.ExecutionTiming,
-                    EnvironmentBindings = record.EnvironmentBindings ?? environmentBindings,
+                    EnvironmentBindings = prior is not null && state?.CandidatePolicy is not null ? record.EnvironmentBindings : record.EnvironmentBindings ?? environmentBindings,
                     DiagnosticRuleIds = prior?.DiagnosticRuleIds ?? Rules(result.Diagnostics),
                     LaterDiagnosticRuleIds = prior is null ? [] : [.. prior.LaterDiagnosticRuleIds.Concat(Rules(result.Diagnostics)).Where(rule => rule != "HXC130" && !prior.DiagnosticRuleIds.Contains(rule, StringComparer.Ordinal)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
                 };
@@ -982,7 +985,7 @@ public sealed class CompositionEngine(CompositionEngineOptions options)
 
                 if (state.AttemptId is not null && state.EnvironmentId is not null && state.CreatedAt is not null && state.ExecutionContext is not null)
                 {
-                    _ = await TestEnvironment.TestResultWriter.WriteAsync(directory, state, record, cancellationToken).ConfigureAwait(false);
+                    _ = await TestEnvironment.TestResultWriter.WriteFirstAsync(directory, state, record, prior is null ? _options.SourceMapping?.Candidate : null, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (native?.ReportBytes is { } reportBytes)

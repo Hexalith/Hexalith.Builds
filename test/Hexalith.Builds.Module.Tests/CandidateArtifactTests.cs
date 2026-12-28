@@ -10,6 +10,7 @@ using System.Text.Json;
 
 using Hexalith.Builds.Tooling.CandidatePolicy;
 using Hexalith.Builds.Tooling.Runtime;
+using Hexalith.Builds.Tooling.TestReports;
 using Hexalith.Builds.Tooling.Workspace;
 
 using Shouldly;
@@ -72,9 +73,9 @@ public sealed class CandidateArtifactTests
         IReadOnlyDictionary<string, string> environment = SourceMappingMaterializer.Environment(mapping, workspace);
         environment["HEXALITH_CANDIDATE_SERVICES"].ShouldBe(inventory[1].Project);
         (await PlatformManifestCommand.BuildMcpCliAsync(mapping, workspace, DateTimeOffset.UtcNow.AddMinutes(1), true, token).ConfigureAwait(true)).ShouldBe(Entry(owner));
-        string selected = NativeTestExecutor.CandidateTestEntry(map, inventory[2].Project!, expected);
+        string selected = NativeTestExecutor.CandidateTestEntry(map, inventory[2].Project!, expected, token);
         selected.ShouldBe(Entry(suite));
-        Should.Throw<CandidatePolicyException>(() => NativeTestExecutor.CandidateTestEntry(map, inventory[0].Project!, expected)).ArtifactId.ShouldBe(owner);
+        Should.Throw<CandidatePolicyException>(() => NativeTestExecutor.CandidateTestEntry(map, inventory[0].Project!, expected, token)).ArtifactId.ShouldBe(owner);
         foreach (string[] args in (string[][])[[Entry(service), owner + ".Server", owner + ".Extension"], [selected]])
         {
             CompositionProcessResult result = await CompositionProcess.RunAsync(CompositionProcess.CreateStartInfo("dotnet", args, workspace, environment), TimeSpan.FromMinutes(1), token).ConfigureAwait(true);
@@ -84,6 +85,8 @@ public sealed class CandidateArtifactTests
         JsonElement after = map.Observe(expected);
         CandidatePolicyValidator.ValidateArtifacts(authority, before, after);
         after.GetProperty("loaded").GetProperty("items").GetArrayLength().ShouldBe(5);
+
+        await InspectLiveReportAsync(map, workspace, owner, token).ConfigureAwait(true);
 
         string Entry(string id) => Path.Combine(map.DirectoryPath, "release", "bin", id, "release", id + ".dll");
 
@@ -192,5 +195,120 @@ public sealed class CandidateArtifactTests
             git.ExitCode.ShouldBe(0, git.ErrorOutput);
             return git.Output.Trim();
         }
+    }
+
+    private static async Task InspectLiveReportAsync(CandidateArtifactMap original, string workspace, string owner, CancellationToken token)
+    {
+        const string suite = "Smoke.Tests";
+        const string project = "tests/Smoke.Tests.csproj";
+        string root = Path.Combine(workspace, "source");
+        string tests = Path.Combine(root, "tests");
+        _ = Directory.CreateDirectory(tests);
+        string destination = Path.Combine(original.DirectoryPath, "release", "bin", suite, "release");
+        string selected = Path.Combine(destination, suite + ".dll");
+        string packages = CompositionAspireHostPaths.DefaultPackagesRoot();
+        const string definition = """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <OutputType>Exe</OutputType>
+                <IsTestProject>true</IsTestProject>
+                <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+              </PropertyGroup>
+              <ItemGroup><PackageReference Include="xunit.v3" Version="4.0.4" /></ItemGroup>
+            </Project>
+            """;
+        await File.WriteAllTextAsync(Path.Combine(root, project), definition, token).ConfigureAwait(true);
+        await File.WriteAllTextAsync(Path.Combine(tests, "Suite.cs"), "namespace Smoke; public sealed class Suite { [Xunit.Fact] public void Works() => Xunit.Assert.True(System.Environment.ProcessId > 0); }", token).ConfigureAwait(true);
+        CompositionProcessResult build = await CompositionProcess.RunAsync(CompositionProcess.CreateStartInfo("dotnet", ["build", "--disable-build-servers", "-c", "Release", "--artifacts-path", Path.Combine(original.DirectoryPath, "release"), "-p:RestoreSources=" + packages], tests, null), TimeSpan.FromMinutes(1), token).ConfigureAwait(true);
+        build.ExitCode.ShouldBe(0, build.Output + build.ErrorOutput);
+        CandidateArtifact artifact = new(suite, "test", "1.0.0", new Dictionary<string, string>(StringComparer.Ordinal) { [suite] = "tests" }, project, null);
+        CandidateArtifactMap map = original with { Pipe = Guid.NewGuid().ToString("N"), CaptureEntries = true, Artifacts = [.. original.Artifacts, artifact] };
+        CandidateLoadObserver observer = new(map);
+        await using System.Runtime.CompilerServices.ConfiguredAsyncDisposable listener = observer.ConfigureAwait(true);
+        Dictionary<string, string> environment = [with(StringComparer.Ordinal)];
+        map.Apply(environment);
+        string model = owner + ".Service";
+        string host = Path.Combine(map.DirectoryPath, "release", "bin", model, "release", model + ".dll");
+        observer.Preflight = true;
+        CompositionProcessResult preflight = await CompositionProcess.RunAsync(CompositionProcess.CreateStartInfo("dotnet", ["exec", host], workspace, environment), TimeSpan.FromMinutes(1), token).ConfigureAwait(true);
+        preflight.ExitCode.ShouldBe(0, preflight.ErrorOutput);
+        observer.Preflight = false;
+        observer.Loads.ShouldBeEmpty();
+        Should.Throw<CandidatePolicyException>(() => observer.VerifyHost(preflight.ProcessId, model)).ArtifactId.ShouldBe(model);
+        CompositionProcessResult modelRun = await CompositionProcess.RunAsync(CompositionProcess.CreateStartInfo("dotnet", ["exec", host], workspace, environment), TimeSpan.FromMinutes(1), token).ConfigureAwait(true);
+        modelRun.ExitCode.ShouldBe(0, modelRun.ErrorOutput);
+        observer.VerifyHost(modelRun.ProcessId, model);
+        string cli = Path.Combine(workspace, "tools", "mcpcli", "bin", owner, "release");
+        _ = Directory.CreateDirectory(cli);
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(map.DirectoryPath, "release", "bin", owner, "release")))
+        {
+            File.Copy(file, Path.Combine(cli, Path.GetFileName(file)));
+        }
+
+        CompositionProcessResult client = await CompositionProcess.RunAsync(CompositionProcess.CreateStartInfo("dotnet", [Path.Combine(cli, owner + ".dll"), "modules", "--strict"], workspace, environment), TimeSpan.FromMinutes(1), token).ConfigureAwait(true);
+        client.ExitCode.ShouldBe(0, client.ErrorOutput);
+        string directory = Path.Combine(workspace, "native-tests");
+        _ = Directory.CreateDirectory(directory);
+        string report = Path.Combine(directory, "native.trx");
+        environment["HEXALITH_CANDIDATE_INSPECT_REPORT"] = suite;
+        IReadOnlyList<string> args = NativeTestExecutor.CreatePreparedArguments("mtp", selected, directory);
+        string manifest = Path.Combine(root, "manifest.json");
+        await File.WriteAllTextAsync(manifest, "{}", token).ConfigureAwait(true);
+        ModuleTestSelection selection = new("smoke", "verify", "mtp", project, Hash(manifest), Hash(Path.Combine(root, project)), 30, 30, default, default, default, "package");
+        JsonElement profile = JsonSerializer.SerializeToElement(new { name = "verify", entry = project, executor = "mtp", mode = "package", executionTimeoutSeconds = 30, stopTimeoutSeconds = 30, reportFormat = "trx" });
+        string hash = "sha256:" + Hash(selected);
+        CandidateSuiteEnrollment enrollment = new(
+            profile,
+            JsonSerializer.SerializeToElement(new { selector = "all" }),
+            selection.ManifestHash,
+            selection.EntryHash,
+            Hash(Path.ChangeExtension(selected, "runtimeconfig.json")),
+            Hash(Path.ChangeExtension(selected, "deps.json")),
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["tests/Suite.cs"] = Hash(Path.Combine(tests, "Suite.cs")) },
+            ["Smoke.Suite.Works"],
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            new Dictionary<string, string>(StringComparer.Ordinal) { [suite] = hash },
+            new Dictionary<string, JsonElement>(StringComparer.Ordinal));
+        CompositionRunPlan plan = CompositionTestFiles.CreatePlan(root) with
+        {
+            Workspace = workspace,
+            PlatformDeclarationPaths = [manifest],
+            CandidatePolicy = new("run", "attempt", 1, default, default, default) { Suite = enrollment },
+            CandidateExpected = JsonSerializer.SerializeToElement(new { items = new[] { new { artifactId = suite, contentIdentity = hash } } }),
+            SelectedTest = selection,
+            SourceMapping = new(WorkspaceMode.Package, root, owner, [], true) { Candidate = map },
+        };
+        JsonElement declaration = CandidateSuite.Measure(plan, null, token);
+        CandidateSuiteEnrollment substituted = enrollment with { EntryIdentities = new Dictionary<string, string>(StringComparer.Ordinal) { [suite] = "sha256:" + new string('0', 64) } };
+        CompositionRunPlan foreign = plan with { CandidatePolicy = plan.CandidatePolicy with { Suite = substituted } };
+        Should.Throw<CandidatePolicyException>(() => CandidateSuite.Measure(foreign, null, token)).ArtifactId.ShouldBe(suite);
+        CompositionProcessResult test = await CompositionProcess.RunAsync(CompositionProcess.CreateStartInfo("dotnet", args, workspace, environment), TimeSpan.FromMinutes(1), token).ConfigureAwait(true);
+        test.ExitCode.ShouldBe(0, test.Output + test.ErrorOutput);
+        JsonElement.DeepEquals(declaration, CandidateSuite.Measure(plan, observer.Invocation, token)).ShouldBeTrue();
+        Should.Throw<CandidatePolicyException>(() => CandidateSuite.Measure(plan, ["dotnet", selected, "--filter", "Works"], token)).Condition.ShouldBe("candidate-invocation-mismatch");
+        await File.WriteAllTextAsync(Path.Combine(tests, "Extra.cs"), "// extra", token).ConfigureAwait(true);
+        Should.Throw<CandidatePolicyException>(() => CandidateSuite.Measure(plan, null, token)).Condition.ShouldBe("candidate-suite-source-mismatch");
+        observer.Invocation.ShouldBe(["dotnet", .. args]);
+        _ = observer.ReportDigest.ShouldNotBeNull();
+        Should.Throw<CandidatePolicyException>(() => observer.Entries(test.ProcessId, suite)).ArtifactId.ShouldBe(owner);
+        observer.ClientPid = client.ProcessId;
+        observer.Entries(test.ProcessId, suite).Count.ShouldBe(3);
+        Should.Throw<CandidatePolicyException>(() => observer.Entries(client.ProcessId, suite)).ArtifactId.ShouldBe(suite);
+        string raw = await File.ReadAllTextAsync(report, token).ConfigureAwait(true);
+        (NativeTestReportLoadResult inspected, _) = await SelectedNativeTestReport.ReadAsync(report, workspace, [], token, selected, ["Smoke.Suite.Works"], observer.ReportDigest).ConfigureAwait(true);
+        inspected.Outcomes.ShouldNotBeNull()["Smoke.Suite.Works"].ShouldBe("passed");
+        inspected.IsValid.ShouldBeTrue();
+        File.Exists(report).ShouldBeFalse();
+        await File.WriteAllTextAsync(report, raw + " ", token).ConfigureAwait(true);
+        (NativeTestReportLoadResult replacement, byte[]? bytes) = await SelectedNativeTestReport.ReadAsync(report, workspace, [], token, selected, ["Smoke.Suite.Works"], observer.ReportDigest).ConfigureAwait(true);
+        replacement.IsValid.ShouldBeFalse();
+        bytes.ShouldBeNull();
+        map.MeasureArchives(enrollment, token).Count.ShouldBe(2);
+        CandidateArtifact package = map.Artifacts.First(item => item.Kind == "server");
+        await File.AppendAllTextAsync(Path.Combine(map.Feed, package.Id + "." + package.Version + ".nupkg"), "changed", token).ConfigureAwait(true);
+        Should.Throw<CandidatePolicyException>(() => map.MeasureArchives(enrollment, token)).ArtifactId.ShouldBe(package.Id);
+
+        static string Hash(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
     }
 }

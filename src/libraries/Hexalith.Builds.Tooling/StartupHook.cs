@@ -26,6 +26,11 @@ internal static class StartupHook
 
         string owner = Environment.GetEnvironmentVariable("HEXALITH_ARTIFACT_OWNER")!;
         string[] ids = Environment.GetEnvironmentVariable("HEXALITH_ARTIFACT_IDS")!.Split(';');
+        if (Environment.GetEnvironmentVariable("HEXALITH_CANDIDATE_INSPECT_REPORT") == entry)
+        {
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => Notify("report", "closing");
+        }
+
         AppDomain.CurrentDomain.AssemblyLoad += (_, args) => Measure(args.LoadedAssembly);
         foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
@@ -63,6 +68,11 @@ internal static class StartupHook
             }
 
             string name = id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_') ? id : "invalid";
+            Notify(name, digest);
+        }
+
+        void Notify(string name, string digest)
+        {
             using NamedPipeClientStream pipe = new(".", directory, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             pipe.Connect(5000);
             byte[] payload = new byte[1024];

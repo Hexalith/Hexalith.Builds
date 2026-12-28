@@ -32,14 +32,14 @@ def authority_pipe(credentials):
     return read
 
 
-def retain(receipt):
+def retain(receipt, names=DOCUMENTS):
     owner = lifecycle.receipt_owner(receipt, lifecycle.ci_context())
     directory = Path(owner["stateDirectory"]) / "diagnostics" / owner["runId"]
     held = lifecycle.open_directory(Path(directory.anchor), directory, create=False)
     try:
         # Keep the byte order used for the producer digest. No user-chosen filenames.
         return {name: base64.b64encode(lifecycle.read_private_artifact(
-            held, name, lifecycle.FIXED_METADATA_BYTES)).decode() for name in DOCUMENTS}
+            held, name, lifecycle.FIXED_METADATA_BYTES)).decode() for name in names}
     finally:
         os.close(held)
 
@@ -105,7 +105,11 @@ def execute(phase, handoff):
     os.environ["HEXALITH_CANDIDATE_GATE_CONFIG"] = str(config)
     pipe = authority_pipe(handoff.pop("credentials"))
     try:
-        return lifecycle.execute_integration(command, runner, receipt, evidence, timeout)
+        code = lifecycle.execute_integration(command, runner, receipt, evidence, timeout)
+        if code == 0 and "Suite" in handoff["config"]:
+            # This is untrusted transport. Only the controller authenticates this envelope.
+            print(retain(receipt, ("candidate-capture.json",))["candidate-capture.json"])
+        return code
     finally:
         os.close(pipe)
         os.environ.pop("HEXALITH_CANDIDATE_AUTHORITY_PIPE", None)

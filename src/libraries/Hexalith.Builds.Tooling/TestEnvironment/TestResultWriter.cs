@@ -26,8 +26,20 @@ public static class TestResultWriter
     /// <returns>The absolute result location.</returns>
     /// <exception cref="InvalidDataException">The known observations cannot form a valid contract.</exception>
     /// <exception cref="IOException">The destination no longer satisfies the owned-path policy.</exception>
+    public static Task<string> WriteAsync(string directory, CompositionRunState state, ModuleTestRunRecord record, CancellationToken cancellationToken = default)
+        => WriteFirstAsync(directory, state, record, null, cancellationToken);
+
+    /// <summary>Seals only the first runner-held candidate outcome. Cleanup never reissues proof.</summary>
+    /// <param name="directory">Owner diagnostic directory.</param>
+    /// <param name="state">Original owner.</param>
+    /// <param name="record">First outcome.</param>
+    /// <param name="capture">Optional first observation.</param>
+    /// <param name="cancellationToken">Recording budget.</param>
+    /// <returns>Validated result path.</returns>
+    /// <exception cref="InvalidDataException">Inconsistent observations.</exception>
+    /// <exception cref="IOException">Unusable result path.</exception>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Published content identities require lowercase SHA-256 hexadecimal.")]
-    public static async Task<string> WriteAsync(string directory, CompositionRunState state, ModuleTestRunRecord record, CancellationToken cancellationToken = default)
+    internal static async Task<string> WriteFirstAsync(string directory, CompositionRunState state, ModuleTestRunRecord record, CandidatePolicy.CandidateArtifactMap? capture, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(record);
@@ -226,7 +238,15 @@ public static class TestResultWriter
             ["cleanup"] = cleanupNode,
             ["diagnostics"] = JsonSerializer.SerializeToNode(diagnostics),
         };
-        return await PublishAsync(directory, document, cancellationToken).ConfigureAwait(false);
+        string published = await PublishAsync(directory, document, cancellationToken).ConfigureAwait(false);
+        if (outcome == "passed" && capture is { CaptureKey: { Length: 32 } key, Observations: { } observations })
+        {
+            byte[] envelope = CandidatePolicy.CandidateObservation.Seal(key, observations, JsonSerializer.SerializeToElement(bindings), JsonSerializer.SerializeToElement(document["terminal"]));
+            CryptographicOperations.ZeroMemory(key);
+            await NativeTestExecutor.WriteSnapshotAsync(Path.Combine(directory, "candidate-capture.json"), directory, envelope, cancellationToken).ConfigureAwait(false);
+        }
+
+        return published;
     }
 
     /// <summary>Publishes a runner-owned attached run's validated result with its populated termination.</summary>

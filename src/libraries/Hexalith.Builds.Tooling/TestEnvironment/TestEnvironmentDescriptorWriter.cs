@@ -8,6 +8,9 @@ namespace Hexalith.Builds.Tooling.TestEnvironment;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+
+using Hexalith.Builds.Tooling.CandidatePolicy;
 
 using Hexalith.Builds.Tooling.Manifest;
 using Hexalith.Builds.Tooling.Runtime;
@@ -196,13 +199,30 @@ public static class TestEnvironmentDescriptorWriter
             },
             diagnostics,
         };
+        if (attached is null && plan.CandidatePolicy?.Suite is { } suite && mapping.Candidate is { } candidate)
+        {
+            JsonObject original = JsonSerializer.SerializeToNode(descriptor)!.AsObject();
+            JsonNode bindings = original["bindings"]!;
+            CandidateSuite.RequireEnvironment(suite, JsonSerializer.SerializeToElement(bindings));
+            JsonElement inputs = CandidateSuite.Measure(plan, null, cancellationToken);
+            JsonElement declaration = CandidateSuite.Declare(suite, JsonSerializer.SerializeToElement(bindings), inputs);
+            bindings["suite"]!["declared"] = JsonNode.Parse(declaration.GetRawText());
+            candidate.DeclaredInputs = inputs;
+            descriptor = original;
+        }
+
         string path = attached?.DescriptorPath ?? Path.GetFullPath(Path.Combine(plan.Workspace, "test-environment.json"));
         await CompositionDocumentStore.WriteAsync(path, descriptor, cancellationToken).ConfigureAwait(false);
         TestEnvironmentContractReadResult validated = TestEnvironmentContractReader.ReadDescriptor(path, cancellationToken);
-        if (!validated.IsValid)
+        if (!validated.IsValid || !JsonElement.DeepEquals(validated.Document!.Value, JsonSerializer.SerializeToElement(descriptor, CompositionDocumentStore.SerializerOptions)))
         {
             File.Delete(path);
             throw new InvalidDataException("The generated environment descriptor failed contract validation.");
+        }
+
+        if (attached is null && plan.CandidatePolicy?.Suite is not null)
+        {
+            session.EnvironmentBindings = validated.Document.Value.GetProperty("bindings").Clone();
         }
 
         return path;

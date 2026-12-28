@@ -30,7 +30,7 @@ class CandidatePolicyTests(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         home = Path(scratch.name)
         self.entry = {"ModuleId": "orders", "ReviewerId": 1, "ReleaseActorId": 2, "PullRequests": True,
-                      "ToolVersion": "7.1.2", "Artifacts": [{"Id": "Orders"}], "IsolatedProjects": ["tests/Orders.csproj"]}
+                      "ToolVersion": "7.1.2", "Suite": {"RequiredTestIds": ["Orders.Tests.Run"]}, "Artifacts": [{"Id": "Orders"}], "IsolatedProjects": ["tests/Orders.csproj"]}
         (home / "candidate-enrollment.json").write_text(json.dumps({"Hexalith/Orders": self.entry}))
         (home / "candidate-caller.yml.in").write_bytes((ROOT / "candidate-caller.yml.in").read_bytes())
         self.enterContext(patch.object(authority, "HERE", home))

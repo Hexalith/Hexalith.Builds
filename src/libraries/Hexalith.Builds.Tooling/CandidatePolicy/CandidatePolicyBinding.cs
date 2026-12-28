@@ -16,6 +16,9 @@ using System.Text.Json;
 /// <param name="ReuseLineage">Explicit own production and empty reused sources.</param>
 public sealed record CandidatePolicyBinding(string RunId, string AttemptId, int AttemptSequence, JsonElement Candidate, JsonElement Decision, JsonElement ReuseLineage)
 {
+    /// <summary>Gets the runner-only approved test inputs.</summary>
+    internal CandidateSuiteEnrollment? Suite { get; init; }
+
     /// <summary>Gets the independently enrolled inventory, kept in the issuing runner only.</summary>
     internal IReadOnlyList<CandidateArtifact>? Artifacts { get; init; }
 }

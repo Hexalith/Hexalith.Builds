@@ -202,7 +202,8 @@ The Builds workflow commit owns candidate-enrollment.json. It starts empty.
 Each exact repository key maps to ModuleId, ReviewerId (numeric GitHub user),
 ReleaseActorId (existing dispatch authority), PullRequests (boolean),
 IsolatedProjects (nonempty repository-relative project paths), ToolVersion
-(exact released CLI), and Artifacts (the complete independent runner inventory).
+(exact released CLI), Artifacts (the complete independent runner inventory)
+and Suite (approved package profile, configuration, source and binary pins).
 The immutable release resolves the workflow commit externally. CiCd must
 independently approve that SHA and render candidate-caller.yml.in byte for byte.
 Never accept a revision, trust file, inventory or reviewer from the module.
@@ -223,8 +224,27 @@ separate unprivileged user, a working rootless Docker installation and no
 access from that user to the host engine. Provisioning fails closed if any
 prerequisite is missing. The worker consumes read and OIDC capabilities once
 through an anonymous pipe before starting candidate processes. The controller
-validates from a separate tool installation. It retains only the classified
-v1 documents, producer evidence and a redacted cleanup report. Leftover
+validates from a separate tool installation. Before launch it generates a
+fresh 32-byte key. The runner receives it on the existing single-read pipe.
+The tested processes receive no key. The worker transports the sealed first
+observation to the controller, which verifies HMAC-SHA256 and the exact job
+context before creating its private protected-candidate directory. Keep that
+directory outside the checkout, evidence uploads and worker account. Never
+upload the key. After cleanup the controller authenticates the original again,
+compares candidate-producer.json and supplies only original member and aggregate
+identities to the gate. The validator verifies the envelope through its own
+pipe and controller-only file. Unavailable proof denies the decision.
+
+CandidateSuiteEnrollment defines the Suite fields. Use bare lowercase SHA-256
+for tracked inputs, runtimeconfig and deps files. Use sha256-prefixed DLL
+identities in EntryIdentities for the test executable and external process
+entries, base64 SHA-512 for ReleasedArchives and immutable Linux/amd64 image
+pins by resource. Measure these inputs independently for the reviewed revision.
+The candidate-observations-v1.json test vector contains synthetic values and
+cannot authorize a run. Keep candidate-enrollment.json empty until approval.
+
+The controller keeps classified v1 documents, producer evidence and a redacted
+cleanup report. Leftover
 counts and the first execution outcome survive the independent cleanup retry.
 A missing independent producer, tool or suite proof still denies acceptance.
 

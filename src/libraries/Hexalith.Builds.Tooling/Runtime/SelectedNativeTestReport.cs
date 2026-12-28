@@ -23,14 +23,90 @@ internal static class SelectedNativeTestReport
     /// <summary>The maximum selected report size, independent of the legacy report contract.</summary>
     public const int MaximumBytes = 4 * 1024 * 1024;
 
+    /// <summary>Joins exact MTP definition and execution identities before the single raw report is discarded.</summary>
+    /// <param name="report">Original report.</param>
+    /// <param name="entry">Measured assembly.</param>
+    /// <param name="requiredIds">Approved fact identifiers.</param>
+    /// <returns>Unique individual observations or null on disagreement.</returns>
+    internal static IReadOnlyDictionary<string, string>? Join(XDocument report, string entry, IReadOnlyList<string> requiredIds)
+    {
+        HashSet<string> required = new(requiredIds, StringComparer.Ordinal);
+        if (required.Count == 0 || required.Count != requiredIds.Count)
+        {
+            return null;
+        }
+
+        // The namespace identifies the TRX vocabulary. No request is made.
+#pragma warning disable S5332
+        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+#pragma warning restore S5332
+        string[] fields = ["total", "executed", "passed", "failed", "notExecuted"];
+        XElement? root = report.Root;
+        if (root?.Name != ns + "TestRun" || root.Elements(ns + "TestDefinitions").ToArray() is not [var definitions]
+            || root.Elements(ns + "Results").ToArray() is not [var results]
+            || root.Elements(ns + "ResultSummary").ToArray() is not [var summary]
+            || (string?)summary.Attribute("outcome") is not ("Completed" or "Failed") || summary.Elements(ns + "Counters").ToArray() is not [var counters]
+            || root.Descendants(ns + "UnitTestResult").Count() != required.Count
+            || root.Descendants(ns + "UnitTest").Count() != required.Count
+            || definitions.Elements().Count() != required.Count || results.Elements().Count() != required.Count
+            || !fields.All(key => counters.Attribute(key) is not null))
+        {
+            return null;
+        }
+
+        int failures = results.Elements(ns + "UnitTestResult").Count(row => (string?)row.Attribute("outcome") == "Failed");
+        foreach (XAttribute counter in counters.Attributes())
+        {
+            int value = counter.Name.LocalName switch { "total" or "executed" => required.Count, "passed" => required.Count - failures, "failed" => failures, _ => 0 };
+            if (counter.Value != value.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            {
+                return null;
+            }
+        }
+
+        if (failures == 0 && (string?)summary.Attribute("outcome") != "Completed")
+        {
+            return null;
+        }
+
+        Dictionary<string, string> outcomes = [with(StringComparer.Ordinal)];
+        HashSet<string> ids = [];
+        HashSet<string> executions = [];
+        foreach (XElement unit in definitions.Elements(ns + "UnitTest"))
+        {
+            if (unit.Elements(ns + "TestMethod").ToArray() is not [var method] || unit.Elements(ns + "Execution").ToArray() is not [var execution]
+                || (string?)method.Attribute("codeBase") != entry
+                || (string?)unit.Attribute("id") is not { Length: > 0 } id || !ids.Add(id)
+                || (string?)execution.Attribute("id") is not { Length: > 0 } run || !executions.Add(run))
+            {
+                return null;
+            }
+
+            string name = (string?)method.Attribute("className") + "." + (string?)method.Attribute("name");
+            if (method.Attribute("name")?.Value is not { Length: > 0 } methodName || methodName.Contains('.', StringComparison.Ordinal)
+                || !required.Remove(name) || results.Elements(ns + "UnitTestResult").Where(row =>
+                (string?)row.Attribute("testId") == id && (string?)row.Attribute("executionId") == run
+                && (string?)row.Attribute("testName") == name && (string?)row.Attribute("outcome") is "Passed" or "Failed").ToArray() is not [var matched])
+            {
+                return null;
+            }
+
+            outcomes.Add(name, matched.Attribute("outcome")!.Value == "Passed" ? "passed" : "failed");
+        }
+
+        return required.Count == 0 ? outcomes : null;
+    }
+
     /// <summary>Reads, inspects and redacts a selected report on every process exit.</summary>
     /// <param name="path">The owned report path.</param>
     /// <param name="workspace">The owned workspace.</param>
     /// <param name="secrets">The exact handoff values that cannot be retained.</param>
     /// <param name="cancellationToken">The shared stopping and diagnostic bound.</param>
     /// <param name="memoriesEntry">The measured candidate entry, only for the dedicated suite.</param>
+    /// <param name="requiredIds">Protected native facts for this launch.</param>
+    /// <param name="originalDigest">Digest witnessed at process exit for an enrolled attempt.</param>
     /// <returns>Only inspectable, sanitized bytes, including safe failed reports.</returns>
-    internal static async Task<(NativeTestReportLoadResult Report, byte[]? Bytes)> ReadAsync(string path, string workspace, IReadOnlyList<string> secrets, CancellationToken cancellationToken, string? memoriesEntry = null)
+    internal static async Task<(NativeTestReportLoadResult Report, byte[]? Bytes)> ReadAsync(string path, string workspace, IReadOnlyList<string> secrets, CancellationToken cancellationToken, string? memoriesEntry = null, IReadOnlyList<string>? requiredIds = null, string? originalDigest = null)
     {
         bool mayUnlink = false;
         try
@@ -70,7 +146,12 @@ internal static class SelectedNativeTestReport
 
                     byte[] bytes = output.ToArray();
                     cancellationToken.ThrowIfCancellationRequested();
-                    (NativeTestReportLoadResult Report, byte[]? Bytes) inspected = Inspect(path, bytes, secrets, memoriesEntry);
+                    if (requiredIds is not null && originalDigest != Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)))
+                    {
+                        return Refused("HXT002");
+                    }
+
+                    (NativeTestReportLoadResult Report, byte[]? Bytes) inspected = Inspect(path, bytes, secrets, memoriesEntry, requiredIds);
                     cancellationToken.ThrowIfCancellationRequested();
                     return inspected;
                 }
@@ -336,7 +417,7 @@ internal static class SelectedNativeTestReport
     [DllImport("libc", EntryPoint = "close", SetLastError = true)]
     private static extern int Close(int descriptor);
 
-    private static (NativeTestReportLoadResult Report, byte[]? Bytes) Inspect(string path, byte[] bytes, IReadOnlyList<string> secrets, string? memoriesEntry)
+    private static (NativeTestReportLoadResult Report, byte[]? Bytes) Inspect(string path, byte[] bytes, IReadOnlyList<string> secrets, string? memoriesEntry, IReadOnlyList<string>? requiredIds)
     {
         XDocument document;
         try
@@ -360,13 +441,14 @@ internal static class SelectedNativeTestReport
             return Refused("HXT008");
         }
 
-        if (memoriesEntry is not null && !CandidatePolicy.MemoriesCandidate.HasRequiredResults(document, memoriesEntry))
+        IReadOnlyDictionary<string, string>? outcomes = memoriesEntry is null ? null : Join(document, memoriesEntry, requiredIds ?? CandidatePolicy.MemoriesCandidate.RequiredIds);
+        if (memoriesEntry is not null && outcomes is null)
         {
             return Refused("HXT002");
         }
 
         byte[]? sanitized = NativeTestReportRedactor.Redact(bytes);
-        return sanitized is null ? Refused("HXT002") : (NativeTestReportLoader.LoadBytes(path, sanitized), sanitized);
+        return sanitized is null ? Refused("HXT002") : (NativeTestReportLoader.LoadBytes(path, sanitized) with { Outcomes = outcomes }, sanitized);
     }
 
     private static bool ContainsEncodedSecret(byte[] bytes, IReadOnlyList<string> secrets)

@@ -420,9 +420,10 @@ internal static class NativeTestExecutor
     /// <param name="map">Run mapping.</param>
     /// <param name="entry">Selected project.</param>
     /// <param name="expected">Runner-held expected bodies.</param>
+    /// <param name="cancellationToken">Remaining execution budget.</param>
     /// <returns>The verified Release entry.</returns>
     /// <exception cref="CandidatePolicy.CandidatePolicyException">The selected test was absent or substituted.</exception>
-    internal static string CandidateTestEntry(CandidatePolicy.CandidateArtifactMap map, string entry, JsonElement expected)
+    internal static string CandidateTestEntry(CandidatePolicy.CandidateArtifactMap map, string entry, JsonElement expected, CancellationToken cancellationToken = default)
     {
         string id = Path.GetFileNameWithoutExtension(entry);
         string body = Path.Combine(map.DirectoryPath, "release", "bin", id, "release", id + ".dll");
@@ -430,8 +431,7 @@ internal static class NativeTestExecutor
         {
             try
             {
-                using FileStream file = File.OpenRead(body);
-                string identity = "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(file));
+                string identity = "sha256:" + Convert.ToHexStringLower(CandidatePolicy.CandidateSuite.HashFile(body, map.DirectoryPath, System.Security.Cryptography.HashAlgorithmName.SHA256, cancellationToken));
                 if (expected.GetProperty("items").EnumerateArray().Any(a => a.GetProperty("artifactId").GetString() == id && a.GetProperty("contentIdentity").GetString() == identity))
                 {
                     return body;
@@ -495,7 +495,7 @@ internal static class NativeTestExecutor
         {
             try
             {
-                preparedEntry = CandidateTestEntry(candidate, selection.Entry, session.Plan.CandidateExpected!.Value);
+                preparedEntry = CandidateTestEntry(candidate, selection.Entry, session.Plan.CandidateExpected!.Value, cancellationToken);
             }
             catch (CandidatePolicy.CandidatePolicyException refusal)
             {
@@ -539,6 +539,12 @@ internal static class NativeTestExecutor
                 throw new InvalidDataException("The handoff descriptor could not be snapshotted.");
             }
 
+            if (session.Plan.CandidatePolicy?.Suite is not null && (session.EnvironmentBindings is not { } original
+                || !JsonElement.DeepEquals(original, validated.Document!.Value.GetProperty("bindings"))))
+            {
+                throw new CandidatePolicy.CandidatePolicyException("candidate-descriptor-replaced");
+            }
+
             descriptorSnapshot = Encoding.UTF8.GetBytes(validated.Document!.Value.GetRawText());
             session.EnvironmentBindings = validated.Document.Value.GetProperty("bindings").Clone();
         }
@@ -560,6 +566,12 @@ internal static class NativeTestExecutor
         string root = ManifestPathValidator.FindRepositoryRoot(Path.GetFullPath(manifestPath));
         string project = Path.Combine(root, selection.Entry);
         string results = Path.Combine(privateWorkspace, "native-tests");
+        CandidatePolicy.CandidateSuiteEnrollment? suite = session.Plan.CandidatePolicy?.Suite;
+        if (suite is not null && (Directory.Exists(results) || File.Exists(results)))
+        {
+            return Failed("HXP301", ToolPhase.Evidence, ToolFailureCategory.EvidencePolicy, ToolExitCode.EvidenceSchemaOrPolicy, "candidate-report-not-fresh");
+        }
+
         CompositionWorkspace.CreatePrivateDirectory(results);
         string reportPath = Path.Combine(results, _reportFileName);
         string observationPath = Path.Combine(results, "functional-observations.json");
@@ -663,6 +675,11 @@ internal static class NativeTestExecutor
             environment["MSBUILDDISABLENODEREUSE"] = "1";
             environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
             environment["UseSharedCompilation"] = "false";
+        }
+
+        if (suite is not null)
+        {
+            environment["HEXALITH_CANDIDATE_INSPECT_REPORT"] = Path.GetFileNameWithoutExtension(selection.Entry);
         }
 
         CompositionSelectedTestGate gate = new(session, cancellationToken);
@@ -886,7 +903,7 @@ internal static class NativeTestExecutor
             await processing.CancelAsync().ConfigureAwait(false);
         }
 
-        (NativeTestReportLoadResult report, byte[]? bytes) = await SelectedNativeTestReport.ReadAsync(reportPath, privateWorkspace, handoffSecrets, processing.Token, memories ? preparedEntry : null).ConfigureAwait(false);
+        (NativeTestReportLoadResult report, byte[]? bytes) = await SelectedNativeTestReport.ReadAsync(reportPath, privateWorkspace, handoffSecrets, processing.Token, memories || suite is not null ? preparedEntry : null, suite?.RequiredTestIds, session.Plan.SourceMapping?.Candidate?.Observer?.ReportDigest).ConfigureAwait(false);
         bool requiresObservations = selection is { ModuleId: "memories", Name: "functional-retention" }
             or { ModuleId: "parties", Name: "platform-source" or "platform-package" } || File.Exists(observationPath);
         byte[]? observations = requiresObservations
@@ -952,17 +969,39 @@ internal static class NativeTestExecutor
         timing = timing with { ActualDurationSeconds = Math.Max(0, (DateTimeOffset.UtcNow - timing.StartedAtUtc).TotalSeconds - System.Diagnostics.Stopwatch.GetElapsedTime(stoppingTimestamp).TotalSeconds) };
         session.Plan = session.Plan with { ExecutionTiming = timing };
         evaluated = RecordCandidateLoads(session, evaluated);
+        if (suite is not null && session.FirstObservedOutcome is null && process is { Started: true, ExitCode: 0, TimedOut: false }
+            && !cancelled && !gate.Failed && (evaluated.Result.Outcome.ExitCode == ToolExitCode.Success || report.Outcomes is not null))
+        {
+            try
+            {
+                if (report.Outcomes is null || bytes is null || launchedProcessId is not int child || !stopObserved || gate.Failed)
+                {
+                    throw new CandidatePolicy.CandidatePolicyException("candidate-report-origin-required");
+                }
+
+                CandidatePolicy.CandidateObservation.Complete(session, descriptorSnapshot, report.Outcomes, child, bytes, routingCatalogSnapshot, processing.Token);
+            }
+            catch (CandidatePolicy.CandidatePolicyException refusal)
+            {
+                evaluated = Failed("HXP301", ToolPhase.Evidence, ToolFailureCategory.EvidencePolicy, ToolExitCode.EvidenceSchemaOrPolicy, refusal.Message);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException or KeyNotFoundException or FormatException or ArgumentException or OperationCanceledException)
+            {
+                evaluated = Failed("HXP301", ToolPhase.Evidence, ToolFailureCategory.EvidencePolicy, ToolExitCode.EvidenceSchemaOrPolicy, "candidate-observation-unavailable");
+            }
+        }
+
         if (session.Plan.CandidateExpected is { } inventory && archiveDirectory is not null && evaluated.Result.Outcome.ExitCode == ToolExitCode.Success
             && session.Plan.SelectedTests.Count > 0 && session.Plan.SelectedTests[^1] == selection)
         {
-            await CompositionDocumentStore.WriteAsync(
-                Path.Combine(archiveDirectory, "candidate-producer.json"),
-                new
+            object producer = session.Plan.SourceMapping?.Candidate?.Observations?.GetProperty("producer") is { } receipt
+                ? receipt
+                : new
                 {
                     ArtifactEvidenceIdentity = CandidatePolicy.CandidateArtifactMap.EvidenceIdentity(session.EnvironmentBindings.Value),
                     ArtifactContentIdentities = inventory.GetProperty("items").EnumerateArray().ToDictionary(row => row.GetProperty("artifactId").GetString()!, row => row.GetProperty("contentIdentity").GetString(), StringComparer.Ordinal),
-                },
-                cancellationToken).ConfigureAwait(false);
+                };
+            await CompositionDocumentStore.WriteAsync(Path.Combine(archiveDirectory, "candidate-producer.json"), producer, cancellationToken).ConfigureAwait(false);
         }
 
         NativeTestExecutionResult inspected = evaluated with { Report = report.Report, ReportBytes = bytes, ObservationBytes = observations, RoutingCatalogSnapshot = routingCatalogSnapshot, StoppingTimestamp = stoppingTimestamp, TerminalCause = process.TimedOut && !cancelled && !gate.Failed ? "execution-timeout" : null, SurvivingProcessIds = [.. survivors.Concat(process.SurvivingProcessIds).Distinct()], CredentialExpiresAtUtc = launchedProcessId is null ? null : credentialExpiry, DescriptorSnapshot = descriptorSnapshot, OwnerTermination = session.NativeTermination, Launched = launchedProcessId is not null, StopObserved = stopObserved, ObservedAtUtc = nativeObservedAt, ProcessIds = launchedProcessId is { } nativePid ? [nativePid] : [] };

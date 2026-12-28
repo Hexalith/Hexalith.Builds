@@ -21,6 +21,12 @@ internal static class SelectedRoutingCatalogSnapshot
     /// <summary>Gets an empty immutable routing-catalog snapshot.</summary>
     internal static IReadOnlyDictionary<string, byte[]> Empty { get; } = new Dictionary<string, byte[]>(StringComparer.Ordinal).ToFrozenDictionary(StringComparer.Ordinal);
 
+    /// <summary>Returns the original bounded image observations before the suite ran.</summary>
+    /// <param name="snapshot">Runner-held routing files.</param>
+    /// <returns>Platform image observations, when available.</returns>
+    internal static byte[]? Images(IReadOnlyDictionary<string, byte[]> snapshot) =>
+        (snapshot is OwnerSnapshot owner ? owner.AllFiles : snapshot).GetValueOrDefault("released-images.json");
+
     /// <summary>Captures only the catalog instance named by the validated descriptor and original run plan.</summary>
     /// <param name="plan">The original ready run.</param>
     /// <param name="descriptorSnapshot">The descriptor bytes validated before child launch.</param>

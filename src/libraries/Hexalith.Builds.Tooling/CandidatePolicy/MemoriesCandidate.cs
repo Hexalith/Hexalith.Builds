@@ -30,74 +30,20 @@ internal static class MemoriesCandidate
     /// <summary>The required Entry identity.</summary>
     public const string Entry = "tests/" + Test + "/" + Test + ".csproj";
 
+    /// <summary>Gets the two non-parameterized facts approved for the dedicated profile.</summary>
+    internal static IReadOnlyList<string> RequiredIds { get; } = [Test + ".IngestSearch.FindsAcceptedItem", Test + ".IngestSearch.RejectsAnonymousSearch"];
+
     /// <summary>Creates a 20-character AD-23 identifier with an alphabetic first character.</summary>
     /// <param name="runId">The canonical run identifier.</param>
     /// <returns>The run tenant for this profile only.</returns>
     internal static string Tenant(string runId) => "a" + runId[..19];
 
-    /// <summary>Joins the two exact MTP definitions and executions before report redaction.</summary>
-    /// <param name="report">The raw report held by the runner.</param>
-    /// <param name="entry">The measured DLL path.</param>
-    /// <returns>Whether every required method ran once with a consistent result.</returns>
-    internal static bool HasRequiredResults(XDocument report, string entry)
-    {
-        const string type = Test + ".IngestSearch";
-        HashSet<string> required = [type + ".FindsAcceptedItem", type + ".RejectsAnonymousSearch"];
-
-        // The namespace identifies the TRX vocabulary. No request is made.
-#pragma warning disable S5332
-        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
-#pragma warning restore S5332
-        string[] fields = ["total", "executed", "passed", "failed", "notExecuted"];
-        XElement? root = report.Root;
-        if (root?.Name != ns + "TestRun" || root.Elements(ns + "TestDefinitions").ToArray() is not [var definitions]
-            || root.Elements(ns + "Results").ToArray() is not [var results]
-            || root.Elements(ns + "ResultSummary").ToArray() is not [var summary]
-            || (string?)summary.Attribute("outcome") is not ("Completed" or "Failed") || summary.Elements(ns + "Counters").ToArray() is not [var counters]
-            || definitions.Elements().Count() != 2 || results.Elements().Count() != 2
-            || !fields.All(key => counters.Attribute(key) is not null))
-        {
-            return false;
-        }
-
-        int failures = results.Elements(ns + "UnitTestResult").Count(row => (string?)row.Attribute("outcome") == "Failed");
-        foreach (XAttribute counter in counters.Attributes())
-        {
-            int value = counter.Name.LocalName switch { "total" or "executed" => 2, "passed" => 2 - failures, "failed" => failures, _ => 0 };
-            if (counter.Value != value.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            {
-                return false;
-            }
-        }
-
-        if (failures == 0 && (string?)summary.Attribute("outcome") != "Completed")
-        {
-            return false;
-        }
-
-        HashSet<string> ids = [];
-        HashSet<string> executions = [];
-        foreach (XElement unit in definitions.Elements(ns + "UnitTest"))
-        {
-            if (unit.Elements(ns + "TestMethod").ToArray() is not [var method] || unit.Elements(ns + "Execution").ToArray() is not [var execution]
-                || (string?)method.Attribute("codeBase") != entry || (string?)method.Attribute("className") != type
-                || (string?)unit.Attribute("id") is not { Length: > 0 } id || !ids.Add(id)
-                || (string?)execution.Attribute("id") is not { Length: > 0 } run || !executions.Add(run))
-            {
-                return false;
-            }
-
-            string name = type + "." + (string?)method.Attribute("name");
-            if (!required.Remove(name) || results.Elements(ns + "UnitTestResult").Count(row =>
-                (string?)row.Attribute("testId") == id && (string?)row.Attribute("executionId") == run
-                && (string?)row.Attribute("testName") == name && (string?)row.Attribute("outcome") is "Passed" or "Failed") != 1)
-            {
-                return false;
-            }
-        }
-
-        return required.Count == 0;
-    }
+    /// <summary>Checks the measured results before redaction.</summary>
+    /// <param name="report">Inspected native report.</param>
+    /// <param name="entry">Measured assembly.</param>
+    /// <returns>Whether every mandatory result was observed.</returns>
+    internal static bool HasRequiredResults(XDocument report, string entry) =>
+        SelectedNativeTestReport.Join(report, entry, RequiredIds) is not null;
 
     /// <summary>Derives the sole additional private package pin from the verified family.</summary>
     /// <param name="map">Selected candidate mapping.</param>
@@ -140,6 +86,31 @@ internal static class MemoriesCandidate
             throw CandidatePolicyException.Artifact(Test, "dedicated-package-suite-required");
         }
 
+        RequireInventory(inventory);
+
+        return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            authority.RunId,
+            authority.AttemptId,
+            authority.AttemptSequence,
+            authority.Decision,
+            authority.Candidate,
+            suite.ManifestHash,
+            suite.EntryHash,
+            suite.Name,
+            suite.Entry,
+            mapping.PlatformIdentity,
+            inventory,
+            fixture = "tenants/create-synthetic-tenant",
+            taskHash = TenantTaskHash,
+        })));
+    }
+
+    /// <summary>Checks the full ordered enrollment on both the issuing and validating runners.</summary>
+    /// <param name="inventory">Approved artifact list.</param>
+    /// <exception cref="CandidatePolicyException">The enrollment omits or changes an entry.</exception>
+    internal static void RequireInventory(IReadOnlyList<CandidateArtifact> inventory)
+    {
         const string serverEntry = "Hexalith.Memories.Server";
         const string domainEntry = "Hexalith.Memories.DomainService";
         const string clockEntry = "Hexalith.Memories.AccessTelemetry.Clock";
@@ -180,7 +151,7 @@ internal static class MemoriesCandidate
         for (int i = 0; i < required.Length; i++)
         {
             (string id, string kind, string[] entries) = required[i];
-            bool active = id.StartsWith(mapping.ActiveModule + ".", StringComparison.Ordinal);
+            bool active = id.StartsWith("Hexalith.Memories.", StringComparison.Ordinal);
             string? path = id switch { Test => Entry, _ when active => $"src/{id}/{id}.csproj", _ => null };
             if (i >= inventory.Count || inventory[i] is not { } item || item.Id != id || item.Kind != kind
                 || item.Project != path || (item.Catalog is null) != active || (active && item.Version != inventory[0].Version)
@@ -191,23 +162,9 @@ internal static class MemoriesCandidate
             }
         }
 
-        return inventory.Count != required.Length
-            ? throw CandidatePolicyException.Artifact(inventory[required.Length].Id)
-            : Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-            {
-                authority.RunId,
-                authority.AttemptId,
-                authority.AttemptSequence,
-                authority.Decision,
-                authority.Candidate,
-                suite.ManifestHash,
-                suite.EntryHash,
-                suite.Name,
-                suite.Entry,
-                mapping.PlatformIdentity,
-                inventory,
-                fixture = "tenants/create-synthetic-tenant",
-                taskHash = TenantTaskHash,
-            })));
+        if (inventory.Count != required.Length)
+        {
+            throw CandidatePolicyException.Artifact(inventory[required.Length].Id);
+        }
     }
 }

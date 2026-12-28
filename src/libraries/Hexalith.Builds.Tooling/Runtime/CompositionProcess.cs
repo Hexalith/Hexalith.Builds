@@ -288,7 +288,7 @@ public static class CompositionProcess
             await process.WaitForExitAsync(bound.Token).ConfigureAwait(false);
             (string text, bool truncated) = await output.ConfigureAwait(false);
             string errorText = await error.ConfigureAwait(false);
-            return new CompositionProcessResult(true, process.ExitCode, text, false) { OutputTruncated = truncated, ErrorOutput = errorText };
+            return new CompositionProcessResult(true, process.ExitCode, text, false) { ProcessId = processId, OutputTruncated = truncated, ErrorOutput = errorText };
         }
         catch (OperationCanceledException)
         {

@@ -91,6 +91,12 @@ public sealed class MemoriesCandidateTests
 
         MemoriesCandidate.HasRequiredResults(report, entry).ShouldBeTrue();
         MemoriesCandidate.HasRequiredResults(report, Path.GetFileName(entry)).ShouldBeFalse();
+        XElement first = definitions.Descendants(ns + "TestMethod").First();
+        first.SetAttributeValue("className", MemoriesCandidate.Test);
+        first.SetAttributeValue("name", "IngestSearch.FindsAcceptedItem");
+        MemoriesCandidate.HasRequiredResults(report, entry).ShouldBeFalse();
+        first.SetAttributeValue("className", type);
+        first.SetAttributeValue("name", "FindsAcceptedItem");
         XElement last = results.Elements().Last();
         last.Remove();
         MemoriesCandidate.HasRequiredResults(report, entry).ShouldBeFalse();

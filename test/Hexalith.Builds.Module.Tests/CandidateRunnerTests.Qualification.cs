@@ -24,9 +24,50 @@ public sealed partial class CandidateRunnerTests
     /// <returns>The public HXP301 condition.</returns>
     [Theory]
     [InlineData("original")]
+    [InlineData("capture")]
+    [InlineData("absent-suite")]
+    [InlineData("wrong-key")]
+    [InlineData("replay")]
+    [InlineData("report-change")]
+    [InlineData("member")]
+    [InlineData("extra-member")]
+    [InlineData("both-dll")]
+    [InlineData("both-suite")]
+    [InlineData("duplicate-id")]
+    [InlineData("malformed-id")]
+    [InlineData("missing-id")]
+    [InlineData("no-task")]
+    [InlineData("no-timeout")]
+    [InlineData("skipped-id")]
+    [InlineData("failed-id")]
+    [InlineData("extra-id")]
+    [InlineData("replaced-id")]
+    [InlineData("empty-id")]
+    [InlineData("hide-gateway")]
+    [InlineData("role")]
+    [InlineData("frozen-client")]
+    [InlineData("archive-pin")]
+    [InlineData("entry-pin")]
+    [InlineData("image-pin")]
+    [InlineData("no-client")]
+    [InlineData("no-reader")]
+    [InlineData("no-services")]
+    [InlineData("no-tests")]
+    [InlineData("no-loads")]
+    [InlineData("no-artifacts")]
+    [InlineData("wrong-selector")]
+    [InlineData("changed-config")]
+    [InlineData("stale-config")]
+    [InlineData("missing-source")]
+    [InlineData("substitute-test")]
+    [InlineData("baseline")]
+    [InlineData("prior-load")]
+    [InlineData("duplicate-entry")]
+    [InlineData("wrong-pin")]
     [InlineData("suite")]
     [InlineData("producer")]
     [InlineData("inventory")]
+    [InlineData("foreign-aggregate")]
     [InlineData("aggregate")]
     [InlineData("origin")]
     [InlineData("workflow")]
@@ -56,7 +97,7 @@ public sealed partial class CandidateRunnerTests
     public async Task ValidateResultAuthenticatesOriginalExecutorAsync(string mutation)
     {
         using PlatformManifestTestWorkspace workspace = new();
-        using CandidateGateFixture fixture = new();
+        using CandidateGateFixture fixture = new("Hexalith/Hexalith.Memories", "memories");
         ToolQualificationFixture records = new();
         string request = fixture.Sign();
         CandidatePolicyBinding binding = await fixture.Gate.ResolveAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -72,14 +113,91 @@ public sealed partial class CandidateRunnerTests
         JsonNode tool = JsonSerializer.SerializeToNode(original.ToContract())!;
         string catalog = new('f', 40);
         string expected = "tool-qualification-authentication-unavailable";
+        foreach (JsonObject document in new[] { descriptor, result })
+        {
+            document["bindings"]!["tool"] = tool.DeepClone();
+            document["bindings"]!["environment"]!["catalog"]!["commit"] = catalog;
+        }
+
+        CandidateGateConfiguration enrolled = Observe(fixture.Configuration, descriptor, result, records, mutation);
         switch (mutation)
         {
+            case "malformed-id":
+                expected = "contract-invalid";
+                break;
+            case "no-task":
+                expected = "candidate-startup-task-required";
+                break;
+            case "no-timeout":
+                expected = "candidate-deadline-required";
+                break;
             case "original":
+                expected = "validated";
+                break;
+            case "capture":
+            case "wrong-key":
                 expected = "candidate-observation-authentication-unavailable";
+                break;
+            case "replay":
+            case "report-change":
+            case "both-suite":
+                expected = "candidate-original-mismatch";
+                break;
+            case "absent-suite":
+            case "wrong-selector":
+                expected = "candidate-suite-enrollment-required";
+                break;
+            case "substitute-test":
+                expected = "artifact-identity-mismatch";
+                break;
+            case "missing-source":
+            case "stale-config":
+            case "changed-config":
+                expected = "candidate-suite-enrollment-mismatch";
+                break;
+            case "member":
+            case "extra-member":
+            case "both-dll":
+                expected = "candidate-producer-proof-required";
+                break;
+            case "archive-pin":
+            case "image-pin":
+            case "entry-pin":
+            case "wrong-pin":
+            case "hide-gateway":
+            case "role":
+            case "frozen-client":
+            case "no-client":
+            case "no-reader":
+            case "no-services":
+            case "no-tests":
+            case "prior-load":
+            case "duplicate-entry":
+                expected = "artifact-identity-mismatch";
+                break;
+            case "no-loads":
+            case "no-artifacts":
+                expected = "artifact-identities-required";
+                break;
+            case "baseline":
+                expected = "candidate-required-diagnostics-only";
+                break;
+            case "duplicate-id":
+            case "missing-id":
+            case "extra-id":
+            case "skipped-id":
+            case "failed-id":
+            case "replaced-id":
+            case "empty-id":
+                expected = "complete-required-suite-proof-required";
                 break;
             case "suite":
                 result["bindings"]!["suite"]!["completion"] = new JsonObject { ["state"] = "not-yet-populated" };
                 expected = "complete-required-suite-proof-required";
+                break;
+            case "foreign-aggregate":
+                enrolled = enrolled with { ArtifactEvidenceIdentity = "sha256:" + new string('9', 64) };
+                expected = "candidate-producer-proof-required";
                 break;
             case "producer":
             case "aggregate":
@@ -168,13 +286,6 @@ public sealed partial class CandidateRunnerTests
             document["bindings"]!["environment"]!["catalog"]!["commit"] = catalog;
         }
 
-        JsonElement bindings = JsonSerializer.SerializeToElement(result["bindings"]);
-        CandidateGateConfiguration enrolled = fixture.Configuration with
-        {
-            Artifacts = mutation == "inventory" ? null : [new("Orders", "contracts", "1.0.0", _consumers.ToDictionary(c => c, StringComparer.Ordinal), "Orders.csproj", null)],
-            ArtifactContentIdentities = mutation == "producer" ? null : new Dictionary<string, string>(StringComparer.Ordinal) { ["Orders"] = "sha256:" + new string('1', 64) },
-            ArtifactEvidenceIdentity = mutation == "aggregate" ? null : CandidateArtifactMap.EvidenceIdentity(bindings),
-        };
         CandidateGateClient gate = records.Connect(fixture, enrolled);
         string before = Path.Combine(workspace.Root, "environment.json");
         string after = Path.Combine(workspace.Root, "result.json");
@@ -183,12 +294,29 @@ public sealed partial class CandidateRunnerTests
         StringWriter output = new();
         await using System.Runtime.CompilerServices.ConfiguredAsyncDisposable lifetime = output.ConfigureAwait(true);
         int exit = await ModuleCommandApplication.InvokeAsync(["validate-result", "--candidate-request", request, "--environment", before, "--result", after, "--output", "json"], output, TextWriter.Null, TestContext.Current.CancellationToken, compositionOptions: new("unused", "unused") { CandidateGateClientOverride = gate }).ConfigureAwait(true);
-        exit.ShouldBe((int)ToolExitCode.UsageOrManifest);
+        if (mutation == "original")
+        {
+            exit.ShouldBe(0, output.ToString());
+            output.ToString().ShouldContain(expected);
+            return;
+        }
+
+        exit.ShouldBe((int)ToolExitCode.UsageOrManifest, mutation);
         output.ToString().ShouldContain("HXP301");
         output.ToString().ShouldContain(expected);
-        if (mutation == "producer")
+        if (mutation is "producer" or "member" or "both-dll" or "hide-gateway" or "role" or "frozen-client" or "duplicate-entry")
         {
-            output.ToString().ShouldContain("Orders");
+            output.ToString().ShouldContain(MemoriesCandidate.Contracts);
+        }
+
+        if (mutation is "entry-pin" or "archive-pin" or "image-pin" or "substitute-test")
+        {
+            output.ToString().ShouldContain(mutation switch { "entry-pin" => "Hexalith.McpCli", "archive-pin" => "Hexalith.EventStore.Contracts", "image-pin" => "tenants", _ => MemoriesCandidate.Test });
+        }
+
+        if (mutation is "skipped-id" or "failed-id" or "duplicate-id")
+        {
+            output.ToString().ShouldContain(MemoriesCandidate.RequiredIds[0]);
         }
     }
 }

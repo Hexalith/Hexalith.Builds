@@ -33,6 +33,9 @@ public sealed record CandidateGateConfiguration(string WorkflowRef, string Workf
     /// <summary>Gets the complete artifact inventory from the protected workflow, never from the candidate.</summary>
     public IReadOnlyList<CandidateArtifact>? Artifacts { get; init; }
 
+    /// <summary>Gets the protected profile and source, process and archive pins.</summary>
+    public CandidateSuiteEnrollment? Suite { get; init; }
+
     /// <summary>Gets the producer's independently retained assembly hashes by exact artifact ID.</summary>
     public IReadOnlyDictionary<string, string>? ArtifactContentIdentities { get; init; }
 

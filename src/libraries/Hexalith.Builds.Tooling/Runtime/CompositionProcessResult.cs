@@ -25,4 +25,7 @@ public sealed record CompositionProcessResult(bool Started, int ExitCode, string
 
     /// <summary>Gets processes whose tree kill could not be confirmed within the stop allowance.</summary>
     public IReadOnlyList<int> SurvivingProcessIds { get; init; } = [];
+
+    /// <summary>Gets the observed child identity for process-bound evidence.</summary>
+    internal int ProcessId { get; init; }
 }

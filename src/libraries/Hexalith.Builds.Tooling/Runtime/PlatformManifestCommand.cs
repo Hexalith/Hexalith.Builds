@@ -277,6 +277,11 @@ public static class PlatformManifestCommand
                 CompositionProcess.CreateStartInfo("dotnet", [entry, "modules", "--strict"], workspace, variables),
                 CompositionStartupClock.Remaining(startupDeadlineUtc, DateTimeOffset.UtcNow),
                 cancellationToken).ConfigureAwait(false);
+            if (mapping.Candidate?.Observer is { } observer)
+            {
+                observer.ClientPid = discovery.ProcessId;
+            }
+
             if (mapping.Candidate?.DeclarationBinding is not null && discovery.Output.Contains("memories", StringComparison.OrdinalIgnoreCase))
             {
                 throw CandidatePolicy.CandidatePolicyException.Artifact(_mcpCliRepository, "candidate-operation-eligibility-changed");

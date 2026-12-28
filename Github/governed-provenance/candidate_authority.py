@@ -97,8 +97,8 @@ def enrollment(env, get, role):
     require(entry and re.fullmatch("[a-z][a-z0-9-]*", entry["ModuleId"])
             and type(entry["PullRequests"]) is bool and type(entry["ReviewerId"]) is int and entry["ReviewerId"] > 0
             and type(entry["ReleaseActorId"]) is int and entry["ReleaseActorId"] > 0
-            and set(entry) == {"ModuleId", "ReviewerId", "ReleaseActorId", "PullRequests", "Artifacts", "IsolatedProjects", "ToolVersion"}
-            and entry["Artifacts"] and entry["IsolatedProjects"], "issuer-not-enrolled")
+            and set(entry) == {"ModuleId", "ReviewerId", "ReleaseActorId", "PullRequests", "Artifacts", "IsolatedProjects", "ToolVersion", "Suite"}
+            and entry["Suite"] and entry["Artifacts"] and entry["IsolatedProjects"], "issuer-not-enrolled")
     _, tag, claims = proof(env, get, "hexalith-candidate-bootstrap-" + role, role)
     sha = env["CANDIDATE_BUILDS_WORKFLOW_SHA"]
     checkout = subprocess.check_output(["git", "-C", HERE, "rev-parse", "HEAD"], text=True).strip()

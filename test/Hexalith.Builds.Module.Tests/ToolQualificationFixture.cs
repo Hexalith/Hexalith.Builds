@@ -20,6 +20,9 @@ using Xunit;
 /// <summary>Public vectors emitted by the three offline issuers. No private keys are retained.</summary>
 internal sealed class ToolQualificationFixture
 {
+    /// <summary>Gets or sets the separate protected observation provider.</summary>
+    internal Func<(byte[] Key, byte[] Envelope)>? Capture { get; set; }
+
     /// <summary>Gets the host data and authenticated transport responses to mutate.</summary>
     internal JsonNode Vector { get; } = JsonNode.Parse(File.ReadAllBytes(Path.Combine(PlatformManifestTestWorkspace.RepositoryRoot, "test/fixtures/module/tool-qualification-v1.json")))!;
 
@@ -60,6 +63,7 @@ internal sealed class ToolQualificationFixture
         fixture.QualificationApi = Respond;
         return new(fixture.Client, configuration, "fixture-read-token")
         {
+            ReadCapture = Capture,
             ConsumerTokenRequestOverride = fixture.Gate.ConsumerTokenRequestOverride,
             QualificationFiles = name => name == "policy.json"
                 ? JsonSerializer.SerializeToUtf8Bytes(Vector["policy"])
@@ -69,7 +73,8 @@ internal sealed class ToolQualificationFixture
 
     private HttpResponseMessage? Respond(string path)
     {
-        if (path == "repos/Hexalith/Orders/contents/references/Hexalith.Platform?ref=" + CandidateGateFixture.Merge)
+        if (path == "repos/Hexalith/Orders/contents/references/Hexalith.Platform?ref=" + CandidateGateFixture.Merge
+            || path == "repos/Hexalith/Hexalith.Memories/contents/references/Hexalith.Platform?ref=" + CandidateGateFixture.Merge)
         {
             return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { type = "submodule", submodule_git_url = "https://github.com/Hexalith/Hexalith.Platform.git", sha = Platform }), Encoding.UTF8, "application/json") };
         }

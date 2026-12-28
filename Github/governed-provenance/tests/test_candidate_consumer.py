@@ -1,5 +1,6 @@
 """Offline dedicated job and credential boundaries. Only synthetic sentinels are used."""
 import base64
+import hmac
 import json
 import os
 from pathlib import Path
@@ -96,9 +97,14 @@ elif 'down' in args:
 else:
     sys.exit(12)
 """)
-        handoff = {"config": {}, "request": "e30=", "started": int(time.time()), "credentials": SENTINELS}
-        with patch.object(worker, "clean"):
+        key, envelope = self.capture()
+        self.producer.unlink()
+        self.evidence.rmdir()
+        (diagnostic / "candidate-capture.json").write_bytes(base64.b64decode(envelope))
+        handoff = {"config": {"Suite": {"Profile": {}}}, "request": "e30=", "started": int(time.time()), "credentials": SENTINELS}
+        with patch.object(worker, "clean"), patch("builtins.print") as transport:
             self.assertEqual(worker.execute("run", dict(handoff)), 0)
+            controller.preserve(self.temp, key, transport.call_args.args[0])
             with self.assertRaises(ValueError):
                 worker.execute("run", dict(handoff))
         with patch("builtins.print") as output:
@@ -140,3 +146,77 @@ else:
         self.assertTrue(data["retryRequired"] and data["cancelled"])
         self.assertEqual(data["processExitCode"], 130)
         self.assertEqual(data["attempts"][0]["remaining"], {"processIds": 1, "claimIds": 1})
+
+    def capture(self, **context):
+        execution = dict(repository="Hexalith/Orders", workflowRunId="101", workflowAttempt=1, jobId="integration")
+        execution.update(context)
+        self.evidence.mkdir(parents=True, exist_ok=True)
+        producer = dict(artifactEvidenceIdentity="original", artifactContentIdentities={"Orders": "member"})
+        self.producer = self.evidence / "candidate-producer.json"
+        self.producer.write_text(json.dumps(producer))
+        body = json.dumps(dict(purpose="hexalith.candidate-observations.v1", terminal=dict(outcome="passed"),
+                               observations=dict(producer=producer), bindings=dict(candidate=dict(committedRevision="a"*40),
+                               environment=dict(executionContext=execution)))).encode()
+        key = os.urandom(32)
+        envelope = json.dumps({"body": base64.b64encode(body).decode(),
+                               "mac": base64.b64encode(hmac.digest(key, body, "sha256")).decode()}).encode()
+        return key, base64.b64encode(envelope)
+
+    def test_controller_rechecks_original_before_validation(self):
+        key, output = self.capture()
+        controller.preserve(self.temp, key, output)
+        with self.assertRaises(FileExistsError):
+            controller.preserve(self.temp, key, output)
+        (self.evidence / "cleanup.json").write_text(json.dumps(dict(verified=True, allocated=True, jobStatus="success")))
+        os.environ.update(SENTINELS)
+        self.tool("""assert 'validate-result' in sys.argv and '--output=json' in sys.argv and 'GH_TOKEN' not in os.environ
+config = json.loads(pathlib.Path(os.environ["HEXALITH_CANDIDATE_GATE_CONFIG"]).read_text())
+assert config["ArtifactEvidenceIdentity"] == "original" and config["ArtifactContentIdentities"] == {"Orders":"member"}
+assert "VerificationKey" not in config
+credentials = json.loads(pathlib.Path(os.environ["HEXALITH_CANDIDATE_AUTHORITY_PIPE"]).read_bytes())
+assert "VerificationKey" in credentials and "CaptureKey" not in credentials
+assert pathlib.Path(credentials["CapturePath"]).is_file()
+""")
+        with patch.object(controller, "enrollment", return_value={}):
+            self.assertEqual(controller.execute("validate"), 0)
+        self.assertNotIn("HEXALITH_CANDIDATE_AUTHORITY_PIPE", os.environ)
+
+    def test_named_producer_refusal(self):
+        key, output = self.capture()
+        controller.preserve(self.temp, key, output)
+        self.producer.write_text(json.dumps({"artifactContentIdentities": {"Orders": "changed"}}))
+        with self.assertRaisesRegex(ValueError, "candidate-producer-proof-required .*Orders"):
+            controller.validation_inputs({}, self.temp, self.evidence)
+
+        with patch.object(controller, "execute", side_effect=ValueError("candidate-producer-proof-required (Orders)")):
+            self.assertEqual(controller.main("validate"), "HXP301 candidate-producer-proof-required (Orders)")
+        with patch.object(controller, "execute", side_effect=ValueError("untrusted")):
+            self.assertEqual(controller.main("validate"), "HXP301 candidate-consumer-unavailable")
+
+    def test_untrusted_producer_is_never_an_authority(self):
+        key, output = self.capture()
+        controller.preserve(self.temp, key, output)
+        for mutation in ({"artifactEvidenceIdentity": "changed"}, {"artifactContentIdentities": {"Orders": "changed"}},
+                         {"artifactContentIdentities": {"Orders": "member", "Extra": "extra"}}, {"extra": True}):
+            producer = json.loads(self.producer.read_text())
+            self.producer.write_text(json.dumps(dict(producer, **mutation)))
+            with self.assertRaisesRegex(ValueError, "candidate-producer-proof-required"):
+                controller.validation_inputs({}, self.temp, self.evidence)
+        self.producer.unlink()
+        with self.assertRaisesRegex(ValueError, "candidate-producer-proof-required"):
+            controller.validation_inputs({}, self.temp, self.evidence)
+
+    def test_capture_is_single_attempt_and_authenticated(self):
+        for mutation in (dict(repository="Hexalith/Other"), dict(workflowRunId="102"),
+                         dict(workflowAttempt=2), dict(jobId="other")):
+            key, output = self.capture(**mutation)
+            with self.assertRaisesRegex(ValueError, "foreign-candidate-observation"):
+                controller.preserve(self.temp, key, output)
+        key, output = self.capture()
+        with self.assertRaisesRegex(ValueError, "authentication-unavailable"):
+            controller.preserve(self.temp, os.urandom(32), output)
+        controller.preserve(self.temp, key, output)
+        store = self.temp / "protected-candidate"
+        (store / "capability").unlink()
+        with self.assertRaisesRegex(ValueError, "candidate-observation-authentication-unavailable"):
+            controller.validation_inputs({}, self.temp, self.evidence)

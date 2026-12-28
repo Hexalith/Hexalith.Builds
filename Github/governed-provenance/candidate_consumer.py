@@ -1,9 +1,12 @@
 """One protected candidate package run. Use the existing exact-owner lifecycle unchanged."""
 import base64
+import hashlib
+import hmac
 import json
 import pwd
 import signal
 import os
+import re
 from pathlib import Path
 import re
 import subprocess
@@ -15,7 +18,7 @@ import candidate_workspace as workspace
 from candidate_authority import enrollment, get_json, loads, require
 import run_module_integration as lifecycle
 
-from candidate_worker import DOCUMENTS, RESOURCES
+from candidate_worker import DOCUMENTS, RESOURCES, authority_pipe
 
 ACCOUNT = "hx-candidate"
 JOB = Path("/home/hx-candidate/job")
@@ -62,7 +65,68 @@ def configure(entry, phase, temporary):
     with config.open("x", encoding="utf-8") as output:
         json.dump(entry, output)
     os.environ["HEXALITH_CANDIDATE_GATE_CONFIG"] = str(config)
-    os.environ["HEXALITH_CANDIDATE_GITHUB_TOKEN"] = os.environ.pop("GH_TOKEN")
+
+
+def authenticate(key, envelope):
+    """Authenticate original runner bytes before using any field, including the producer map."""
+    require(len(key) == 32 and 0 < len(envelope) <= 1024 * 1024)
+    signed = loads(envelope)
+    body = base64.b64decode(signed["body"], validate=True)
+    require(set(signed) == {"body", "mac"} and hmac.compare_digest(
+        hmac.digest(key, body, hashlib.sha256), base64.b64decode(signed["mac"], validate=True)),
+        "candidate-observation-authentication-unavailable")
+    record = loads(body)
+    require(record["purpose"] == "hexalith.candidate-observations.v1")
+    bindings = record["bindings"]
+    context = bindings["environment"]["executionContext"]
+    require(context["repository"] == os.environ["GITHUB_REPOSITORY"]
+            and context["workflowRunId"] == os.environ["GITHUB_RUN_ID"]
+            and context["workflowAttempt"] == int(os.environ["GITHUB_RUN_ATTEMPT"])
+            and context["jobId"] == os.environ["GITHUB_JOB"]
+            and bindings["candidate"]["committedRevision"] == os.environ["GITHUB_SHA"]
+            and record["terminal"]["outcome"] == "passed", "foreign-candidate-observation")
+    return record["observations"]["producer"]
+
+
+def preserve(temporary, key, output):
+    # The controller account owns this private directory. The execution account cannot access it.
+    envelope = base64.b64decode(output.strip(), validate=True)
+    authenticate(key, envelope)
+    store = temporary / "protected-candidate"
+    store.mkdir(mode=0o700)
+    for name, value in (("capability", key), ("original.json", envelope)):
+        with (store / name).open("xb") as target:
+            target.write(value)
+        (store / name).chmod(0o400)
+
+
+def validation_inputs(entry, temporary, evidence):
+    store = temporary / "protected-candidate"
+    path = store / "original.json"
+    try:
+        key = (store / "capability").read_bytes()
+        original = authenticate(key, path.read_bytes())
+    except (OSError, KeyError, TypeError) as error:
+        raise ValueError("candidate-observation-authentication-unavailable") from error
+    try:
+        submitted = loads((evidence / "candidate-producer.json").read_bytes())
+    except (OSError, ValueError) as error:
+        raise ValueError("candidate-producer-proof-required") from error
+    require(isinstance(submitted, dict), "candidate-producer-proof-required")
+    for field in ("artifactContentIdentities", "archives", "entries", "images"):
+        expected = original.get(field, {})
+        observed = submitted.get(field, {})
+        require(isinstance(observed, dict), "candidate-producer-proof-required")
+        if field == "images" and expected:
+            expected = {item["resourceId"]: item for item in expected["images"]}
+            observed = {item.get("resourceId"): item for item in observed.get("images", [])}
+        for name, value in expected.items():
+            if observed.get(name) != value and re.fullmatch(r"[a-zA-Z0-9._-]{1,200}", name):
+                raise ValueError(f"candidate-producer-proof-required ({name})")
+    require(original == submitted, "candidate-producer-proof-required")
+    config = dict(entry, ArtifactEvidenceIdentity=original["artifactEvidenceIdentity"],
+                  ArtifactContentIdentities=original["artifactContentIdentities"])
+    return config, {"VerificationKey": base64.b64encode(key).decode(), "CapturePath": str(path)}
 
 
 def worker(phase, handoff):
@@ -160,21 +224,39 @@ def execute(phase):
     if phase == "run":
         credentials = {k: os.environ[k] for k in (
             "GH_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL")}
-        code, _ = worker(phase, {"started": os.environ["JOB_STARTED_EPOCH"], "credentials": credentials,
+        key = os.urandom(32)
+        credentials["CaptureKey"] = base64.b64encode(key).decode()
+        code, output = worker(phase, {"started": os.environ["JOB_STARTED_EPOCH"], "credentials": credentials,
                                  "request": base64.b64encode(request.read_bytes()).decode(), "config": entry})
+        if code == 0:
+            preserve(temporary, key, output)
         return code
     cleanup = loads((evidence / "cleanup.json").read_bytes())
     require(cleanup["verified"] is True and cleanup["allocated"] is True and cleanup["jobStatus"] == "success")
-    # Preserve producer observations for independent authentication. Never promote
-    # a digest copied from runner output into the protected gate configuration.
-    configure(entry, phase, temporary)
-    return subprocess.run(lifecycle.TOOL + ["validate-result", "--candidate-request=" + str(request),
-                          "--environment=" + str(evidence / "test-environment.json"),
-                          "--result=" + str(evidence / "test-result.json")], cwd=runner, check=False).returncode
+    config, proof = validation_inputs(entry, temporary, evidence)
+    configure(config, phase, temporary)
+    credentials = {k: os.environ.pop(k) for k in (
+        "GH_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL")}
+    pipe = authority_pipe(dict(credentials, **proof))
+    try:
+        return subprocess.run(lifecycle.TOOL + ["validate-result", "--candidate-request=" + str(request),
+                              "--environment=" + str(evidence / "test-environment.json"),
+                              "--result=" + str(evidence / "test-result.json"), "--output=json"], cwd=runner, check=False).returncode
+    finally:
+        os.close(pipe)
+        os.environ.pop("HEXALITH_CANDIDATE_AUTHORITY_PIPE", None)
+
+
+def main(phase):
+    try:
+        return execute(phase)
+    except Exception as error:
+        if isinstance(error, ValueError) and re.fullmatch(
+                r"candidate-producer-proof-required(?: \([a-zA-Z0-9._-]{1,200}\))?"
+                r"|candidate-observation-authentication-unavailable|foreign-candidate-observation", str(error)):
+            return "HXP301 " + str(error)
+        return "HXP301 candidate-consumer-unavailable"
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(execute(sys.argv[1]))
-    except Exception:
-        sys.exit("HXP301 candidate-consumer-unavailable")
+    sys.exit(main(sys.argv[1]))

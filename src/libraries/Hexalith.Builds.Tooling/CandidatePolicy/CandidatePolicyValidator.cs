@@ -96,12 +96,12 @@ public static class CandidatePolicyValidator
             throw new CandidatePolicyException("decision-producer-mismatch");
         }
 
-        ValidateEvidence(authority, descriptor.Document!.Value, result.Document.Value);
         if (authority.Artifacts is not { Count: > 0 })
         {
             throw new CandidatePolicyException("candidate-build-inventory-required");
         }
 
+        ValidateEvidence(authority, descriptor.Document!.Value, result.Document.Value);
         foreach (JsonElement row in bindings.GetProperty("artifacts").GetProperty("expected").GetProperty("items").EnumerateArray())
         {
             string id = S(row, "artifactId");
@@ -116,8 +116,12 @@ public static class CandidatePolicyValidator
             throw new CandidatePolicyException("candidate-producer-proof-required");
         }
 
-        // The workflow must also independently authenticate suite and producer observations.
-        throw new CandidatePolicyException("candidate-observation-authentication-unavailable");
+        if (gate.ArtifactContentIdentities!.Count != authority.Artifacts.Count)
+        {
+            throw CandidatePolicyException.Artifact(gate.ArtifactContentIdentities.Keys.FirstOrDefault(id => !authority.Artifacts.Any(a => a.Id == id)), "candidate-producer-proof-required");
+        }
+
+        CandidateObservation.Verify(gate, authority, descriptor.Document.Value, result.Document.Value);
     }
 
     /// <summary>Compares existing v1 representations and refuses missing or contradictory evidence.</summary>
@@ -403,11 +407,29 @@ public static class CandidatePolicyValidator
         string[] required = [.. declared.GetProperty("requiredTestIds").EnumerateArray().Select(test => test.GetString()!)];
         JsonElement[] tests = [.. completion.GetProperty("tests").EnumerateArray()];
         JsonElement counts = completion.GetProperty("counts");
-        if (required.Length == 0 || required.Distinct(StringComparer.Ordinal).Count() != required.Length
+        HashSet<string> remaining = [with(StringComparer.Ordinal)];
+        if (required.FirstOrDefault(id => !remaining.Add(id)) is { } duplicate)
+        {
+            throw CandidatePolicyException.Artifact(duplicate, "complete-required-suite-proof-required");
+        }
+
+        foreach (JsonElement test in tests)
+        {
+            string id = S(test, "testId");
+            if (!remaining.Remove(id) || S(test, "outcome") != "passed")
+            {
+                throw CandidatePolicyException.Artifact(id, "complete-required-suite-proof-required");
+            }
+        }
+
+        if (remaining.Count > 0)
+        {
+            throw CandidatePolicyException.Artifact(remaining.First(), "complete-required-suite-proof-required");
+        }
+
+        if (required.Length == 0
             || S(declared, "suiteContentIdentity") != S(completion, "executedSuiteContentIdentity") || S(declared, "configurationContentIdentity") != S(completion, "executedConfigurationContentIdentity")
             || S(declared, "requiredTestSetContentIdentity") != S(completion, "requiredTestSetContentIdentity")
-            || tests.Length != required.Length || !tests.Select(test => S(test, "testId")).Order(StringComparer.Ordinal).SequenceEqual(required.Order(StringComparer.Ordinal))
-            || tests.Any(test => S(test, "outcome") != "passed")
             || _countFields.Any(field => counts.GetProperty(field).GetInt32() != required.Length)
             || counts.GetProperty("failed").GetInt32() != 0 || counts.GetProperty("skipped").GetInt32() != 0)
         {
@@ -527,6 +549,25 @@ public static class CandidatePolicyValidator
                 throw new CandidatePolicyException("no-cross-decision-reuse");
             }
 
+            if (bindings.TryGetProperty("suite", out JsonElement suite))
+            {
+                foreach (string field in new[] { "declared", "completion" })
+                {
+                    if (suite.TryGetProperty(field, out JsonElement section) && section.TryGetProperty(field == "declared" ? "requiredTestIds" : "tests", out JsonElement list))
+                    {
+                        HashSet<string> ids = [with(StringComparer.Ordinal)];
+                        foreach (JsonElement row in list.EnumerateArray())
+                        {
+                            string id = field == "declared" ? row.GetString()! : S(row, "testId");
+                            if (!ids.Add(id))
+                            {
+                                throw CandidatePolicyException.Artifact(id, "complete-required-suite-proof-required");
+                            }
+                        }
+                    }
+                }
+            }
+
             if (bindings.TryGetProperty("artifacts", out JsonElement artifacts))
             {
                 foreach (JsonProperty section in artifacts.EnumerateObject())
@@ -544,7 +585,7 @@ public static class CandidatePolicyValidator
                 }
             }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException or InvalidOperationException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException or InvalidOperationException or KeyNotFoundException)
         {
             // Raw inspection only names policy refusals; invalid documents still fail the strict reader.
         }

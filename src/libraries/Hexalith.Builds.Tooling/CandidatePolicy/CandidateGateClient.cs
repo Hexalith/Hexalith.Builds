@@ -27,6 +27,12 @@ public sealed class CandidateGateClient(HttpClient http, CandidateGateConfigurat
 
     private static CandidateGateClient? _host;
 
+    /// <summary>Gets the single-use producer capability, delivered before any candidate child starts.</summary>
+    internal byte[]? CaptureKey { get; private init; }
+
+    /// <summary>Gets the independent controller transport, available only to the validator.</summary>
+    internal Func<(byte[] Key, byte[] Envelope)>? ReadCapture { get; init; }
+
     /// <summary>Gets the producer observation digest supplied independently to the decision job.</summary>
     internal IReadOnlyDictionary<string, string>? ArtifactContentIdentities => configuration.ArtifactContentIdentities;
 
@@ -72,6 +78,10 @@ public sealed class CandidateGateClient(HttpClient http, CandidateGateConfigurat
                 JsonElement credentials = size is > 0 and <= 65536 ? Parse(data[..size]) : throw new CandidatePolicyException("authentication-unavailable");
                 return new CandidateGateClient(_transport, config, S(credentials, "GH_TOKEN"))
                 {
+                    CaptureKey = credentials.TryGetProperty(nameof(CaptureKey), out JsonElement key) ? key.GetBytesFromBase64() : null,
+                    ReadCapture = credentials.TryGetProperty("VerificationKey", out JsonElement verify)
+                        ? () => (verify.GetBytesFromBase64(), ReadFile(S(credentials, "CapturePath")))
+                        : null,
                     Endpoint = S(credentials, "ACTIONS_ID_TOKEN_REQUEST_URL"),
                     OidcCredential = S(credentials, "ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
                 };
@@ -84,7 +94,7 @@ public sealed class CandidateGateClient(HttpClient http, CandidateGateConfigurat
                 OidcCredential = Environment.GetEnvironmentVariable("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
             };
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or FormatException or InvalidOperationException)
         {
             throw new CandidatePolicyException("issuer-not-enrolled");
         }
@@ -470,6 +480,7 @@ public sealed class CandidateGateClient(HttpClient http, CandidateGateConfigurat
             return new CandidatePolicyBinding(S(payload, "runId"), S(payload, "attemptId"), sequence, JsonSerializer.SerializeToElement(candidate), JsonSerializer.SerializeToElement(decision), JsonSerializer.SerializeToElement(new { state = "populated", producingRunId = S(payload, "runId"), producingDecisionId = requestId, reuseAllowed = false, sourceRunIds = Array.Empty<string>(), sourceDecisionIds = Array.Empty<string>() }))
             {
                 Artifacts = configuration.Artifacts,
+                Suite = configuration.Suite,
             };
         }
         catch (CandidatePolicyException)

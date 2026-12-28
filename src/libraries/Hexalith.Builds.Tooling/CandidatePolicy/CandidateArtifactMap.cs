@@ -24,11 +24,23 @@ public sealed record CandidateArtifactMap(string DirectoryPath, string Owner, IR
     /// <summary>Gets the attempt-specific notification channel.</summary>
     public string Pipe { get; init; } = Guid.NewGuid().ToString("N");
 
+    /// <summary>Gets or initializes a value indicating whether to require process-bound entry and report measurements.</summary>
+    internal bool CaptureEntries { get; init; }
+
     /// <summary>Gets or sets the listener held only by the runner.</summary>
     internal CandidateLoadObserver? Observer { get; set; }
 
     /// <summary>Gets archive identities measured during production, before consumer restore.</summary>
     internal Dictionary<string, string> Archives { get; } = [with(StringComparer.Ordinal)];
+
+    /// <summary>Gets or sets the original approved invocation, unavailable to the child.</summary>
+    internal JsonElement? DeclaredInputs { get; set; }
+
+    /// <summary>Gets or sets the measured inventory and invocation before the first outcome.</summary>
+    internal JsonElement? Observations { get; set; }
+
+    /// <summary>Gets the runner-only capability for sending its first outcome to the controller.</summary>
+    internal byte[]? CaptureKey { get; init; }
 
     /// <summary>Gets the exclusive package source configuration.</summary>
     internal string Config => Path.Combine(DirectoryPath, "NuGet.Config");
@@ -143,6 +155,37 @@ public sealed record CandidateArtifactMap(string DirectoryPath, string Owner, IR
         }
 
         return JsonSerializer.SerializeToElement(new { expected, loaded = loaded.Count == 0 ? (object)new { state = "not-yet-populated" } : new { state = "populated", items = loaded } });
+    }
+
+    /// <summary>Rechecks the private and verified archives against the originals measured before restore.</summary>
+    /// <param name="suite">Protected archive pins.</param>
+    /// <param name="cancellationToken">Remaining inspection budget.</param>
+    /// <returns>All consumed package hashes.</returns>
+    /// <exception cref="CandidatePolicyException">An archive changed or disappeared.</exception>
+    internal Dictionary<string, string> MeasureArchives(CandidateSuiteEnrollment suite, CancellationToken cancellationToken)
+    {
+        Dictionary<string, string> measured = [with(StringComparer.Ordinal)];
+        foreach (CandidateArtifact item in Artifacts.Where(a => a.Catalog is not null || Package(a.Id) is not null))
+        {
+            string name = item.Id + "." + item.Version + ".nupkg";
+            string path = item.Catalog is null ? Path.Combine(Feed, name) : Path.Combine(DirectoryPath, "verified", name.ToLowerInvariant());
+            try
+            {
+                string hash = Convert.ToBase64String(CandidateSuite.HashFile(path, DirectoryPath, HashAlgorithmName.SHA512, cancellationToken));
+                if (hash != (item.Catalog is null ? Archives : suite.ReleasedArchives).GetValueOrDefault(item.Id))
+                {
+                    throw CandidatePolicyException.Artifact(item.Id);
+                }
+
+                measured.Add(item.Id, hash);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                throw CandidatePolicyException.Artifact(item.Id);
+            }
+        }
+
+        return measured;
     }
 
     /// <summary>Advances only the observations in the original in-memory descriptor.</summary>

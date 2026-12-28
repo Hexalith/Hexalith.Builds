@@ -1426,19 +1426,25 @@ public static class ModuleCommandExecutionService
 
                         if (candidate.Artifacts is { } inventory)
                         {
+                            if (selections.Count != 1 || attachedSelections.Count != 0 || filter is not null)
+                            {
+                                throw new CandidatePolicy.CandidatePolicyException("dedicated-package-suite-required");
+                            }
+
+                            CandidatePolicy.CandidateSuite.Require(candidate.Suite, selected);
+                            if (gate.CaptureKey is not { Length: 32 })
+                            {
+                                throw new CandidatePolicy.CandidatePolicyException("candidate-observation-authentication-unavailable");
+                            }
+
                             string directory = Path.Combine(Path.GetFullPath(options.WorkspaceRoot), candidate.RunId, "candidate");
                             string? binding = null;
                             if (selected.ModuleId == "memories")
                             {
-                                if (selections.Count != 1 || attachedSelections.Count != 0 || filter is not null)
-                                {
-                                    throw CandidatePolicy.CandidatePolicyException.Artifact("memories", "dedicated-package-suite-required");
-                                }
-
                                 binding = CandidatePolicy.MemoriesCandidate.Bind(mapping, candidate, selected, inventory);
                             }
 
-                            mapping = mapping with { Candidate = new CandidatePolicy.CandidateArtifactMap(directory, mapping.ActiveModule, inventory) { DeclarationBinding = binding } };
+                            mapping = mapping with { Candidate = new CandidatePolicy.CandidateArtifactMap(directory, mapping.ActiveModule, inventory) { DeclarationBinding = binding, CaptureEntries = true, CaptureKey = gate.CaptureKey } };
                             observer = new CandidatePolicy.CandidateLoadObserver(mapping.Candidate);
                         }
 
