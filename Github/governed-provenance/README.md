@@ -219,6 +219,36 @@ protection metadata blocks the gate. Never add write access to compensate.
 PR enrollment also requires a blocking merge-time check of the same decision.
 This repository supplies no live enrollment, merge or publication authority.
 
+### Provisioning the Memories worker
+
+After Platform acceptance and separate publication approval, deliver
+`memories.policy.json`, `buildsAdoption.zip`, `integrationQualification.zip`
+and `platformAcceptance.zip` together under `Tools/tool-qualification/` in one
+reviewed commit on protected Builds `main`. Preserve the exact issuer ZIPs.
+Review all four files for public release using the Platform guide at
+`eng/tool-qualification/README.md`. Never include private material or fixtures.
+
+The controller reads all four files at one commit through the Contents API.
+It checks the candidate SHA, workflow SHA, tool version, archive hashes,
+signatures, issuer runs, artifact metadata and active Platform publications.
+It compares the files again after staging, before launch and before validation.
+Verify the job can read the public files and metadata in both repositories
+before activation. Missing or changed inputs, redirects and denied reads
+stop the job. There is no fallback to Actions ZIP downloads.
+
+The worker setup installs only `policy.json` and the three ZIPs in a new
+root-owned `/etc/hexalith/tool-qualification`. It checks read access without
+worker write access. Separately, a fresh NuGet restore uses the Builds
+`NuGet.ci.Config` and exact package downloads. The 14 released archive
+SHA-512s and both catalog-versioned Linux x64 Aspire tools must verify before
+the cache is copied to the worker. Candidate packages stay in the private
+attempt feed. Neither the trust directory nor the cache enters diagnostics.
+
+Run `run-with-temp pwsh -NoProfile -File Tools/test-governed-provenance.ps1`
+from Builds for the offline cases.
+
+### Execution and evidence
+
 The dedicated integration job requires a disposable Linux host with a
 separate unprivileged user, a working rootless Docker installation and no
 access from that user to the host engine. Provisioning fails closed if any

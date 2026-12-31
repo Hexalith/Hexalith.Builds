@@ -8,12 +8,12 @@ import signal
 import os
 import re
 from pathlib import Path
-import re
 import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "run-module-integration")]
+import candidate_provision as provision
 import candidate_workspace as workspace
 from candidate_authority import enrollment, get_json, loads, require
 import run_module_integration as lifecycle
@@ -44,7 +44,8 @@ def isolated(source, entry):
                        cwd=source, check=True)
 
 
-def prepare(source, runner, entry):
+def prepare(source, runner, entry, temporary):
+    token = os.environ["GH_TOKEN"]
     clean_environment()
     workspace.clean(source, os.environ["GITHUB_SHA"])
     version = entry["ToolVersion"]
@@ -52,11 +53,20 @@ def prepare(source, runner, entry):
     tool = {"version": version, "commands": ["hexalith-module"], "rollForward": False}
     pin = loads((source / ".config/dotnet-tools.json").read_bytes())
     require(pin["isRoot"] is True and pin["tools"]["hexalith.builds.module.cli"] == tool)
+    try:
+        provision.stage(temporary / "candidate-trust", entry, os.environ["GITHUB_SHA"], token)
+    except Exception:
+        raise ValueError("tool-qualification-authentication-unavailable") from None
+    try:
+        provision.restore(temporary / "candidate-prerequisites", entry)
+    except Exception:
+        raise ValueError("candidate-prerequisites-unavailable") from None
     # The command and the finalizer resolve only from this trusted, single-tool directory.
     (runner / ".config").mkdir(parents=True, mode=0o700)
     (runner / ".config/dotnet-tools.json").write_text(json.dumps({
         "version": 1, "isRoot": True, "tools": {"hexalith.builds.module.cli": tool}}))
-    subprocess.run(["dotnet", "tool", "restore"], cwd=runner, check=True)
+    subprocess.run(["dotnet", "tool", "restore", "--configfile", str(provision.BUILDS / "NuGet.ci.Config")],
+                   cwd=runner, check=True)
     lifecycle.verify_tool(runner)
 
 
@@ -218,9 +228,16 @@ def execute(phase):
 
     entry = enrollment(os.environ, get_json, "consumer")
     if phase == "prepare":
-        prepare(source, runner, entry)
+        prepare(source, runner, entry, temporary)
         return 0
     require(phase in ("run", "validate"))
+    if phase == "validate":
+        cleanup = loads((evidence / "cleanup.json").read_bytes())
+        require(cleanup["verified"] is True and cleanup["allocated"] is True and cleanup["jobStatus"] == "success")
+    try:
+        provision.recheck(os.environ["GH_TOKEN"])
+    except Exception:
+        raise ValueError("tool-qualification-authentication-unavailable") from None
     if phase == "run":
         credentials = {k: os.environ[k] for k in (
             "GH_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL")}
@@ -231,8 +248,6 @@ def execute(phase):
         if code == 0:
             preserve(temporary, key, output)
         return code
-    cleanup = loads((evidence / "cleanup.json").read_bytes())
-    require(cleanup["verified"] is True and cleanup["allocated"] is True and cleanup["jobStatus"] == "success")
     config, proof = validation_inputs(entry, temporary, evidence)
     configure(config, phase, temporary)
     credentials = {k: os.environ.pop(k) for k in (
@@ -253,7 +268,8 @@ def main(phase):
     except Exception as error:
         if isinstance(error, ValueError) and re.fullmatch(
                 r"candidate-producer-proof-required(?: \([a-zA-Z0-9._-]{1,200}\))?"
-                r"|candidate-observation-authentication-unavailable|foreign-candidate-observation", str(error)):
+                r"|candidate-observation-authentication-unavailable|foreign-candidate-observation"
+                r"|tool-qualification-authentication-unavailable|candidate-prerequisites-unavailable", str(error)):
             return "HXP301 " + str(error)
         return "HXP301 candidate-consumer-unavailable"
 

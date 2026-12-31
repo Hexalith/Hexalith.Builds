@@ -77,7 +77,7 @@ public static class CandidatePolicyValidator
             throw new CandidatePolicyException("tool-qualification-required");
         }
 
-        ToolReferences? references = await ToolQualification.ResolveAsync(gate, S(tool, "version"), S(tool, "contentIdentity"), commit.GetString(), null, authority.Candidate, cancellationToken).ConfigureAwait(false);
+        (ToolReferences? references, CandidateSuiteEnrollment? suite) = await ToolQualification.ResolveAsync(gate, S(tool, "version"), S(tool, "contentIdentity"), commit.GetString(), null, authority, cancellationToken).ConfigureAwait(false);
         if (references is null || S(tool, "name") != ExecutingToolIdentity.Name
             || !Matches("buildsAdoption", references.Adoption) || !Matches("integrationQualification", references.Integration)
             || !Matches("platformAcceptance", references.Acceptance))
@@ -121,7 +121,7 @@ public static class CandidatePolicyValidator
             throw CandidatePolicyException.Artifact(gate.ArtifactContentIdentities.Keys.FirstOrDefault(id => !authority.Artifacts.Any(a => a.Id == id)), "candidate-producer-proof-required");
         }
 
-        CandidateObservation.Verify(gate, authority, descriptor.Document.Value, result.Document.Value);
+        CandidateObservation.Verify(gate, authority with { Suite = suite }, descriptor.Document.Value, result.Document.Value);
     }
 
     /// <summary>Compares existing v1 representations and refuses missing or contradictory evidence.</summary>

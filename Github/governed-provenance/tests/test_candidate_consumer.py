@@ -177,8 +177,9 @@ credentials = json.loads(pathlib.Path(os.environ["HEXALITH_CANDIDATE_AUTHORITY_P
 assert "VerificationKey" in credentials and "CaptureKey" not in credentials
 assert pathlib.Path(credentials["CapturePath"]).is_file()
 """)
-        with patch.object(controller, "enrollment", return_value={}):
+        with patch.object(controller, "enrollment", return_value={}), patch.object(controller.provision, "recheck") as recheck:
             self.assertEqual(controller.execute("validate"), 0)
+            recheck.assert_called_once_with(SENTINELS["GH_TOKEN"])
         self.assertNotIn("HEXALITH_CANDIDATE_AUTHORITY_PIPE", os.environ)
 
     def test_named_producer_refusal(self):

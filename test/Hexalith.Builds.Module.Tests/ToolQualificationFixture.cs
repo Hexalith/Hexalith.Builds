@@ -38,8 +38,9 @@ internal sealed class ToolQualificationFixture
     /// <summary>Captures the known original and authenticates it before the binaries disappear.</summary>
     /// <param name="gate">Authenticated client.</param>
     /// <param name="directory">Private test directory.</param>
+    /// <param name="authority">Optional original authenticated selection and frozen suite.</param>
     /// <returns>The persisted original executor.</returns>
-    internal static async Task<ExecutingToolIdentity> CaptureAsync(CandidateGateClient gate, string directory)
+    internal static async Task<ExecutingToolIdentity> CaptureAsync(CandidateGateClient gate, string directory, CandidatePolicyBinding? authority = null)
     {
         string cli = Path.Combine(directory, "Hexalith.Builds.Module.Cli.dll");
         string tooling = Path.Combine(directory, "Hexalith.Builds.Tooling.dll");
@@ -47,7 +48,15 @@ internal sealed class ToolQualificationFixture
         await File.WriteAllTextAsync(tooling, "original-tooling", TestContext.Current.CancellationToken).ConfigureAwait(true);
         ExecutingToolIdentity original = ExecutingToolIdentity.Capture("6.99.1", cli, tooling);
         original.ContentIdentity.ShouldBe("sha256:ac09464fcbaff24c7362c712232124dda71d867ac4ac442bfb1548087cdf0b14");
-        ToolReferences? references = await ToolQualification.ResolveAsync(gate, original.Version, original.ContentIdentity, new string('f', 40), new string('e', 40), JsonSerializer.SerializeToElement(new { repository = "Hexalith/Orders", committedRevision = CandidateGateFixture.Merge }), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        authority ??= new("run", "attempt", 1, JsonSerializer.SerializeToElement(new { repository = "Hexalith/Orders", committedRevision = CandidateGateFixture.Merge }), default, default);
+        (ToolReferences? references, CandidateSuiteEnrollment? suite) = await ToolQualification.ResolveAsync(gate, original.Version, original.ContentIdentity, new string('f', 40), new string('e', 40), authority, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        if (authority.Suite is not null)
+        {
+            suite.ShouldNotBeNull().EntryIdentities[MemoriesCandidate.Test].ShouldStartWith("sha256:");
+            suite.RuntimeConfigSha256.Length.ShouldBe(64);
+            suite.DepsSha256.Length.ShouldBe(64);
+        }
+
         _ = references.ShouldNotBeNull();
         File.Delete(cli);
         File.Delete(tooling);

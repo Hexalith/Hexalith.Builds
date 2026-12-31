@@ -24,6 +24,15 @@ public sealed partial class CandidateRunnerTests
     /// <returns>The public HXP301 condition.</returns>
     [Theory]
     [InlineData("original")]
+    [InlineData("review-missing")]
+    [InlineData("review-revision")]
+    [InlineData("review-acceptance")]
+    [InlineData("review-extra")]
+    [InlineData("review-entry")]
+    [InlineData("review-reader")]
+    [InlineData("review-runtime")]
+    [InlineData("review-deps")]
+    [InlineData("host-source")]
     [InlineData("capture")]
     [InlineData("absent-suite")]
     [InlineData("wrong-key")]
@@ -98,10 +107,34 @@ public sealed partial class CandidateRunnerTests
     {
         using PlatformManifestTestWorkspace workspace = new();
         using CandidateGateFixture fixture = new("Hexalith/Hexalith.Memories", "memories");
+        _ = await ValidateAttemptAsync(fixture, workspace, mutation).ConfigureAwait(true);
+    }
+
+    /// <summary>Two fresh release decisions use identical reviewed bytes and distinct authenticated evidence.</summary>
+    /// <returns>Two successful public verdicts and refusal of the previous issuance.</returns>
+    [Fact]
+    public async Task FreshReleaseAttemptsBindSeparateEvidenceAsync()
+    {
+        using PlatformManifestTestWorkspace workspace = new();
+        using CandidateGateFixture fixture = new("Hexalith/Hexalith.Memories", "memories");
+        UseReleaseDispatch(fixture);
+        (string request, CandidateGateConfiguration first) = await ValidateAttemptAsync(fixture, workspace, "dispatch").ConfigureAwait(true);
+        fixture.CurrentAttempt = 2;
+        fixture.Payload["attemptSequence"] = 2;
+        fixture.Payload["runId"] = Guid.NewGuid().ToString("N");
+        fixture.Payload["attemptId"] = Guid.NewGuid().ToString("N");
+        _ = await Should.ThrowAsync<CandidatePolicyException>(() => fixture.Gate.ResolveAsync(request, TestContext.Current.CancellationToken)).ConfigureAwait(true);
+        (_, CandidateGateConfiguration next) = await ValidateAttemptAsync(fixture, workspace, "dispatch").ConfigureAwait(true);
+        first.ArtifactContentIdentities.ShouldBe(next.ArtifactContentIdentities);
+        first.ArtifactEvidenceIdentity.ShouldNotBe(next.ArtifactEvidenceIdentity);
+    }
+
+    private static async Task<(string Request, CandidateGateConfiguration Enrolled)> ValidateAttemptAsync(CandidateGateFixture fixture, PlatformManifestTestWorkspace workspace, string mutation)
+    {
         ToolQualificationFixture records = new();
         string request = fixture.Sign();
         CandidatePolicyBinding binding = await fixture.Gate.ResolveAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(true);
-        ExecutingToolIdentity original = await ToolQualificationFixture.CaptureAsync(records.Connect(fixture, fixture.Configuration), workspace.Root).ConfigureAwait(true);
+        ExecutingToolIdentity original = await ToolQualificationFixture.CaptureAsync(records.Connect(fixture, fixture.Configuration), workspace.Root, mutation == "dispatch" ? binding with { Suite = Frozen(Vector()["Suite"]!, mutation) } : null).ConfigureAwait(true);
         records.Reads.ShouldBe(2);
         original.ContentIdentity.ShouldNotBe(ExecutingToolIdentity.Capture().ContentIdentity);
         (JsonObject descriptor, JsonObject result) = Evidence(binding, fixture.Context);
@@ -120,6 +153,7 @@ public sealed partial class CandidateRunnerTests
         }
 
         CandidateGateConfiguration enrolled = Observe(fixture.Configuration, descriptor, result, records, mutation);
+        JsonNode review = vector["policy"]!["candidate"]!;
         switch (mutation)
         {
             case "malformed-id":
@@ -131,6 +165,34 @@ public sealed partial class CandidateRunnerTests
             case "no-timeout":
                 expected = "candidate-deadline-required";
                 break;
+            case "review-missing":
+                _ = vector["policy"]!.AsObject().Remove("candidate");
+                break;
+            case "review-revision":
+                review["committedRevision"] = CandidateGateFixture.Head;
+                break;
+            case "review-acceptance":
+                review["platformAcceptance"] = active["buildsAdoption"]!["recordDigest"]!.DeepClone();
+                break;
+            case "review-extra":
+                review["entries"]!["Hexalith.Builds.Module.AppHost"] = review["entries"]!["Hexalith.McpCli"]!.DeepClone();
+                break;
+            case "review-entry":
+                review["entries"]!["Hexalith.McpCli"] = "reviewed";
+                break;
+            case "review-reader":
+                review["entries"]!["Hexalith.Platform.CatalogBuilder"] = review["entries"]!["Hexalith.McpCli"]!.DeepClone();
+                expected = "artifact-identity-mismatch";
+                break;
+            case "review-runtime":
+            case "review-deps":
+                review[mutation == "review-runtime" ? "runtimeConfigSha256" : "depsSha256"] = new string('1', 64);
+                expected = "artifact-identity-mismatch";
+                break;
+            case "host-source":
+                expected = "artifact-identity-mismatch";
+                break;
+            case "dispatch":
             case "original":
                 expected = "validated";
                 break;
@@ -294,11 +356,11 @@ public sealed partial class CandidateRunnerTests
         StringWriter output = new();
         await using System.Runtime.CompilerServices.ConfiguredAsyncDisposable lifetime = output.ConfigureAwait(true);
         int exit = await ModuleCommandApplication.InvokeAsync(["validate-result", "--candidate-request", request, "--environment", before, "--result", after, "--output", "json"], output, TextWriter.Null, TestContext.Current.CancellationToken, compositionOptions: new("unused", "unused") { CandidateGateClientOverride = gate }).ConfigureAwait(true);
-        if (mutation == "original")
+        if (mutation is "original" or "dispatch")
         {
             exit.ShouldBe(0, output.ToString());
             output.ToString().ShouldContain(expected);
-            return;
+            return (request, enrolled);
         }
 
         exit.ShouldBe((int)ToolExitCode.UsageOrManifest, mutation);
@@ -318,5 +380,7 @@ public sealed partial class CandidateRunnerTests
         {
             output.ToString().ShouldContain(MemoriesCandidate.RequiredIds[0]);
         }
+
+        return (request, enrolled);
     }
 }

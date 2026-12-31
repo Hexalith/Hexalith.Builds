@@ -149,7 +149,7 @@ public sealed partial class CandidateRunnerTests
             }));
             if (item.Project is not null && item.Kind is "contracts" or "server" or "extension")
             {
-                archives.Add(id, Convert.ToBase64String(RandomNumberGenerator.GetBytes(64)));
+                archives.Add(id, Convert.ToBase64String(SHA512.HashData(System.Text.Encoding.UTF8.GetBytes(id))));
             }
 
             foreach ((string entry, string role) in item.Consumers)
@@ -199,11 +199,29 @@ public sealed partial class CandidateRunnerTests
         Mutate(mutation, before, after, result, loaded, members, vector);
         return config with
         {
-            Suite = mutation == "absent-suite" ? null : vector["Suite"]!.Deserialize<CandidateSuiteEnrollment>(),
+            Suite = mutation == "absent-suite" ? null : Frozen(vector["Suite"]!, mutation),
             Artifacts = mutation == "inventory" ? null : inventory,
             ArtifactContentIdentities = mutation == "producer" ? null : members,
             ArtifactEvidenceIdentity = mutation == "aggregate" ? null : producer.GetProperty("artifactEvidenceIdentity").GetString(),
         };
+    }
+
+    private static CandidateSuiteEnrollment Frozen(JsonNode frozen, string mutation)
+    {
+        if (mutation is "dispatch" or "host-source" || mutation.StartsWith("review-", StringComparison.Ordinal))
+        {
+            foreach (string entry in frozen["EntryIdentities"]!.AsObject().Select(pair => pair.Key).ToArray())
+            {
+                frozen["EntryIdentities"]![entry] = entry.StartsWith("Hexalith.Builds.", StringComparison.Ordinal) && mutation != "host-source"
+                    ? "platformAcceptance"
+                    : "reviewed";
+            }
+
+            frozen["RuntimeConfigSha256"] = "reviewed";
+            frozen["DepsSha256"] = "reviewed";
+        }
+
+        return frozen.Deserialize<CandidateSuiteEnrollment>()!;
     }
 
     private static JsonElement Images(CandidateSuiteEnrollment suite, JsonNode run, JsonElement inputs)

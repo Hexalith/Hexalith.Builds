@@ -67,6 +67,26 @@ public sealed class CandidateArtifactTests
         SourceMapping mapping = new(WorkspaceMode.Package, root, owner, [new(owner, "source", root)], true) { Candidate = map };
         await SourceMappingMaterializer.WriteAsync(mapping, workspace, token).ConfigureAwait(true);
         JsonElement expected = await CandidateRelease.PrepareAsync(authority, mapping, inventory.ToDictionary(a => a.Id, a => a.Version, StringComparer.Ordinal), workspace, token).ConfigureAwait(true);
+
+        string retry = Path.Combine(temp.Root, "retry");
+        CandidateArtifactMap repeated = new(Path.Combine(retry, "candidate"), owner, inventory);
+        SourceMapping fresh = mapping with { Candidate = repeated };
+        await SourceMappingMaterializer.WriteAsync(fresh, retry, token).ConfigureAwait(true);
+        CandidatePolicyBinding second = authority with { RunId = "another", AttemptId = "retry", AttemptSequence = 2 };
+        JsonElement actual = await CandidateRelease.PrepareAsync(second, fresh, inventory.ToDictionary(a => a.Id, a => a.Version, StringComparer.Ordinal), retry, token).ConfigureAwait(true);
+        JsonElement.DeepEquals(expected, actual).ShouldBeTrue();
+        repeated.Archives.ShouldBe(map.Archives);
+        foreach (string id in new[] { service, suite })
+        {
+            foreach (string extension in new[] { ".runtimeconfig.json", ".deps.json" })
+            {
+                string relative = Path.GetRelativePath(map.DirectoryPath, Path.ChangeExtension(Entry(id), extension));
+                byte[] first = await File.ReadAllBytesAsync(Path.Combine(map.DirectoryPath, relative), token).ConfigureAwait(true);
+                byte[] next = await File.ReadAllBytesAsync(Path.Combine(repeated.DirectoryPath, relative), token).ConfigureAwait(true);
+                next.ShouldBe(first);
+            }
+        }
+
         CandidateLoadObserver observer = new(map);
         await using System.Runtime.CompilerServices.ConfiguredAsyncDisposable listener = observer.ConfigureAwait(true);
         JsonElement before = map.Observe(expected);

@@ -230,6 +230,8 @@ public static class PlatformManifestCommand
             arguments = McpCliBuildArguments(project, workspace, pinnedCatalog, buildMode, SourceMappingMaterializer.ModelCommonPropsPath(mappingWorkspace));
             if (mapping.Candidate?.DeclarationBinding is not null)
             {
+                // Both the client checkout and its generated sources live under this run.
+                arguments = [.. arguments, "-p:Deterministic=true", "-p:PathMap=" + workspace + "=/_/run"];
                 environment = new Dictionary<string, string>(environment, StringComparer.Ordinal)
                 {
                     ["HexalithCandidateContracts"] = CandidatePolicy.MemoriesCandidate.Contracts + ";" + CandidatePolicy.MemoriesCandidate.Telemetry,

@@ -28,10 +28,10 @@ internal static class ToolQualification
     /// <param name="identity">Original binary manifest digest.</param>
     /// <param name="catalog">Resolved Builds commit.</param>
     /// <param name="platform">Composition commit when launching.</param>
-    /// <param name="candidate">Authenticated repository and committed revision.</param>
+    /// <param name="authority">Authenticated selection and runner-owned enrollment.</param>
     /// <param name="token">Operation cancellation.</param>
     /// <returns>Applicable records or no qualification credit.</returns>
-    internal static async Task<ToolReferences?> ResolveAsync(CandidateGateClient gate, string version, string identity, string? catalog, string? platform, JsonElement candidate, CancellationToken token)
+    internal static async Task<(ToolReferences? References, CandidateSuiteEnrollment? Suite)> ResolveAsync(CandidateGateClient gate, string version, string identity, string? catalog, string? platform, CandidatePolicyBinding authority, CancellationToken token)
     {
         try
         {
@@ -45,6 +45,7 @@ internal static class ToolQualification
                 && Commit(S(scope, "platformCommit")) && Commit(S(scope, "referenceCommit"))
                 && Digest(S(scope, "ownerLock")) && Convert.FromBase64String(S(release, "packageHash")).Length == 64);
 
+            JsonElement candidate = authority.Candidate;
             string repository = S(candidate, "repository");
             string revision = S(candidate, "committedRevision");
             JsonElement link = await gate.ObservationAsync($"repos/{repository}/contents/references/Hexalith.Platform?ref={revision}", token).ConfigureAwait(false);
@@ -59,6 +60,7 @@ internal static class ToolQualification
             HashSet<string> workflows = [with(StringComparer.Ordinal)];
             HashSet<long> runs = [];
             HashSet<long> artifacts = [];
+            JsonElement acceptance = default;
             foreach (string kind in _kinds)
             {
                 JsonElement pin = issuers.GetProperty(kind);
@@ -69,20 +71,81 @@ internal static class ToolQualification
                     && artifacts.Add(Id(publication, "artifactId"))
                     && workflows.Add(S(origin, "repository") + "/" + S(origin, "workflow")));
                 await VerifyOriginAsync(gate, origin, kind, publication, token).ConfigureAwait(false);
-                string reference = VerifyRecord(gate.ReadQualification(kind + ".zip"), kind, pin, kind == "buildsAdoption" ? release : scope, refs, keys);
+                string reference = VerifyRecord(gate.ReadQualification(kind + ".zip"), kind, pin, kind == "buildsAdoption" ? release : scope, refs, keys, out JsonElement evidence);
+                if (kind == "platformAcceptance")
+                {
+                    acceptance = evidence;
+                }
+
                 refs.Add(kind, reference);
             }
 
             // Do not mix two publication generations or cache launch-time approval.
             Require(JsonElement.DeepEquals(active, await CurrentAsync(gate, token).ConfigureAwait(false)));
-            return new(refs["buildsAdoption"], refs["integrationQualification"], refs["platformAcceptance"]);
+            ToolReferences references = new(refs["buildsAdoption"], refs["integrationQualification"], refs["platformAcceptance"]);
+            CandidateSuiteEnrollment? suite = authority.Suite;
+            if (repository == "Hexalith/Hexalith.Memories" && suite is not null)
+            {
+                JsonElement reviewed = policy.GetProperty("candidate");
+                Require(S(candidate, "moduleId") == "memories" && S(reviewed, "repository") == repository
+                    && S(reviewed, "committedRevision") == revision && Commit(revision)
+                    && S(reviewed, "platformAcceptance") == references.Acceptance);
+                suite = ResolveSuite(suite, acceptance.GetProperty("releaseEntries"), reviewed);
+            }
+
+            return (references, suite);
         }
         catch (Exception error) when (error is JsonException or IOException or InvalidDataException or UnauthorizedAccessException
             or CryptographicException or FormatException or InvalidOperationException or ArgumentException or KeyNotFoundException
-            or HttpRequestException or CandidatePolicyException or NotSupportedException
+            or HttpRequestException or CandidatePolicyException { ArtifactId: null } or NotSupportedException
             || (error is OperationCanceledException && !token.IsCancellationRequested))
         {
-            return null;
+            return (null, null);
+        }
+    }
+
+    /// <summary>Resolves the frozen enrollment from the signed release and independent review only.</summary>
+    /// <param name="suite">Protected enrollment with exact pins or explicit sources.</param>
+    /// <param name="hosts">Signed entries from the accepted package.</param>
+    /// <param name="reviewed">Independently provisioned measurements for this source.</param>
+    /// <returns>Concrete hashes for launch and verification.</returns>
+    /// <exception cref="CandidatePolicyException">An enrollment pin contradicts its authority.</exception>
+    private static CandidateSuiteEnrollment ResolveSuite(CandidateSuiteEnrollment suite, JsonElement hosts, JsonElement reviewed)
+    {
+        JsonElement entries = reviewed.GetProperty("entries");
+        Require(hosts.EnumerateObject().Count() == 2 && entries.EnumerateObject().Count() == 3
+            && suite.EntryIdentities is { Count: 5 });
+        Dictionary<string, string> pins = [with(StringComparer.Ordinal)];
+        Add("Hexalith.Builds.Module.AppHost", hosts, "platformAcceptance");
+        Add("Hexalith.Builds.Module.EventStoreHost", hosts, "platformAcceptance");
+        Add("Hexalith.Platform.CatalogBuilder", entries, "reviewed");
+        Add("Hexalith.McpCli", entries, "reviewed");
+        Add(MemoriesCandidate.Test, entries, "reviewed");
+        return suite with
+        {
+            EntryIdentities = pins,
+            RuntimeConfigSha256 = Manifest("runtimeConfigSha256", suite.RuntimeConfigSha256),
+            DepsSha256 = Manifest("depsSha256", suite.DepsSha256),
+        };
+
+        void Add(string id, JsonElement source, string marker)
+        {
+            string value = S(source, id);
+            Require(Digest(value));
+            string? expected = suite.EntryIdentities.GetValueOrDefault(id);
+            if (expected != marker && expected != value)
+            {
+                throw CandidatePolicyException.Artifact(id);
+            }
+
+            pins.Add(id, value);
+        }
+
+        string Manifest(string field, string expected)
+        {
+            string value = S(reviewed, field);
+            Require(Digest("sha256:" + value));
+            return expected == "reviewed" || expected == value ? value : throw CandidatePolicyException.Artifact(MemoriesCandidate.Test);
         }
     }
 
@@ -130,7 +193,7 @@ internal static class ToolQualification
         bool Matches(JsonElement repo) => Id(repo, "id") == repositoryId && S(repo, "full_name") == repository;
     }
 
-    private static string VerifyRecord(byte[] archive, string kind, JsonElement pin, JsonElement scope, Dictionary<string, string> prerequisites, HashSet<string> keys)
+    private static string VerifyRecord(byte[] archive, string kind, JsonElement pin, JsonElement scope, Dictionary<string, string> prerequisites, HashSet<string> keys, out JsonElement evidence)
     {
         JsonElement publication = pin.GetProperty("publication");
         Require(Hash(archive) == S(publication, "digest"));
@@ -147,7 +210,7 @@ internal static class ToolQualification
             && rsa.VerifyData(raw, ReadEntry(zip, "record.sig"), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
 
         JsonElement record = CandidateGateClient.Parse(raw);
-        JsonElement evidence = record.GetProperty("evidence");
+        evidence = record.GetProperty("evidence");
         Require(record.EnumerateObject().Count() == 7 && S(record, "schema") == "hexalith.tool-qualification.v1"
             && S(record, "kind") == kind && S(record, "policyId") == TestEnvironmentContractReader.PolicyId
             && JsonElement.DeepEquals(record.GetProperty("origin"), pin.GetProperty("origin"))

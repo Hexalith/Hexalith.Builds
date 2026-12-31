@@ -360,7 +360,9 @@ class ClosureResolutionTests(unittest.TestCase):
         paths = {"Github/governed-provenance/" + filename for filename in (
             "candidate_authority.py", "candidate_consumer.py", "candidate_worker.py", "candidate_workspace.py",
             "candidate-enrollment.json", "candidate-caller.yml.in")}
-        paths.update({"Github/run-module-integration/run_module_integration.py",
+        paths.update({"Github/governed-provenance/candidate_provision.py",
+                      "Tools/tool-qualification/qualification.py", "NuGet.ci.Config",
+                      "Github/run-module-integration/run_module_integration.py",
                       "Github/prepare-module-build/prepare_module_build.py", "global.json",
                       "Props/Directory.Packages.props", "Props/dapr-toolchain-sha256.json"})
         for path in paths:

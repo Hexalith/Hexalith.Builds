@@ -1404,10 +1404,11 @@ public static class ModuleCommandExecutionService
 
                         CandidatePolicy.CandidatePolicyValidator.ValidateSelection(candidate, selected!.ModuleId, selected.Mode, context);
                         await gate.VerifyExecutionAsync(candidate, context, startupToken ?? cancellationToken).ConfigureAwait(false);
+                        CandidatePolicy.CandidateSuiteEnrollment? suite = null;
                         if (options.ExecutingTool is { } executor && mapping.PlatformIdentity is { } platform)
                         {
-                            CandidatePolicy.ToolReferences? references = await CandidatePolicy.ToolQualification.ResolveAsync(
-                                gate, executor.Version, executor.ContentIdentity, mapping.EffectiveCatalogCommit, platform.CompositionCommit, candidate.Candidate, startupToken ?? cancellationToken).ConfigureAwait(false);
+                            (CandidatePolicy.ToolReferences? references, suite) = await CandidatePolicy.ToolQualification.ResolveAsync(
+                                gate, executor.Version, executor.ContentIdentity, mapping.EffectiveCatalogCommit, platform.CompositionCommit, candidate, startupToken ?? cancellationToken).ConfigureAwait(false);
                             options = options with { ExecutingTool = executor with { References = references } };
                         }
 
@@ -1429,6 +1430,11 @@ public static class ModuleCommandExecutionService
                             if (selections.Count != 1 || attachedSelections.Count != 0 || filter is not null)
                             {
                                 throw new CandidatePolicy.CandidatePolicyException("dedicated-package-suite-required");
+                            }
+
+                            if (selected.ModuleId == "memories" && candidate.Suite is not null)
+                            {
+                                candidate = candidate with { Suite = suite ?? throw new CandidatePolicy.CandidatePolicyException("tool-qualification-authentication-unavailable") };
                             }
 
                             CandidatePolicy.CandidateSuite.Require(candidate.Suite, selected);

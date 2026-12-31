@@ -123,7 +123,10 @@ internal static class CandidateRelease
                         project, "-c", "Release", "--artifacts-path", outputs, "--disable-build-servers", "-m:1", "-nodeReuse:false",
                         .. packageOptions,
                         "-p:GeneratePackageOnBuild=false", "-p:ContinuousIntegrationBuild=true", "-p:UseHexalithProjectReferences=false",
-                        "-p:InformationalVersion=" + spec.Version + "+" + revision + "." + authority.RunId + "." + authority.AttemptId,
+
+                        // Attempt identity belongs to the sealed producer evidence, never the reviewed bytes.
+                        "-p:InformationalVersion=" + spec.Version + "+" + revision, "-p:Deterministic=true",
+                        "-p:PathMap=\"" + mapping.Root + "=/_/owner," + workspace + "=/_/run\"",
                         "-p:RepositoryCommit=" + revision, "-p:RepositoryUrl=https://github.com/" + repository,
                         "-p:Version=" + spec.Version, "-p:PackageVersion=" + spec.Version, "-p:RestoreConfigFile=" + map.Config,
                     ];
@@ -140,6 +143,7 @@ internal static class CandidateRelease
                     {
                         await RunAsync(["pack", .. options, "--no-build", "--output", map.Feed]).ConfigureAwait(false);
                         string archive = Path.Combine(map.Feed, id + "." + spec.Version + ".nupkg");
+                        NormalizePrivatePackage(archive);
                         FileStream package = File.OpenRead(archive);
                         await using System.Runtime.CompilerServices.ConfiguredAsyncDisposable lifetime = package.ConfigureAwait(false);
                         map.Archives.Add(id, Convert.ToBase64String(await SHA512.HashDataAsync(package, token).ConfigureAwait(false)));
@@ -275,6 +279,39 @@ internal static class CandidateRelease
         {
             throw CandidatePolicyException.Artifact(required.First());
         }
+    }
+
+    /// <summary>Fixes ZIP timestamps before NuGet records the private package SHA-512 in downstream .deps.json.</summary>
+    /// <param name="path">New unsigned candidate pack, before hashing or restoring.</param>
+    /// <exception cref="InvalidDataException">The pack is linked or signed.</exception>
+    private static void NormalizePrivatePackage(string path)
+    {
+        if (new FileInfo(path).LinkTarget is not null)
+        {
+            throw new InvalidDataException();
+        }
+
+        string output = path + ".normalized";
+        using (ZipArchive source = ZipFile.OpenRead(path))
+        using (ZipArchive target = ZipFile.Open(output, ZipArchiveMode.Create))
+        {
+            foreach (ZipArchiveEntry entry in source.Entries)
+            {
+                if (entry.FullName.Equals(".signature.p7s", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException();
+                }
+
+                ZipArchiveEntry copy = target.CreateEntry(entry.FullName);
+                copy.LastWriteTime = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+                copy.ExternalAttributes = entry.ExternalAttributes;
+                using Stream input = entry.Open();
+                using Stream destination = copy.Open();
+                input.CopyTo(destination);
+            }
+        }
+
+        File.Move(output, path, overwrite: true);
     }
 
     private static bool Name(string? value) => value is { Length: > 0 and <= 180 } && char.IsAsciiLetterOrDigit(value[0])

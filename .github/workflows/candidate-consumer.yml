@@ -62,7 +62,7 @@ jobs:
           path: source
           persist-credentials: false
           submodules: true
-      - name: Authenticate the consumer and restore the enrolled tool
+      - name: Verify the consumer, signed qualifications and pinned packages
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_BUILDS_WORKFLOW_SHA: ${{ job.workflow_sha }}
@@ -148,10 +148,20 @@ jobs:
           job=/home/hx-candidate/job
           sudo -n install -d -m 755 /opt/hx-candidate
           sudo -n cp -R authority/Github /opt/hx-candidate/
+          sudo -n install -m 444 authority/NuGet.ci.Config /opt/hx-candidate/
           sudo -n cp -R "$RUNNER_TEMP/hexalith-ci-tools" /opt/hx-candidate/tools
           sudo -n chmod -R go-w,a+rX /opt/hx-candidate
+          # Install only the four verified public files. Refuse an existing trust directory.
+          trust=/etc/hexalith/tool-qualification
+          sudo -n mkdir -p /etc/hexalith
+          sudo -n mkdir -m 555 "$trust"
+          for file in policy.json buildsAdoption.zip integrationQualification.zip platformAcceptance.zip; do
+            sudo -n install -m 444 "$RUNNER_TEMP/candidate-trust/$file" "$trust/$file"
+            cmp "$RUNNER_TEMP/candidate-trust/$file" "$trust/$file"
+          done
           sudo -n install -d -m 700 "$job" "$job/temp"
           sudo -n cp -RP source runner "$job/"
+          sudo -n cp -RP "$RUNNER_TEMP/candidate-prerequisites/packages" "$job/packages"
           sudo -n cp -RP "$RUNNER_TEMP/hexalith-ci-dapr" "$job/dapr"
           sudo -n chown -hR hx-candidate:hx-candidate "$job"
           sudo -n loginctl enable-linger hx-candidate
@@ -161,9 +171,16 @@ jobs:
               PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$uid" \
               DOCKER_HOST="unix:///run/user/$uid/docker.sock" "$@"
           }
+          as_worker test ! -w "$trust"
+          for file in "$trust"/*; do
+            as_worker test -r "$file"
+            as_worker test ! -w "$file"
+          done
+          as_worker mkdir -p /home/hx-candidate/.nuget
+          as_worker mv -T "$job/packages" /home/hx-candidate/.nuget/packages
+          as_worker dotnet tool restore --tool-manifest "$job/runner/.config/dotnet-tools.json" --configfile /opt/hx-candidate/NuGet.ci.Config
           as_worker dockerd-rootless-setuptool.sh install
           as_worker docker info --format '{{json .SecurityOptions}}' | grep -F 'name=rootless'
-          as_worker dotnet tool restore --tool-manifest "$job/runner/.config/dotnet-tools.json"
       - name: Run one blocking package invocation
         timeout-minutes: 40
         env:

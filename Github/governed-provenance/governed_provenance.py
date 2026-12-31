@@ -430,6 +430,8 @@ class ClosureCollector:
                 ".github/workflows/candidate-consumer.yml": (
                     *shared, "Github/governed-provenance/candidate_consumer.py", "Github/governed-provenance/candidate_worker.py",
                     "Github/governed-provenance/candidate_workspace.py",
+                    "Github/governed-provenance/candidate_provision.py",
+                    "Tools/tool-qualification/qualification.py", "NuGet.ci.Config",
                     "Github/run-module-integration/run_module_integration.py",
                     "Github/prepare-module-build/prepare_module_build.py", "global.json",
                     "Props/Directory.Packages.props", "Props/dapr-toolchain-sha256.json"),
