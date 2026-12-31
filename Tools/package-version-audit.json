@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "57751789ae88297e0c380bcb3252ce62bf288ac1",
+  "generatedFromRevision": "df40cf931f080176e5a91eb0756fe0197c169567",
   "catalogPath": "Props/Directory.Packages.props",
   "catalogSha256": "9937b10ea473b5938f47e8df0402d2862c06cc91e17cd7d6dee6cc45a9457ac9",
-  "catalogRawSha256": "9937b10ea473b5938f47e8df0402d2862c06cc91e17cd7d6dee6cc45a9457ac9",
+  "catalogRawSha256": "8652e3c43cb43f32700df147c5ca513e8e7a424c121146aeda24ee5be9756b13",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-29T13:43:22.2056597+00:00",
+    "auditedAtUtc": "2026-12-31T08:34:12.8781764+00:00",
     "refreshedFamilies": [
       "hexalith-eventstore",
       "hexalith-folders"
@@ -184,7 +184,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "57751789ae88297e0c380bcb3252ce62bf288ac1",
+    "repositoryRevision": "df40cf931f080176e5a91eb0756fe0197c169567",
     "sha256": "88bf4b529f2e3f45a29daeed3135b7dbd0bb52387b1384eb427bff64afc3c992",
     "entries": [
       {
@@ -11273,8 +11273,8 @@
         "test/fixtures/module/executable/P0Fixture.Orders/P0Fixture.Orders.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-12-29T13:43:22.2056597+00:00",
-        "generatedFromRevision": "57751789ae88297e0c380bcb3252ce62bf288ac1",
+        "auditedAtUtc": "2026-12-31T08:34:12.8781764+00:00",
+        "generatedFromRevision": "df40cf931f080176e5a91eb0756fe0197c169567",
         "familySelectionSha256": "2a53243b650f4c6d700895cf086b9d7f0b760cfcdb3058b512cb1a61946b1fb0",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "e01dec96d97eeca8cfb9fc8bde814815ea2022d9377cb679a4718eaac6675026",
@@ -15229,8 +15229,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-12-28T14:33:44.6163077+00:00",
-        "generatedFromRevision": "bb6526af80dbab2f1066ac2e4a3704a3577526c8",
+        "auditedAtUtc": "2026-12-31T08:34:12.8781764+00:00",
+        "generatedFromRevision": "df40cf931f080176e5a91eb0756fe0197c169567",
         "familySelectionSha256": "9f28c55efac6c50c4aa18c57632689b82af880628311b81fe47743c195981c58",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "ae465649eb4e21f01f1c26bd04744f9d22df4049c5662c76f8eb9e579b2b4e52",
