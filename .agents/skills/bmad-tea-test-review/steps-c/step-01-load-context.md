@@ -62,7 +62,7 @@ If unclear, ask the user — except in headless mode (`headless: true`), which n
 
 Read `test_stack_type` from the TEA config. If `"auto"` or not configured, infer `{detected_stack}` by scanning `{project-root}`:
 
-- **Mobile indicators**: `.maestro/` or `maestro/` flow directory, `app.json`/`app.config.*` declaring expo or react-native, `Podfile`, `android/app/build.gradle`, `*.xcodeproj`, `pubspec.yaml` with a Flutter SDK dependency or platform project directory (`android/`, `ios/`)
+- **Mobile indicators**: `mobilewright.config.*`, `app.json`/`app.config.*` declaring expo or react-native, `Podfile`, `android/app/build.gradle`, `*.xcodeproj`, `pubspec.yaml` with a Flutter SDK dependency or platform project directory (`android/`, `ios/`)
 - **Frontend indicators**: `playwright.config.*`, `cypress.config.*`, `package.json` with react/vue/angular
 - **Backend indicators**: `pyproject.toml`, `pom.xml`/`build.gradle`, `go.mod`, `*.csproj`, `Gemfile`, `Cargo.toml`
 - **Check mobile first** → `mobile`. A React Native or Expo project carries `package.json` with react and misdetects as `frontend` otherwise.
@@ -88,22 +88,38 @@ Read the TEA config and check `tea_use_playwright_utils`, `tea_use_pactjs_utils`
 - `test-levels-framework.md`
 - `selective-testing.md`
 - `test-healing-patterns.md`
-- `selector-resilience.md` (skip for mobile reviews: Maestro uses native accessibility IDs, not DOM selectors)
+- `selector-resilience.md` (skip when every reviewed file is a Mobilewright test: native locators resolve against the accessibility tree and have no DOM)
 - `timing-debugging.md`
 
-**If `{detected_stack}` is `mobile`, or the review set contains a Maestro flow (`.yaml`/`.yml` under `maestro/` or `.maestro/`, or `*.flow.yaml` or `*.flow.yml`):**
+**If `{detected_stack}` is `mobile`, or the review set contains a Mobilewright test (`criteria-registry.md` § _What makes a file a Mobilewright test_):**
 
-- `maestro-flows.md`: required to score rows C7, M8, H9, L8 and to judge C4, H1, H3, H4 against flow syntax
-- `mobile-test-strategy.md`: required to judge whether a flow belongs at the device level at all
+- `mobilewright-tests.md`: required to score rows C7, M8, H9, L8 and to judge C4, H1, H3, H4 on native screens
+- `mobile-test-strategy.md`: required to judge whether a test belongs at the device level at all
 
-Without these, a flow is reviewed against browser predicates that cannot match it, which is how a flow used to score 100 by matching nothing.
+Without these, a device test is reviewed with browser habits. The two share an API surface, so the wrong advice reads as plausible: `page.route`, `storageState` and strict-mode locators do not exist on native screens.
 
-**If Playwright Utils is enabled, installed, and the reviewed files run on the Playwright runner:**
+A `playwright.config.*` with no Mobilewright test in the review set does not open this branch, even when the repository also has a Mobilewright suite.
+
+**Playwright Utils by suite (only when `tea_use_playwright_utils` is true and the user has not declined):**
+
+- For JS/TS Playwright Test or a synchronous pytest or Java JUnit HTTP API suite, load `library-integration-mandate.md` and apply **Choosing Playwright Utils**.
+  Record the runner, active direct dependency and decline per suite. Treat a decline as disabled for every loading rule below.
+  For a missing compatible package, recommend its install once with the benefits for developers and agents, then continue with the current client.
+  Skip unit and in-process tests.
+- For synchronous pytest HTTP on Python 3.11+ with `playwright-utils-python` in the project's Python dependencies, load `playwright-utils-python.md`.
+- For JUnit Jupiter 6 HTTP on JDK 21+ with `io.github.muratkeremozcan:playwright-utils` in Maven or Gradle dependencies, load `playwright-utils-java.md`.
+
+Pass the chosen fragment per module to maintainability review.
+Save one install recommendation per missing eligible suite in `suiteRecommendations`, keyed by module and runner, for Step 3F. Use an empty map when none apply.
+For pytest and Java JUnit report adoption guidance as an unscored observation.
+M9 and L9 apply only to JS/TS Playwright Test.
+
+**If Playwright Utils is enabled, installed, the suite has no recorded decline and the reviewed files run on the JS/TS Playwright runner:**
 
 - `playwright-utils-mandate.md`: required to score rows M9 and L9
 - `overview.md`, `api-request.md`, `network-recorder.md`, `auth-session.md`, `intercept-network-call.md`, `recurse.md`, `log.md`, `file-utils.md`, `burn-in.md`, `network-error-monitor.md`, `fixtures-composition.md`
 
-**If Playwright Utils is disabled and the reviewed files run on the Playwright runner:**
+**If Playwright Utils is disabled, declined or missing and the reviewed files run on the Playwright runner:**
 
 - `fixture-architecture.md`
 - `network-first.md`

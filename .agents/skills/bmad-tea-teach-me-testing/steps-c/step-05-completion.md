@@ -174,7 +174,7 @@ average_score: { average_score }
 - ✅ **Architecture Patterns:** Fixture composition, network-first patterns, data factories, step-file architecture
 - ✅ **Test Design:** Risk assessment (Probability × Impact), coverage planning, test levels framework
 - ✅ **Test Development:** ATDD red-green TDD approach, test automation, API testing patterns
-- ✅ **Quality Assurance:** Test review (rubric 5.0 scoring), traceability, release gates, quality metrics
+- ✅ **Quality Assurance:** Test review (rubric 5.1 scoring), traceability, release gates, quality metrics
 - ✅ **Advanced Techniques:** Knowledge fragments explored, Playwright Utils integration
 
 ---
@@ -206,7 +206,7 @@ Session notes are available at:
 1. **Apply TEA to your project:** Start with Framework setup workflow
 2. **Run TEA workflows:** Test Design → ATDD/Automate → Test Review
 3. **Share knowledge:** Help team members through TEA Academy
-4. **Explore knowledge fragments:** 59 fragments for just-in-time learning
+4. **Explore knowledge fragments:** 61 fragments for just-in-time learning
 5. **Contribute improvements:** Share feedback on TEA methodology
 
 **TEA Resources:**
@@ -287,7 +287,7 @@ You've successfully completed the entire TEA Academy curriculum!
 - Apply risk-based testing (P0-P3 prioritization)
 - Implement architecture patterns (fixtures, network-first)
 - Maintain quality through Test Review and Trace
-- Explore 59 knowledge fragments as needed
+- Explore 61 knowledge fragments as needed
 
 **Next Steps:**
 

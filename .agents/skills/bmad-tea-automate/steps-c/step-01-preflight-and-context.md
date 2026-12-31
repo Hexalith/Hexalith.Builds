@@ -45,7 +45,7 @@ Determine execution mode, verify framework readiness, load the necessary artifac
 **Auto-Detection Algorithm** (when `test_stack_type` is `"auto"` or not configured):
 
 - Scan `{project-root}` for project manifests:
-  - **Mobile indicators**: `.maestro/` or `maestro/` flow directory, `app.json`/`app.config.*` declaring expo or react-native, `Podfile`, `android/app/build.gradle`, `*.xcodeproj`/`*.xcworkspace`, `pubspec.yaml`
+  - **Mobile indicators**: `mobilewright.config.*`, `app.json`/`app.config.*` declaring expo or react-native, `Podfile`, `android/app/build.gradle`, `*.xcodeproj`/`*.xcworkspace`, `pubspec.yaml`
   - **Frontend indicators**: `package.json` with react/vue/angular/next dependencies, `playwright.config.*`, `vite.config.*`, `webpack.config.*`
   - **Backend indicators**: `pyproject.toml`, `pom.xml`/`build.gradle`, `go.mod`, `*.csproj`/`*.sln`, `Gemfile`, `Cargo.toml`
   - **Check mobile first.** A React Native or Expo project carries `package.json` with react and misdetects as `frontend` otherwise.
@@ -70,9 +70,9 @@ Store result as `{detected_stack}` = `frontend` | `backend` | `fullstack` | `mob
 **If {detected_stack} is `mobile`:**
 
 - Required project framework configuration (HALT if missing either):
-  - A `maestro/` or `.maestro/` directory exists
+  - `mobilewright.config.*` exists, at the root or in the package that owns the device suite. A `playwright.config.*` alone does not satisfy this: it configures browser tests
   - The app's own unit/component test config exists (`jest.config.*`, `vitest.config.*`, `build.gradle` test block, an XCTest target, or `test/` for Flutter)
-- Environment PATH check: `maestro` command on PATH. If missing from PATH, do NOT halt: flows can still be generated, so record that they cannot be executed in this run environment and say so in the summary.
+- Device check: run `npx mobilewright devices` in the config's directory. If the command or a matching device is missing, do NOT halt: tests can still be generated and listed with `npx mobilewright test --list`, so record that they were not executed and say so in the summary.
 
 If required framework configuration is missing: **HALT** with message "Run `framework` workflow first."
 
@@ -136,8 +136,17 @@ Use `{knowledgeIndex}` and load only what is required.
 **Mobile (if `{detected_stack}` is `mobile`):**
 
 - `mobile-test-strategy.md`
-- `maestro-flows.md`
+- `mobilewright-tests.md`
 - `mobile-ci-device-lab.md`
+
+**Playwright Utils by suite (only when `tea_use_playwright_utils` is true and the user has not declined):**
+
+- For JS/TS Playwright Test or a synchronous pytest or Java JUnit HTTP API suite, load `library-integration-mandate.md` and apply **Choosing Playwright Utils**.
+  Record the runner, active direct dependency and decline per suite. Treat a decline as disabled for every loading rule below.
+  For a missing compatible package, recommend its install once with the benefits for developers and agents, then continue with the current client.
+  Skip unit and in-process tests.
+- For synchronous pytest HTTP on Python 3.11+ with `playwright-utils-python` in the project's Python dependencies, load `playwright-utils-python.md`.
+- For JUnit Jupiter 6 HTTP on JDK 21+ with `io.github.muratkeremozcan:playwright-utils` in Maven or Gradle dependencies, load `playwright-utils-java.md`.
 
 **Playwright Utils (if enabled, `@seontechnologies/playwright-utils` is in `package.json`, and the test files run on the Playwright runner):**
 

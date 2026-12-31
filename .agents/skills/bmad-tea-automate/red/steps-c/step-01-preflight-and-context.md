@@ -45,7 +45,7 @@ Verify prerequisites, load all required inputs, and resolve the run identity tha
 **Auto-Detection Algorithm** (when `test_stack_type` is `"auto"` or not configured):
 
 - Scan `{project-root}` for project manifests:
-  - **Mobile indicators**: `.maestro/` or `maestro/` flow directory, `app.json`/`app.config.*` declaring expo or react-native, `Podfile`, `android/app/build.gradle`, `*.xcodeproj`/`*.xcworkspace`, `pubspec.yaml`
+  - **Mobile indicators**: `mobilewright.config.*`, `app.json`/`app.config.*` declaring expo or react-native, `Podfile`, `android/app/build.gradle`, `*.xcodeproj`/`*.xcworkspace`, `pubspec.yaml`
   - **Frontend indicators**: `package.json` with react/vue/angular/next dependencies, `playwright.config.*`, `vite.config.*`, `webpack.config.*`
   - **Backend indicators**: `pyproject.toml`, `pom.xml`/`build.gradle`, `go.mod`, `*.csproj`/`*.sln`, `Gemfile`, `Cargo.toml`
   - **Check mobile first.** A React Native or Expo project carries `package.json` with react and misdetects as `frontend` otherwise.
@@ -64,6 +64,7 @@ Store result as `{detected_stack}` = `frontend` | `backend` | `fullstack` | `mob
 - Test framework configured:
   - **If {detected_stack} is `frontend` or `fullstack`:** `playwright.config.ts` or `cypress.config.ts`
   - **If {detected_stack} is `backend`:** relevant test config exists (e.g., `conftest.py`, `src/test/`, `*_test.go`, `.rspec`)
+  - **If {detected_stack} is `mobile`:** `mobilewright.config.*` when a criterion needs a device, and the app's own unit or component test config for the rest
 - Development environment available
 
 If any are missing: **HALT** and notify the user.
@@ -129,7 +130,23 @@ Use `{knowledgeIndex}` to load:
 - `selector-resilience.md`
 - `timing-debugging.md`
 
-**Playwright Utils (if enabled, `@seontechnologies/playwright-utils` is in `package.json`, the test files run on the Playwright runner, and {detected_stack} is `frontend` or `fullstack`):**
+**If {detected_stack} is `mobile`:**
+
+- `mobile-test-strategy.md` (load first: it decides which criteria need a device)
+- `mobilewright-tests.md`
+- `test-levels-framework.md`
+- `test-priorities-matrix.md`
+
+**Playwright Utils by suite (only when `tea_use_playwright_utils` is true and the user has not declined):**
+
+- For JS/TS Playwright Test or a synchronous pytest or Java JUnit HTTP API suite, load `library-integration-mandate.md` and apply **Choosing Playwright Utils**.
+  Record the runner, active direct dependency and decline per suite. Treat a decline as disabled for every loading rule below.
+  For a missing compatible package, recommend its install once with the benefits for developers and agents, then continue with the current client.
+  Skip unit and in-process tests.
+- For synchronous pytest HTTP on Python 3.11+ with `playwright-utils-python` in the project's Python dependencies, load `playwright-utils-python.md`.
+- For JUnit Jupiter 6 HTTP on JDK 21+ with `io.github.muratkeremozcan:playwright-utils` in Maven or Gradle dependencies, load `playwright-utils-java.md`.
+
+**Playwright Utils (if enabled, `@seontechnologies/playwright-utils` is in `package.json`, the test files run on the JS/TS Playwright runner):**
 
 - `playwright-utils-mandate.md` (load first — it governs how the fragments below are applied)
 - `overview.md`, `api-request.md`, `network-recorder.md`, `auth-session.md`, `intercept-network-call.md`, `recurse.md`, `log.md`, `file-utils.md`, `network-error-monitor.md`, `fixtures-composition.md`

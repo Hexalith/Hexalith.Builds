@@ -45,17 +45,28 @@ pinned severity, and its gate.
 | M9  | Configured utility bypassed          |   MEDIUM | Convention: `playwrightUtils` |
 | M10 | Configured contract utility bypassed |   MEDIUM | Applicability                 |
 | H5  | Oversize test file (>1000 lines)     |     HIGH | Absolute                      |
+| H9  | Secret inlined in a native test      |     HIGH | Applicability                 |
+| M8  | Positional native locator            |   MEDIUM | Applicability                 |
 | L1  | Fragile selector                     |      LOW | Applicability                 |
+| L8  | Ambiguous native locator             |      LOW | Applicability                 |
+| L2  | Missing priority marker              |      LOW | Convention: `priorityMarkers` |
 | L3  | Missing stable test id               |      LOW | Convention: `testIds`         |
 | L6  | Magic value                          |      LOW | Absolute                      |
 | L7  | Inconsistent assertion style         |      LOW | Convention: `assertionStyle`  |
 | L9  | Spec bypasses merged fixtures        |      LOW | Convention: `playwrightUtils` |
 
+For pytest and Java JUnit API files consult `api_utils_by_module`.
+Use the selected fragment's self-check to suggest a concrete change as an unscored observation.
+Leave install suggestions to the coordinator.
+Resolve the registry's run-level inputs separately for each suite using `config.playwright_utils_by_file`.
+A recorded decline sets the effective flag to false for every file in that suite, even with an installed package and widespread adoption.
+Apply M9 and L9 only to JS/TS Playwright Test files, even when the repo has both runners. A Mobilewright test is not one of them.
+Apply H9, M8 and L8 only to Mobilewright tests, decided per file by `criteria-registry.md` § _What makes a file a Mobilewright test_.
+
 **M9, M10 and L9 sit behind a run-level precondition**, not a per-file gate. See
 `criteria-registry.md` § RUN-LEVEL PRECONDITIONS. `playwrightUtilsActive` (the flag
 plus the install) enables M9 and L9; `pactjsUtilsActive` enables M10. Both halves
-arrive in `subagentContext` as `use_playwright_utils` / `playwright_utils_installed`
-and `use_pactjs_utils` / `pactjs_utils_installed`.
+arrive in `subagentContext.config`. Use the file’s `use_playwright_utils` / `playwright_utils_installed` pair and the shared `use_pactjs_utils` / `pactjs_utils_installed` pair.
 
 When a precondition is false those rows **do not exist for this run**. Emit no
 violations for them and no per-file `PASS (n/a)`; the report says nothing about

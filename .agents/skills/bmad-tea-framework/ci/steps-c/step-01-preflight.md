@@ -55,7 +55,7 @@ For both with a newly generated framework, use the agreed contract's stack and f
 
 1. If `test_stack_type` is explicitly set in config (not `"auto"`), use that value.
 2. Otherwise, auto-detect by scanning project manifests:
-   - **Mobile indicators**: `.maestro/` or `maestro/` flow directory, `app.json`/`app.config.*` declaring expo or react-native, `Podfile`, `android/app/build.gradle`, `*.xcodeproj`/`*.xcworkspace`, `pubspec.yaml`
+   - **Mobile indicators**: `mobilewright.config.*`, `app.json`/`app.config.*` declaring expo or react-native, `Podfile`, `android/app/build.gradle`, `*.xcodeproj`/`*.xcworkspace`, `pubspec.yaml`
    - **Frontend indicators**: `playwright.config.*`, `cypress.config.*`, `vite.config.*`, `next.config.*`, `src/components/`, `src/pages/`, `src/app/`
    - **Backend indicators**: `pyproject.toml`, `pom.xml`/`build.gradle`, `go.mod`, `*.csproj`/`*.sln`, `Gemfile`, `Cargo.toml`, `jest.config.*`, `vitest.config.*`, `src/routes/`, `src/controllers/`, `src/api/`, `Dockerfile`, `serverless.yml`
    - **Mobile present** → `mobile` (check first; a React Native or Expo project carries frontend indicators too)
@@ -74,7 +74,7 @@ Identify the existing framework from actual declared test scripts, configuration
 
 - **Browser surface**: Playwright or Cypress config exists at the root or the path used by the project's browser test command.
 - **Node.js unit/component/API surface**: Jest/Vitest config, framework scripts in `package.json`, or a Node built-in `node --test` script with its test files. A frontend application with a passing Jest/Vitest/Node built-in suite satisfies this existing-framework prerequisite without Playwright/Cypress.
-- **Mobile device surface, when declared**: Maestro flow directory or Appium config plus its app/build context; inventory required CLI/tool dependencies for installation after the contract is saved. Recognize app unit/component suites independently (Jest/Vitest, JUnit, XCTest, or Flutter tests).
+- **Mobile device surface, when declared**: `mobilewright.config.*` or Appium config plus its app/build context; inventory required CLI/tool dependencies for installation after the contract is saved. Recognize app unit/component suites independently (Jest/Vitest, JUnit, XCTest, or Flutter tests).
 - **Python**: pytest settings in `pyproject.toml`, `pytest.ini` or `setup.cfg`, or established pytest commands and test files.
 - **Java/Kotlin**: Maven surefire/failsafe configuration or Gradle test task and its test files.
 - **Go**: `*_test.go` files and the established Go command.
@@ -145,7 +145,12 @@ From the TEA config read:
 - `tea_use_playwright_utils` — when true and the stack is Playwright, Step 3 drives burn-in selection through `runBurnIn` from `@seontechnologies/playwright-utils/burn-in` instead of `--only-changed`
 - `tea_use_pactjs_utils` — when true, Step 2 adds the contract-testing jobs, **but only if the repo actually has contract tests to run**. Check for a `pact/` or `tests/contract/` directory, `.pacttest.ts` files, or pact scripts in `package.json`, and check that `@seontechnologies/pactjs-utils` and `@pact-foundation/pact` are dependencies. A contract job wired into a pipeline with no contract tests fails every build on a missing script. When the flag is on and the artifacts are absent, skip the jobs and say so in the summary.
 
-Also record whether `@seontechnologies/playwright-utils` is in `package.json`. If `tea_use_playwright_utils` is true and the package is absent, the pipeline cannot call the burn-in runner: record the missing integration and its dependency decision for this run's contract; use the documented available-package fallback until the required dependency is present.
+For each supported suite with the flag enabled, apply **Choosing Playwright Utils** in `library-integration-mandate.md`.
+Record the matching pytest, Java JUnit or JS/TS dependency for Step 3.
+Reuse the setup decision or recommend a missing package once with the benefits to developers and agents.
+CI-only work leaves package changes to framework setup.
+
+For a JS/TS Playwright Test suite, record whether `@seontechnologies/playwright-utils` is in `package.json`. If `tea_use_playwright_utils` is true and the package is absent, the pipeline cannot call the burn-in runner: record the missing integration and its dependency decision for this run's contract; use the documented available-package fallback until the required dependency is present.
 
 ---
 

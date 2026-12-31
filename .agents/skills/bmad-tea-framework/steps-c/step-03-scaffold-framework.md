@@ -142,16 +142,18 @@ Create the idiomatic test directory for the detected language:
 
 **If {detected_stack} is `mobile`:**
 
-- `{maestro_root}/` — device flows, one journey per file (where `{maestro_root}` is `maestro/` or `.maestro/`)
-- `{maestro_root}/subflows/` — reusable sequences (login, onboarding dismissal, seed navigation) invoked via `runFlow`
-- `{maestro_root}/config.yaml` or `.maestro/config.yaml` — workspace config (flow include/exclude, execution order)
+- `{mobilewright_root}/`: the device suite, `mobilewright/` by default. It holds `mobilewright.config.ts`
+- `{mobilewright_root}/tests/`: device specs, one journey per test
+- `{mobilewright_root}/support/`: fixtures and screen helpers (sign-in, onboarding dismissal, seed navigation)
 - Plus the idiomatic unit and component test directory for the app's language:
   - **React Native / Expo**: `__tests__/` or `src/**/*.test.tsx` with Jest or Vitest and React Native Testing Library
   - **Native iOS**: `<App>Tests/` (XCTest unit) and `<App>UITests/` if XCUITest is also in use
   - **Native Android**: `app/src/test/java/` (JUnit unit) and `app/src/androidTest/java/` (instrumented)
   - **Flutter**: `test/` for unit and widget tests, `integration_test/` for integration
 
-Keep `{maestro_root}/subflows/` separate from the flow root so a flow count never counts shared setup as a test.
+Give the device suite its own folder even when the repository already has web Playwright tests. Both suites use `*.spec.ts`, and separate `testDir`s are what keep each runner from collecting the other's files.
+
+The suite needs `mobilewright` and `@mobilewright/test` as dev dependencies on the same version, next to an `@playwright/test` that satisfies their peer range. Record them for the dependency install in section 4; the package that owns the suite declares them. When the repository has no `package.json`, or its web suite pins an older `@playwright/test`, give `{mobilewright_root}/` its own private `package.json` and lockfile.
 
 **If `config.tea_use_pactjs_utils` is enabled AND contract testing is relevant to this project AND runtime is Node.js/TypeScript** (i.e., `{detected_stack}` is `frontend` or `fullstack`, or `{detected_stack}` is `backend` with Node.js/TypeScript runtime):
 
@@ -191,18 +193,23 @@ Use TypeScript if `use_typescript: true`.
 Create the idiomatic test config for the detected framework:
 
 - **pytest**: `pyproject.toml` `[tool.pytest.ini_options]` or `pytest.ini` with markers, test paths, coverage settings
-- **JUnit**: `build.gradle`/`pom.xml` test configuration with JUnit 5 dependencies, Surefire/Failsafe plugins
+- **JUnit**: `build.gradle`/`pom.xml` test configuration with the selected JUnit dependencies, Surefire/Failsafe plugins
 - **Go test**: no config file needed (Go convention); optionally create `Makefile` test targets
 - **xUnit**: `.csproj` test project with xUnit and coverlet dependencies
 - **RSpec**: `.rspec` config file with `spec_helper.rb` and `rails_helper.rb` (if Rails)
 
 **If {detected_stack} is `mobile`:**
 
-Create `{maestro_root}/config.yaml` (or `.maestro/config.yaml`):
+Create `{mobilewright_root}/mobilewright.config.ts` from Example 1 in `mobilewright-tests.md`:
 
-- **flows**: glob for the flow files to include, excluding `subflows/`
-- **includeTags / excludeTags**: so CI can run a risk-appropriate subset (`P0` on the PR gate, everything nightly)
-- **Execution**: leave flows order-independent; every flow starts with `clearState` per `maestro-flows.md`
+- **testDir**: `./tests`, always set. The default is the config's own directory
+- **bundleId** and **installApps**: the app under test and the build to install, with the build path from the environment
+- **projects**: one per platform the app ships on
+- **viewTree**: `'on-failure'`, which is off by default
+- **reporter**: list, HTML, and JUnit, in the config
+- **workers**: 1, raised only to the number of booted devices
+
+Then keep the other runners out of the device suite: add `**/{mobilewright_root}/**` to `testIgnore` in an existing `playwright.config.*` and to `test.exclude` in Vitest, and `/{mobilewright_root}/` to `testPathIgnorePatterns` in Jest. Add to the lists that are there; in Vitest keep `configDefaults.exclude`. Section 5 confirms the split once specs exist.
 
 Also create the unit/component test config for the app's language (`jest.config.js` with the `react-native` preset, `vitest.config.ts`, or the platform-native equivalent). Per `mobile-test-strategy.md` the device suite is the smallest layer, so the unit config is not optional.
 
@@ -231,8 +238,8 @@ Create the idiomatic version file for the detected language:
 **If {detected_stack} is `mobile`:**
 
 - `.nvmrc` when the app is React Native or Expo (the JS toolchain still applies)
-- Add `MAESTRO_APP_ID`, `MAESTRO_DRIVER_STARTUP_TIMEOUT`, and any test-account variables to `.env.example`
-- Never commit a test credential: `maestro-flows.md` H9 treats an inlined secret as a HIGH violation
+- Add `MOBILE_APP_PATH` and any test-account variables to `.env.example`. Mobilewright does not load `.env` files; the shell, CI, or the config has to
+- Never commit a test credential: registry row H9 treats an inlined secret, or a secret filled without `{ mask: true }`, as a HIGH violation
 
 ---
 
@@ -248,15 +255,26 @@ Contract testing is relevant only when repository facts show existing Pact artif
 
 **If `{detected_stack}` is `mobile`:**
 
-- `mobile-test-strategy.md` (CRITICAL: load this first — it decides which behaviors become device flows at all, and most should not)
-- `maestro-flows.md` (flow structure, selector hierarchy, `clearState` isolation, synchronization without sleeps, subflow composition, commands whose behavior differs by platform)
-- `mobile-ci-device-lab.md` (which build artifact the flows run against, and the CI mechanics around it)
+- `mobile-test-strategy.md` (CRITICAL: load this first — it decides which behaviors become device tests at all, and most should not)
+- `mobilewright-tests.md` (configuration, app-data isolation, locator hierarchy, synchronization without sleeps, scrolling, fixtures, what differs from web Playwright)
+- `mobile-ci-device-lab.md` (which build artifact the tests run against, and the CI mechanics around it)
 - `test-levels-framework.md`, `test-priorities-matrix.md`, `test-quality.md`
-- Do NOT load browser fragments: `network-first.md`, `playwright-config.md`, and `intercept-network-call.md` describe a DOM and a request interceptor a device flow does not have
+- Do NOT load browser fragments: `network-first.md`, `playwright-config.md`, and `intercept-network-call.md` describe a browser page that a device test does not have
 
 **If `{detected_stack}` is `frontend`, `fullstack`, or `backend`:**
 
-- **If Playwright Utils enabled AND the project can install an npm package** (a `package.json` exists, or this scaffold is creating one for a JS/TS project). The flag defaults to `true` regardless of stack; a Python, Go, Java, Ruby, or other non-Node backend has no `package.json` to install into, so the flag is inert there and the disabled branch below applies instead, whatever the flag says:
+- **For JS/TS Playwright Test, synchronous pytest HTTP tests or Java JUnit HTTP tests with Playwright Utils enabled**, load `library-integration-mandate.md` and follow **Choosing Playwright Utils** before any package change.
+  In combined setup, resolve this once in the coordinator and share the decision with CI.
+  Give the matching install command and explain the developer and agent benefits before asking.
+  Honor prior decisions. In unattended runs without consent, record the recommendation and keep the current setup.
+- **For synchronous pytest or Java JUnit HTTP API tests**, check the suite's own dependencies.
+  Load `fixture-architecture.md`, `data-factories.md` and `test-quality.md` for shared design principles.
+  After an approved install, verify the dependency and sample with the project's runner.
+  - For synchronous pytest HTTP on Python 3.11+ with `playwright-utils-python` enabled and installed, load `playwright-utils-python.md` and scaffold a typed API test using its fixture.
+  - For JUnit Jupiter 6 HTTP on JDK 21+ with `io.github.muratkeremozcan:playwright-utils` enabled and installed, load `playwright-utils-java.md` and scaffold an API test using its extension.
+  - Skip browser downloads, Node fixtures and UI samples for these suites.
+    Keep the existing client when disabled, declined, incompatible or unavailable.
+- **For JS/TS Playwright Test with the flag enabled** and an existing or planned `package.json`:
   - `playwright-utils-mandate.md` (load first — it is the binding rule for everything this workflow scaffolds)
   - `overview.md`, `fixtures-composition.md`, `auth-session.md`, `api-request.md`, `recurse.md`, `log.md`, `burn-in.md`, `network-error-monitor.md`, `data-factories.md`
   - If `{detected_stack}` is `frontend` or `fullstack`, also load `intercept-network-call.md`
@@ -270,9 +288,9 @@ Contract testing is relevant only when repository facts show existing Pact artif
 
     Skip the ask when the contract records the Playwright Utils decision, the package is already in `package.json`, or the user asked for playwright-utils by name in this run. Honor a recorded decline through the disabled fallback; honor an accepted decision through its planned install without asking again.
 
-  - The install is not optional decoration once accepted: the framework this workflow produces is the playwright-utils framework, and every downstream workflow generates against it. **If the user declines, record it and fall through to the disabled branch for the whole scaffold.** Do not scaffold imports against a package the project does not have.
+  - The install is not optional decoration once accepted: the framework this workflow produces is the playwright-utils framework, and every downstream workflow generates against it. **If the user declines, record it and fall through to the disabled branch for this suite.** Do not scaffold imports against a package the project does not have.
 
-- **If disabled:**
+- **If disabled, unavailable or declined for this suite:**
   - Always: `fixture-architecture.md`, `data-factories.md`, `test-quality.md`
   - Also `network-first.md` and `playwright-config.md`, but only when the project runs a browser through Playwright. Both describe a `playwright.config.*` and a request interceptor. A Python, Go, Java, or Ruby service has neither, and scaffolding against them writes sample files that project cannot run, which is the same failure the mandate branch above guards against.
 
@@ -311,7 +329,7 @@ Implement:
 - Auto-cleanup hooks
 - Faker-based data factories with overrides
 
-**If Playwright Utils enabled, the fixture index is `{test_dir}/support/merged-fixtures.ts` and it is the only entry point tests import `test` from:**
+**For JS/TS Playwright Test with the npm package enabled and installed, the fixture index is `{test_dir}/support/merged-fixtures.ts` and it is the only entry point tests import `test` from:**
 
 ```typescript
 import { mergeTests } from '@playwright/test';
@@ -336,7 +354,7 @@ Also scaffold `{test_dir}/support/auth-fixture.ts` from `auth-session.md` § _Cu
 
 Wire `authStorageInit()` and `configureAuthSession()` into `global-setup.ts`, and add the token storage directory to `.gitignore`.
 
-Skip this whole block for Maestro, Cypress, and non-Playwright backend stacks.
+Skip this whole block for Mobilewright, Cypress, and non-Playwright backend stacks.
 
 ---
 
@@ -351,7 +369,7 @@ Create example tests in `{test_dir}/e2e/` demonstrating:
 - Factory usage
 - Network interception pattern (if applicable)
 
-**If Playwright Utils enabled**, the samples are the reference every later workflow copies from, so they must be exemplary rather than merely runnable. Each sample:
+**For JS/TS Playwright Test with the npm package enabled and installed**, the samples are the reference every later workflow copies from, so they must be exemplary rather than merely runnable. Each sample:
 
 - Imports `test` from `../support/merged-fixtures`, never from `@playwright/test`
 - Declares `interceptNetworkCall({ url })` before `page.goto`, and awaits it after, so the network-first principle is visible in the shape of the code
@@ -365,23 +383,25 @@ Ship at least one API sample and, for `frontend`/`fullstack`, one UI sample. A s
 Create example tests in the idiomatic location for the detected language:
 
 - **Python**: `tests/test_example.py` with pytest fixtures, parametrize, and factory usage
-- **Java**: `src/test/java/.../ExampleTest.java` with JUnit 5 annotations, `@BeforeEach` setup
+- **Java**: `src/test/java/.../ExampleTest.java` with the selected JUnit annotations, `@BeforeEach` setup
 - **Go**: `example_test.go` alongside source with table-driven tests and `testify` assertions
 - **C#/.NET**: `tests/ExampleTests.cs` with xUnit `[Fact]`/`[Theory]` and fixture injection
 - **Ruby**: `spec/example_spec.rb` with RSpec `describe`/`context`/`it` and factory_bot
 
 **If {detected_stack} is `mobile`:**
 
-Create `maestro/example-flow.yaml` demonstrating the patterns in `maestro-flows.md`:
+Create `{mobilewright_root}/tests/example.spec.ts` demonstrating the patterns in `mobilewright-tests.md`:
 
-- `clearState` then `launchApp` for isolation
-- Accessibility-id selectors, never `index:` or `point:`
-- `extendedWaitUntil` on a named condition instead of `sleep`
-- An `assertVisible` on the destination state, so the flow proves something
-- A `P0` tag so CI can select it
-- `${ENV_VAR}` for any credential
+- App data cleared and the app relaunched in `beforeEach`. When the suite targets a real iPhone, where `app.clearData()` throws, use a fresh account per test instead
+- `getByTestId` locators, never position or coordinates
+- Retrying assertions on a named condition instead of sleeps
+- An `expect(locator)` on the destination state, so the test proves something
+- A `@P0` tag so CI can select it
+- `process.env` for any credential, and `{ mask: true }` on the secret field
 
-Also create `maestro/subflows/login.yaml` showing `runFlow` composition with `env` passing, plus one unit or component example in the app's own framework so the sample suite reflects the real level distribution.
+Also create `{mobilewright_root}/support/fixtures.ts` with a signed-in fixture and have the example import `test` from it, plus one unit or component example in the app's own framework so the sample suite reflects the real level distribution. Do not run `npx mobilewright init`: it writes its own config and example.
+
+Then, from `{mobilewright_root}/`, run `npx mobilewright test --list`. It needs no device and exits 1 when it finds no tests. Confirm that it lists only the device specs and that the web runner's own list command shows none of them.
 
 Create helpers for:
 
@@ -414,7 +434,13 @@ For this step, treat these work units as parallelizable when `resolvedMode` is `
 - Worker B: fixtures + factories (section 4)
 - Worker C: sample tests + helpers (section 5)
 
-In parallel-capable modes, runtime decides worker scheduling and concurrency.
+Serialize writes to each shared manifest and lockfile, including after Resume.
+Worker A saves the framework configuration first and hands off the file to B.
+Worker B waits for that handoff, rereads the current manifest (such as `pom.xml`, `build.gradle`, `pyproject.toml` or `package.json`), and adds approved dependencies while preserving A's configuration.
+B owns subsequent manifest edits for this step. Other workers send B any script changes.
+Worker C waits for B to confirm the dependency and fixture imports for its suite before generating samples.
+An unsuccessful install blocks completion. Keep the original client and report the failed install.
+Independent work can run concurrently.
 
 If `resolvedMode` is `sequential`, execute sections 1→5 in order.
 

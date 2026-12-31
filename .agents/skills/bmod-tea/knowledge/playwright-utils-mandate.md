@@ -1,5 +1,8 @@
 # Playwright Utils Mandate
 
+This is the JS/TS implementation.
+For HTTP API tests in pytest or Java JUnit, use `playwright-utils-python.md` or `playwright-utils-java.md` respectively.
+
 ## Principle
 
 When `tea_use_playwright_utils` is `true`, `@seontechnologies/playwright-utils` is the **default implementation** for every capability it covers. Vanilla Playwright equivalents are a documented deviation, never a default. The flag is not a hint that the library exists; it is an instruction to write the suite in that style without being asked.
@@ -12,14 +15,14 @@ This fragment instantiates `library-integration-mandate.md`. Read that one for t
 
 - `tea_use_playwright_utils` is `true` under `[modules.tea]` (`config.tea_use_playwright_utils`)
 - `@seontechnologies/playwright-utils` is a dependency in the project's `package.json`
-- The suite runs on the Playwright test runner (`@playwright/test`)
+- The suite runs on the Playwright test runner (`@playwright/test`) and drives a browser or an HTTP API
 - The language is JavaScript or TypeScript
 
 **Does not apply to** — nothing in this fragment overrides these:
 
 - Cypress suites
 - Backend suites in pytest, JUnit, Go test, xUnit, or RSpec
-- Maestro mobile flows (no DOM, no request interceptor)
+- Mobilewright tests, whose `test` comes from `@mobilewright/test`. The runner is Playwright's, and there is no browser `page`. `recurse`, `log`, and a wrapped `apiRequest` are optional there; `mobilewright-tests.md` has the wiring. The web suite in the same repository stays in scope
 - Pact consumer/provider suites running under Vitest (see `pactjs-utils-mandate.md`)
 
 A Node.js/TypeScript backend service tested through the Playwright runner **is** in scope: seven of the ten utilities work without a browser.
