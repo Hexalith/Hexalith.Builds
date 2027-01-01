@@ -37,7 +37,7 @@
     <HexalithPartiesAspireVersion Condition="'$(HexalithPartiesAspireVersion)' == ''">4.2.1</HexalithPartiesAspireVersion>
     <_HexalithPublishedWorksVersion>2.3.0</_HexalithPublishedWorksVersion>
     <HexalithProjectsVersion Condition="'$(HexalithProjectsVersion)' == ''">2.2.0</HexalithProjectsVersion>
-    <HexalithAspireHostingDaprVersion>17.0.0-preview.1.261120-0454</HexalithAspireHostingDaprVersion>
+    <HexalithAspireHostingDaprVersion>17.0.2</HexalithAspireHostingDaprVersion>
     <HexalithAspireAppHostSdkVersion>17.0.2</HexalithAspireAppHostSdkVersion>
     <HexalithDaprRuntimeVersion>1.19.3</HexalithDaprRuntimeVersion>
     <HexalithDaprCliVersion>1.19.1</HexalithDaprCliVersion>
