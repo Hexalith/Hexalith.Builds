@@ -1,20 +1,19 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "df40cf931f080176e5a91eb0756fe0197c169567",
+  "generatedFromRevision": "e923e050d98376d8f0176c77a52bdbe4f67a77e2",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "9937b10ea473b5938f47e8df0402d2862c06cc91e17cd7d6dee6cc45a9457ac9",
-  "catalogRawSha256": "8652e3c43cb43f32700df147c5ca513e8e7a424c121146aeda24ee5be9756b13",
+  "catalogSha256": "709fc8b42269edd31645d17d3e92f7cbc2e02314fdc7d3eccd6e39cb9b46b15b",
+  "catalogRawSha256": "6404960a72f4b478c2e5bb3fe82f2012cea3420887aac2225ce97db9f9fe491f",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2026-12-31T08:34:12.8781764+00:00",
+    "auditedAtUtc": "2027-01-01T09:24:04.8076876+00:00",
     "refreshedFamilies": [
-      "hexalith-eventstore",
-      "hexalith-folders"
+      "aspire",
+      "dapr",
+      "package:communitytoolkit.aspire.hosting.dapr"
     ],
     "preservedFamilies": [
-      "aspire",
       "bunit-html",
-      "dapr",
       "dotnet-10",
       "fluent-ui",
       "hexalith-applications",
@@ -23,6 +22,8 @@
       "hexalith-conversations",
       "hexalith-documents",
       "hexalith-domains",
+      "hexalith-eventstore",
+      "hexalith-folders",
       "hexalith-frontcomposer",
       "hexalith-identitystores",
       "hexalith-keyvaluestorages",
@@ -69,7 +70,6 @@
       "package:benchmarkdotnet",
       "package:byteaether.ulid",
       "package:cocona",
-      "package:communitytoolkit.aspire.hosting.dapr",
       "package:comparenetobjects",
       "package:coverlet.collector",
       "package:deque.axecore.commons",
@@ -184,7 +184,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "df40cf931f080176e5a91eb0756fe0197c169567",
+    "repositoryRevision": "e923e050d98376d8f0176c77a52bdbe4f67a77e2",
     "sha256": "88bf4b529f2e3f45a29daeed3135b7dbd0bb52387b1384eb427bff64afc3c992",
     "entries": [
       {
@@ -700,8 +700,8 @@
         "src/hosts/Hexalith.Builds.Module.AppHost/Hexalith.Builds.Module.AppHost.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-12-25T08:56:11.9260749+00:00",
-        "generatedFromRevision": "1a014230f20987b152a6fa251f8eff0f08edeba2",
+        "auditedAtUtc": "2027-01-01T09:24:04.8076876+00:00",
+        "generatedFromRevision": "e923e050d98376d8f0176c77a52bdbe4f67a77e2",
         "familySelectionSha256": "b5e678706653ef46b99fabab01257fc8c1040c6960d85201018f169002b84318",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "8880c2477c9c9e7a76090c0d7bcd3e9d65f188fddaebc128a04e1bf9cfb5c640",
@@ -3452,8 +3452,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2026-12-25T08:56:11.9260749+00:00",
-        "generatedFromRevision": "1a014230f20987b152a6fa251f8eff0f08edeba2",
+        "auditedAtUtc": "2027-01-01T09:24:04.8076876+00:00",
+        "generatedFromRevision": "e923e050d98376d8f0176c77a52bdbe4f67a77e2",
         "familySelectionSha256": "b490d00bd6368a13f2715e15a8854fde6924f88ffc47985a67f84f203a43b713",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "26f7500c8bcd1cd19ceca37ce9c5cdf322516a8301e18d0bfc36eb9285e14fab",
@@ -40403,11 +40403,11 @@
         "src/hosts/Hexalith.Builds.Module.AppHost/Hexalith.Builds.Module.AppHost.csproj"
       ],
       "origin": {
-        "auditedAtUtc": "2026-12-25T08:56:11.9260749+00:00",
-        "generatedFromRevision": "1a014230f20987b152a6fa251f8eff0f08edeba2",
-        "familySelectionSha256": "e9f44c8cc5c4f0a28b32a53fd037617f2e5544b3f4c5a70f68190096fd381cb0",
+        "auditedAtUtc": "2027-01-01T09:24:04.8076876+00:00",
+        "generatedFromRevision": "e923e050d98376d8f0176c77a52bdbe4f67a77e2",
+        "familySelectionSha256": "02b11cca6b520e39190d5df7dc64c41a69733d069647a28be2d0fcb5a68b9501",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
-        "packageMetadataSha256": "a8aaef03756c31c2a3a9b68e806639c90f7b2cdabca23f82e59575b6274ee291",
+        "packageMetadataSha256": "5b97d221b4f25665d396c253796615eee69077031dcfcfccb94d31f0c758ea7f",
         "consumerEvidenceSha256": "f6d96d72343f7ec1b430062ceff33c85839347d3b867a70509803a5b3c05c789"
       },
       "historicalContext": [
@@ -41557,6 +41557,33 @@
             "familySelectionSha256": "e9f44c8cc5c4f0a28b32a53fd037617f2e5544b3f4c5a70f68190096fd381cb0",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "891283a551523d0e10aa2060a7e5d3e21d834a14af43459fd7ecfcd5b66c7907",
+            "consumerEvidenceSha256": "f6d96d72343f7ec1b430062ceff33c85839347d3b867a70509803a5b3c05c789"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-family-history.v2",
+          "label": "Historical prior family observation; not current metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-25T08:56:11.9260749+00:00",
+          "generatedFromRevision": "1a014230f20987b152a6fa251f8eff0f08edeba2",
+          "family": "package:communitytoolkit.aspire.hosting.dapr",
+          "disposition": "retained",
+          "rollbackGroup": "package:communitytoolkit.aspire.hosting.dapr",
+          "packageIds": [
+            "CommunityToolkit.Aspire.Hosting.Dapr"
+          ],
+          "rationale": "Retain the current audited family until current metadata and owned direct consumers complete compatibility acceptance.",
+          "compatibilityEvidence": "Current NuGet metadata and owned direct-consumer discovery are recorded; historical claims are not current acceptance evidence.",
+          "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
+          "representativeConsumers": [
+            "src/hosts/Hexalith.Builds.Module.AppHost/Hexalith.Builds.Module.AppHost.csproj"
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-25T08:56:11.9260749+00:00",
+            "generatedFromRevision": "1a014230f20987b152a6fa251f8eff0f08edeba2",
+            "familySelectionSha256": "e9f44c8cc5c4f0a28b32a53fd037617f2e5544b3f4c5a70f68190096fd381cb0",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "a8aaef03756c31c2a3a9b68e806639c90f7b2cdabca23f82e59575b6274ee291",
             "consumerEvidenceSha256": "f6d96d72343f7ec1b430062ceff33c85839347d3b867a70509803a5b3c05c789"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
@@ -123377,23 +123404,23 @@
     },
     {
       "id": "CommunityToolkit.Aspire.Hosting.Dapr",
-      "auditedVersion": "17.0.0-preview.1.261120-0454",
-      "selectedVersion": "17.0.0-preview.1.261120-0454",
-      "latestStable": "13.0.0",
-      "latestPrerelease": "17.0.1-beta.1239",
+      "auditedVersion": "17.0.2",
+      "selectedVersion": "17.0.2",
+      "latestStable": "17.0.2",
+      "latestPrerelease": "17.0.2-beta.1262",
       "listingState": "listed",
       "family": "package:communitytoolkit.aspire.hosting.dapr",
       "disposition": "retained",
       "rollbackGroup": "package:communitytoolkit.aspire.hosting.dapr",
-      "rationale": "Retain the intentional prerelease channel until its coupled family passes compatibility review.",
-      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=13.0.0, prerelease=17.0.1-beta.1239",
+      "rationale": "Current pin is the latest listed stable release on the configured sources.",
+      "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=17.0.2, prerelease=17.0.2-beta.1262",
       "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
       "sourceResults": [
         {
           "source": "https://api.nuget.org/v3/index.json",
           "listingState": "listed",
-          "latestStable": "13.0.0",
-          "latestPrerelease": "17.0.1-beta.1239",
+          "latestStable": "17.0.2",
+          "latestPrerelease": "17.0.2-beta.1262",
           "diagnostic": "Registration metadata resolved."
         }
       ],
@@ -124850,6 +124877,42 @@
             "familySelectionSha256": "e9f44c8cc5c4f0a28b32a53fd037617f2e5544b3f4c5a70f68190096fd381cb0",
             "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
             "packageMetadataSha256": "891283a551523d0e10aa2060a7e5d3e21d834a14af43459fd7ecfcd5b66c7907",
+            "consumerEvidenceSha256": "f6d96d72343f7ec1b430062ceff33c85839347d3b867a70509803a5b3c05c789"
+          },
+          "supersededBecause": "Family-local catalog selection or observation evidence changed."
+        },
+        {
+          "schema": "hexalith.package-audit-package-history.v2",
+          "label": "Historical prior package observation; not current package metadata or acceptance evidence.",
+          "auditedAtUtc": "2026-12-25T08:56:11.9260749+00:00",
+          "generatedFromRevision": "1a014230f20987b152a6fa251f8eff0f08edeba2",
+          "id": "CommunityToolkit.Aspire.Hosting.Dapr",
+          "auditedVersion": "17.0.0-preview.1.261120-0454",
+          "selectedVersion": "17.0.0-preview.1.261120-0454",
+          "latestStable": "13.0.0",
+          "latestPrerelease": "17.0.1-beta.1239",
+          "listingState": "listed",
+          "family": "package:communitytoolkit.aspire.hosting.dapr",
+          "disposition": "retained",
+          "rollbackGroup": "package:communitytoolkit.aspire.hosting.dapr",
+          "rationale": "Retain the intentional prerelease channel until its coupled family passes compatibility review.",
+          "evidence": "https://api.nuget.org/v3/index.json: state=listed, stable=13.0.0, prerelease=17.0.1-beta.1239",
+          "removalTrigger": "Re-run the live audit and accept a source-resolved candidate only after the family and representative consumers pass compatibility validation.",
+          "sourceResults": [
+            {
+              "source": "https://api.nuget.org/v3/index.json",
+              "listingState": "listed",
+              "latestStable": "13.0.0",
+              "latestPrerelease": "17.0.1-beta.1239",
+              "diagnostic": "Registration metadata resolved."
+            }
+          ],
+          "origin": {
+            "auditedAtUtc": "2026-12-25T08:56:11.9260749+00:00",
+            "generatedFromRevision": "1a014230f20987b152a6fa251f8eff0f08edeba2",
+            "familySelectionSha256": "e9f44c8cc5c4f0a28b32a53fd037617f2e5544b3f4c5a70f68190096fd381cb0",
+            "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
+            "packageMetadataSha256": "a8aaef03756c31c2a3a9b68e806639c90f7b2cdabca23f82e59575b6274ee291",
             "consumerEvidenceSha256": "f6d96d72343f7ec1b430062ceff33c85839347d3b867a70509803a5b3c05c789"
           },
           "supersededBecause": "Family-local catalog selection or observation evidence changed."
