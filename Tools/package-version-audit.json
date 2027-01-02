@@ -1,14 +1,13 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "f898777ae57ee788aa0d491eac975dacf3920534",
+  "generatedFromRevision": "4fdc47a4baf5b8c1d0f77b03be7a5adfdf59cc79",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "722739ea0dc6eb60614bdeffda2a3222db191a3705ee7327d268d618e28977a7",
-  "catalogRawSha256": "3f42e85b525fe98b5b3823bb3ab39f2accb9f481115d1fba85517985aac7767b",
+  "catalogSha256": "fcf732886fa44f2296aea1ebe91c3d3ac588ca74569283fc0c4e125b33c495a6",
+  "catalogRawSha256": "968eeced1e4e6200c67ecef4fa512bafa9f187cce5a0bc4dc9c772046aff0de6",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2027-01-01T13:48:17.1872447+00:00",
+    "auditedAtUtc": "2027-01-02T06:31:06.5009545+00:00",
     "refreshedFamilies": [
-      "hexalith-eventstore",
       "hexalith-memories"
     ],
     "preservedFamilies": [
@@ -23,6 +22,7 @@
       "hexalith-conversations",
       "hexalith-documents",
       "hexalith-domains",
+      "hexalith-eventstore",
       "hexalith-folders",
       "hexalith-frontcomposer",
       "hexalith-identitystores",
@@ -184,7 +184,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "f898777ae57ee788aa0d491eac975dacf3920534",
+    "repositoryRevision": "4fdc47a4baf5b8c1d0f77b03be7a5adfdf59cc79",
     "sha256": "88bf4b529f2e3f45a29daeed3135b7dbd0bb52387b1384eb427bff64afc3c992",
     "entries": [
       {
@@ -18644,8 +18644,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2027-01-01T13:48:27.3117337+00:00",
-        "generatedFromRevision": "ce72a7396699423ac7abb8b9dffa6cc41168c7bb",
+        "auditedAtUtc": "2027-01-02T06:31:06.5009545+00:00",
+        "generatedFromRevision": "4fdc47a4baf5b8c1d0f77b03be7a5adfdf59cc79",
         "familySelectionSha256": "20a662d57217e3277df92ad572a6de6271e7933ceba535a165bc4606940d2967",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "0c153b72abc8f23e5e4ec96b601a0df98215237ea74084d1cc4ac869d56e512b",
