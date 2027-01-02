@@ -1,14 +1,13 @@
 {
   "schemaVersion": 2,
-  "generatedFromRevision": "4fdc47a4baf5b8c1d0f77b03be7a5adfdf59cc79",
+  "generatedFromRevision": "d075763a9476769ff8aa8cd2a3c6ddff55cc1658",
   "catalogPath": "Props/Directory.Packages.props",
-  "catalogSha256": "fcf732886fa44f2296aea1ebe91c3d3ac588ca74569283fc0c4e125b33c495a6",
-  "catalogRawSha256": "968eeced1e4e6200c67ecef4fa512bafa9f187cce5a0bc4dc9c772046aff0de6",
+  "catalogSha256": "fa7fa7ccd897ccf17a07ec20c4dd87a2750554eb470df19e1b3ff0cf19dabde8",
+  "catalogRawSha256": "7d74cac8b633f979a675099016760a47cebc988724875bfc3ffb48d04b845b37",
   "snapshot": {
     "mode": "incremental",
-    "auditedAtUtc": "2027-01-02T06:31:06.5009545+00:00",
+    "auditedAtUtc": "2027-01-02T06:32:59.9748471+00:00",
     "refreshedFamilies": [
-      "hexalith-memories",
       "hexalith-tenants"
     ],
     "preservedFamilies": [
@@ -29,6 +28,7 @@
       "hexalith-identitystores",
       "hexalith-keyvaluestorages",
       "hexalith-mcpcli",
+      "hexalith-memories",
       "hexalith-netaspire",
       "hexalith-parties",
       "hexalith-polymorphicserializations",
@@ -184,7 +184,7 @@
     "fixture": null,
     "fixtureSha256": null,
     "fixtureMode": null,
-    "repositoryRevision": "4fdc47a4baf5b8c1d0f77b03be7a5adfdf59cc79",
+    "repositoryRevision": "d075763a9476769ff8aa8cd2a3c6ddff55cc1658",
     "sha256": "88bf4b529f2e3f45a29daeed3135b7dbd0bb52387b1384eb427bff64afc3c992",
     "entries": [
       {
@@ -23626,8 +23626,8 @@
       "removalTrigger": "Accept only after current family compatibility, consumer evidence, and owner review pass against this exact audit provenance.",
       "representativeConsumers": [],
       "origin": {
-        "auditedAtUtc": "2027-01-01T13:48:10.4242763+00:00",
-        "generatedFromRevision": "a79b304a93f51fce749a2d3905e540a62e1378f5",
+        "auditedAtUtc": "2027-01-02T06:32:59.9748471+00:00",
+        "generatedFromRevision": "d075763a9476769ff8aa8cd2a3c6ddff55cc1658",
         "familySelectionSha256": "0260401dfced63c7be0ddaaf183247d3e09ed103593fd6a022ce0a95dc1c7fd7",
         "sourceScopeSha256": "d4e87499724317c21e19499bcc6b057462117b9ed33b34b84c8dc5a1fa1321f2",
         "packageMetadataSha256": "4df6b48e29947a96cbb7c456291a1203ebf025bc4b6c964bf71bd73ac80ea363",
