@@ -370,6 +370,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "bd3c5a501e95813c8fef795c6fd1e6d3bc12f9326b50012a0b2e22ce2008efbe"
   },
+  "folders/2.7.7": {
+    "repository": "Hexalith.Folders",
+    "version": "2.7.7",
+    "commit": "6f5539d1c0cfda50be417ef34696cda2426ed552",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "bd3c5a501e95813c8fef795c6fd1e6d3bc12f9326b50012a0b2e22ce2008efbe"
+  },
   "mcpcli/3.0.0": {
     "repository": "Hexalith.McpCli",
     "version": "3.0.0",
