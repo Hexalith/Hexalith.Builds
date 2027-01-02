@@ -14,7 +14,13 @@ Python 3.12 or later supplies the stdlib-only runtime. Install Git 2.31 or
 later, Node 24 or later and npm; solution-bearing modules also need the SDK selected by their own
 `global.json` on `PATH`. The command neither installs an SDK nor changes SDK
 selection. The guard installs its locked, signature-checked npm tools into a
-disposable directory. It needs network access to npm and anonymous HTTPS access
+user-private verified cache directory (keyed by lockfile SHA-256 and
+integrity-checked file by file on reuse; pass `--no-tool-cache` or set
+`HEXALITH_CHECK_NO_TOOL_CACHE=1` to force a fresh disposable install, and
+`HEXALITH_GUARD_TOOL_CACHE` to select the cache root). When `origin/main..HEAD`
+is empty and the checkout has no `.github/actions/*/action.{yml,yaml}` files,
+the guard skips npm tool installation altogether. It needs network access to
+npm (on cache miss) and anonymous HTTPS access
 to the fixed Hexalith.CiCd and Hexalith.Builds remotes. Proxy environment
 variables and Git or npm proxy configuration are not applied, so these
 connections must be direct. The module must already
@@ -59,9 +65,13 @@ commit messages. CI also lints a pull request's title, which has no local
 equivalent. After a successful guard and the configured documentation check,
 the shared executor restores once,
 builds once in Release package mode, then evaluates solution membership and
-`IsTestProject` with the module's SDK. The shared classification chooses unit
-projects and the shared unit executor completes every test inside a failing
-project before returning its exit status; later projects do not run.
+`IsTestProject` in parallel with the module's SDK (caching evaluated properties
+within the run). The shared classification chooses unit
+projects and runs independent unit test projects concurrently with buffered
+output (completing every test inside a failing project and reporting the
+earliest failing project's exit status deterministically; pass
+`--sequential-tests` or set `HEXALITH_CHECK_SEQUENTIAL_TESTS=1` for CI's
+strict sequential fail-fast order, or `--max-workers N` to bound concurrency).
 The optional README sample check runs after successful units.
 `solution: "none"` needs no SDK and ends after the guard and documentation check.
 Hooks, integration tests

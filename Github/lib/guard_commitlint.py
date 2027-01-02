@@ -73,13 +73,22 @@ def message(git, sha):
         raise ExpectedStateError(sha + ": undecodable commit message") from error
 
 
-def lint(git, tools, *, event_name, event, frozen_head, commit_range=None):
-    commits, title = select(git, event_name=event_name, event=event,
-                           frozen_head=frozen_head, commit_range=commit_range)
-    for sha in commits:
-        tools.lint_message(message(git, sha), "commit " + sha)
+def lint(git, tools, *, event_name, event, frozen_head, commit_range=None, selection=None):
+    if selection is None:
+        commits, title = select(git, event_name=event_name, event=event,
+                                frozen_head=frozen_head, commit_range=commit_range)
+    else:
+        commits, title = selection
+    items = [(message(git, sha), "commit " + sha) for sha in commits]
     if title is not None:
-        tools.lint_message(title, "pull request title")
+        items.append((title, "pull request title"))
+    if not items:
+        return
+    if hasattr(tools, "lint_messages"):
+        tools.lint_messages(items)
+    else:
+        for text, identity in items:
+            tools.lint_message(text, identity)
 
 
 def load_event(path):

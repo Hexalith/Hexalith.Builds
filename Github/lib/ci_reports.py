@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import threading
 import xml.etree.ElementTree as ET
 
 from ci_config import COVERLET_FILTERS, ConfigError, validate_coverlet, _read_json
@@ -110,7 +111,7 @@ def validate_trx(path: Path, *, success: bool) -> None:
         raise ReportError(f"invalid or empty required TRX {path}: {error}") from error
 
 
-def validate_cobertura(path: Path) -> None:
+def validate_cobertura(path: Path) -> ET.Element:
     document = report_xml(path)
     lines = document.findall(".//class/lines/line")
     if document.tag != "coverage" or not lines:
@@ -121,6 +122,7 @@ def validate_cobertura(path: Path) -> None:
                 raise ValueError("invalid line number or hits")
     except (ValueError, KeyError) as error:
         raise ReportError(f"invalid Cobertura line data {path}: {error}") from error
+    return document
 
 
 class ReportSession:
@@ -130,6 +132,7 @@ class ReportSession:
         self.root = root.resolve()
         self.stage = stage
         self.policy = policy
+        self._lock = threading.Lock()
         validate_coverlet(policy.get("coverage", {}))
         validate_coverage_sources(root, policy.get("coverage", {}))
         self.index = index_path(root, stage)
@@ -204,12 +207,15 @@ class ReportSession:
                 relative = path.relative_to(self.root).as_posix()
                 paths.append(relative)
                 digests[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
-        self.document["results"].append({"project": project, "framework": framework, "paths": paths, "sha256": digests})
-        self.write()
+        with self._lock:
+            self.document["results"].append({"project": project, "framework": framework, "paths": paths, "sha256": digests})
+            self.write()
 
     def finish(self) -> None:
-        self.document["complete"] = True
-        self.write()
+        with self._lock:
+            self.document["results"].sort(key=lambda item: (item["project"], item["framework"]))
+            self.document["complete"] = True
+            self.write()
 
 
 def stage_manifest(root: Path, stage: str, policy: dict) -> dict:
@@ -304,8 +310,8 @@ def coverage_summary(root: Path, paths: list[Path], policy: dict, *, enforce: bo
     scopes = policy.get("lineScope", [])
     branch_targets = policy.get("branchTargets", [])
     for path in paths:
-        validate_cobertura(path)
-        for element in report_xml(path).findall(".//class"):
+        document = validate_cobertura(path)
+        for element in document.findall(".//class"):
             filename = normalized_filename(root, element.get("filename", ""), policy)
             if not filename:
                 raise ReportError(f"Cobertura class has no filename: {path}")

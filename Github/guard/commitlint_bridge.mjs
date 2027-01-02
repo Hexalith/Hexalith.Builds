@@ -2,6 +2,12 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+let precomputedPolicy = null;
+
+export function setPrecomputedPolicy(map) {
+  precomputedPolicy = map;
+}
+
 function allowed(input, ...args) {
   const result = spawnSync(process.env.HEXALITH_GUARD_PYTHON || 'python3',
     ['-I', fileURLToPath(new URL('../lib/commit_policy.py', import.meta.url)), ...args],
@@ -12,18 +18,33 @@ function allowed(input, ...args) {
   return result.stdout.trim() === 'true';
 }
 
+function lookupPrecomputed(parsed, field) {
+  if (!precomputedPolicy) return undefined;
+  const key = JSON.stringify([parsed.raw ?? '', parsed.header ?? '']);
+  const entry = precomputedPolicy.get(key);
+  return entry ? entry[field] : undefined;
+}
+
 export function policy(preset, parserPreset) {
   return {
     ...preset,
     parserPreset,
     defaultIgnores: false,
     plugins: [{ rules: {
-      'no-skip-ci': (parsed) => [
-        allowed(parsed.raw), 'GitHub workflow skip markers and skip-checks trailers are forbidden',
-      ],
-      'no-planning-id': (parsed) => [
-        allowed(parsed.header, '--header'), 'Remove planning identifiers from the scope and subject',
-      ],
+      'no-skip-ci': (parsed) => {
+        const cached = lookupPrecomputed(parsed, 'raw');
+        return [
+          cached !== undefined ? cached : allowed(parsed.raw),
+          'GitHub workflow skip markers and skip-checks trailers are forbidden',
+        ];
+      },
+      'no-planning-id': (parsed) => {
+        const cached = lookupPrecomputed(parsed, 'header');
+        return [
+          cached !== undefined ? cached : allowed(parsed.header, '--header'),
+          'Remove planning identifiers from the scope and subject',
+        ];
+      },
     } }],
     rules: {
       ...preset.rules,

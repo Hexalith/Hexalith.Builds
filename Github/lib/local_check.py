@@ -7,6 +7,8 @@ This command never fetches into, initializes or retargets any caller checkout.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 import re
 import sys
@@ -17,6 +19,7 @@ import ci_pipeline
 from ci_config import ConfigError, load_config
 import expected_state as state
 import guard
+import guard_tools
 
 
 BUILDS_PATH = "references/Hexalith.Builds"
@@ -76,14 +79,23 @@ def require_clean(git: state.Git, label: str) -> None:
                                         "disable them before checking")
     # Ignore submodule working trees here: required direct checkouts are checked
     # separately, and unselected dependencies need not be initialized or clean.
-    staged = git.run("diff", "--cached", "--name-only", "-z", "--no-ext-diff", "--no-textconv",
-                     "--ignore-submodules=none", "HEAD", "--")
-    # Without rename records every porcelain entry is "XY path".
-    dirty = git.run("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
-                    "--ignore-submodules=all")
-    # Git status intentionally hides these entries. Missing sparse sources or
-    # assume-unchanged files cannot establish that disk content matches HEAD.
-    hidden = [entry[2:] for entry in git.run("ls-files", "-v", "-z").split(b"\0")
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        staged_future = pool.submit(
+            git.run, "diff", "--cached", "--name-only", "-z", "--no-ext-diff", "--no-textconv",
+            "--ignore-submodules=none", "HEAD", "--",
+        )
+        # Without rename records every porcelain entry is "XY path".
+        dirty_future = pool.submit(
+            git.run, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
+            "--ignore-submodules=all",
+        )
+        # Git status intentionally hides these entries. Missing sparse sources or
+        # assume-unchanged files cannot establish that disk content matches HEAD.
+        ls_future = pool.submit(git.run, "ls-files", "-v", "-z")
+        staged = staged_future.result()
+        dirty = dirty_future.result()
+        hidden_raw = ls_future.result()
+    hidden = [entry[2:] for entry in hidden_raw.split(b"\0")
               if entry and (entry[:1] == b"S" or entry[:1].islower())]
     paths = [path.decode("utf-8", "backslashreplace") for path in dict.fromkeys(
         (*staged.split(b"\0"), *(entry[3:] for entry in dirty.split(b"\0")), *hidden)) if path]
@@ -123,15 +135,25 @@ def revalidate(git: state.Git, head: str, snapshot, paths: tuple[str, ...], tag:
     """Refuse changes made while the guard or product tools were running."""
     if commit(git, "HEAD", "module HEAD") != head:
         raise ci_pipeline.PipelineError("module HEAD changed during the local check; rerun on the intended committed inputs")
-    require_clean(git, "module")
-    for path in paths:
+
+    def check_path(path: str) -> None:
         child = checkout(git, snapshot, path)
         require_clean(child, path)
         if path == BUILDS_PATH and commit(child, "refs/tags/" + tag, "Builds tag " + tag) != snapshot.items[path].oid:
             raise state.ExpectedStateError("Builds tag " + tag + " changed during the local check; restore the intended pin and rerun")
 
+    workers = max(1, min(len(paths) + 1, 8))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        module_future = pool.submit(require_clean, git, "module")
+        path_futures = [pool.submit(check_path, path) for path in paths]
+        module_future.result()
+        for future in path_futures:
+            future.result()
 
-def run(workspace: Path, *, transport=None, tool_factory=guard.Tools) -> None:
+
+def run(workspace: Path, *, transport=None, tool_factory=None,
+        use_tool_cache: bool = True, parallel_tests: bool = True,
+        max_workers: int | None = None) -> None:
     """Freeze module identities, validate inputs, then reuse the shared stages."""
     initial = git_at(workspace)
     top = initial.run("rev-parse", "--show-toplevel", check=False).decode().removesuffix("\n")
@@ -148,8 +170,11 @@ def run(workspace: Path, *, transport=None, tool_factory=guard.Tools) -> None:
         raise ci_pipeline.PipelineError("Builds itself is checked by its own CI; the local command requires a module origin")
     # Identity failures precede JSON parsing and SDK metadata/commands.
     builds = checkout(git, snapshot, BUILDS_PATH)
-    require_clean(git, "module")
-    require_clean(builds, BUILDS_PATH)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        mod_clean = pool.submit(require_clean, git, "module")
+        builds_clean = pool.submit(require_clean, builds, BUILDS_PATH)
+        mod_clean.result()
+        builds_clean.result()
     document = load_config(git.root / ".github/hexalith-ci.json", repository=repository)
     tag = document["buildsTag"]
     tagged = commit(builds, "refs/tags/" + tag, "Builds tag " + tag + "; fetch this exact tag before checking")
@@ -158,25 +183,35 @@ def run(workspace: Path, *, transport=None, tool_factory=guard.Tools) -> None:
                                        + ", different from the committed gitlink " + snapshot.items[BUILDS_PATH].oid)
     paths = tuple(dict.fromkeys((BUILDS_PATH, *document["submodules"])))
     require_declarations(git, head, paths)
-    for path in paths:
-        if path != BUILDS_PATH:
+    extra_paths = tuple(path for path in paths if path != BUILDS_PATH)
+    if len(extra_paths) > 1:
+        with ThreadPoolExecutor(max_workers=min(len(extra_paths), 8)) as pool:
+            futures = [pool.submit(lambda p=path: require_clean(checkout(git, snapshot, p), p)) for path in extra_paths]
+            for future in futures:
+                future.result()
+    else:
+        for path in extra_paths:
             require_clean(checkout(git, snapshot, path), path)
     base = commit(git, "refs/remotes/origin/main", "origin/main; fetch the base before checking")
     if git.run("rev-parse", "--is-shallow-repository").strip() != b"false":
         raise ci_pipeline.PipelineError("module history is shallow; fetch --unshallow origin with complete history "
                                         "before checking origin/main..HEAD")
+    effective_factory = (tool_factory if tool_factory is not None
+                         else guard_tools.local_tool_factory(module_root=git.root, use_cache=use_tool_cache))
     comparison = guard.run(git.root, repository=repository, ref=head, commit_range=(base, head),
-                           emit=lambda values: None, transport=transport, tool_factory=tool_factory)
+                           emit=lambda values: None, transport=transport, tool_factory=effective_factory,
+                           actual_snapshot=snapshot)
     revalidate(git, head, snapshot, paths, tag)
     prepared = ci_pipeline.prepare_config(git.root, repository=repository)
     ci_pipeline.check_documentation(prepared, repository)
     if not (prepared.document.get("moduleManifest") or prepared.document.get("publishedBuilds")):
         ci_pipeline.restore_and_build(prepared)
         revalidate(git, head, snapshot, paths, tag)
-        ci_pipeline.run_unit_tests(prepared, repository=repository)
+        ci_pipeline.run_unit_tests(prepared, repository=repository, parallel=parallel_tests, max_workers=max_workers)
         revalidate(git, head, snapshot, paths, tag)
-        ci_pipeline.run_readme_samples(prepared)
-        revalidate(git, head, snapshot, paths, tag)
+        if prepared.solution != "none" and prepared.document.get("readmeSamples"):
+            ci_pipeline.run_readme_samples(prepared)
+            revalidate(git, head, snapshot, paths, tag)
         return
     from module_preparation import accepted_authority, applied, prepare_environment
     with tempfile.TemporaryDirectory(prefix="hexalith-local-preparation-") as temporary:
@@ -186,19 +221,31 @@ def run(workspace: Path, *, transport=None, tool_factory=guard.Tools) -> None:
         with applied(prepared, authority, environment):
             ci_pipeline.restore_and_build(prepared)
             revalidate(git, head, snapshot, paths, tag)
-            ci_pipeline.run_unit_tests(prepared, repository=repository)
+            ci_pipeline.run_unit_tests(prepared, repository=repository, parallel=parallel_tests, max_workers=max_workers)
             revalidate(git, head, snapshot, paths, tag)
-            ci_pipeline.run_readme_samples(prepared)
-            revalidate(git, head, snapshot, paths, tag)
+            if prepared.solution != "none" and prepared.document.get("readmeSamples"):
+                ci_pipeline.run_readme_samples(prepared)
+                revalidate(git, head, snapshot, paths, tag)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument("--sequential-tests", action="store_true",
+                        help="Run unit test projects sequentially (stop before later projects on failure).")
+    parser.add_argument("--no-tool-cache", action="store_true",
+                        help="Reinstall guard npm tools into a fresh disposable directory instead of reusing the verified local cache.")
+    parser.add_argument("--max-workers", type=int, default=None,
+                        help="Maximum concurrent unit test projects when parallel test execution is active.")
+    args = parser.parse_args()
+    if args.max_workers is not None and args.max_workers < 1:
+        parser.error("--max-workers must be at least 1")
+    sequential_env = os.environ.get("HEXALITH_CHECK_SEQUENTIAL_TESTS", "").strip().lower() in {"1", "true", "yes"}
     try:
         if sys.version_info < (3, 12):
             raise ci_pipeline.PipelineError("Python 3.12 or later is required")
-        run(Path.cwd())
+        run(Path.cwd(), use_tool_cache=not args.no_tool_cache,
+            parallel_tests=not (args.sequential_tests or sequential_env),
+            max_workers=args.max_workers)
         return 0
     except (ConfigError, state.ExpectedStateError, state.perimeter.PerimeterError, OSError, UnicodeError) as error:
         print(state.escaped(error) if isinstance(error, (OSError, UnicodeError)) else str(error), file=sys.stderr)

@@ -26,6 +26,16 @@ FORBIDDEN = {
 }
 NUGET_SECTIONS = {"auditsources", "packagesources", "packagesourcemapping", "trustedsigners"}
 PROJECT_SUFFIXES = (".csproj", ".fsproj", ".vbproj", ".proj", ".props", ".targets")
+_ASCII_WHITESPACE = b" \t\r\n\x0b\x0c"
+
+
+def _may_be_xml(data: bytes) -> bool:
+    """Lossless prefilter: XML roots/prologs cannot begin with a non-'<' ASCII byte."""
+    stripped = data.lstrip(_ASCII_WHITESPACE)
+    if not stripped:
+        return False
+    first = stripped[0]
+    return first == 0x3C or first == 0x00 or first >= 0x80
 
 
 def _local(name: str) -> str:
@@ -114,6 +124,8 @@ def _xml_probe(data: bytes) -> tuple[str, set[str]]:
 
 
 def _xml(data: bytes, *, canonical: bool) -> list[str]:
+    if not canonical and not _may_be_xml(data):
+        return []
     try:
         # Expat supports XML's UTF-8/16 byte inputs directly. UTF-32 BOMs
         # identify a safe explicit decoder before the same stdlib XML parser.
@@ -177,17 +189,44 @@ def _response(data: bytes) -> list[str]:
 
 def lint(snapshot) -> None:
     """Inspect only the supplied module/sample snapshot, never its workspace."""
-    findings = []
+    findings_by_path: list[tuple[str, str]] = []
+    by_oid: dict[str, list[tuple[str, bool, bool]]] = {}
     for path, item in sorted(snapshot.items.items()):
         lower = path.lower()
         response = lower.endswith(".rsp")
         canonical = lower.rsplit("/", 1)[-1] == "nuget.config"
         if item.mode not in REGULAR:
             if response or canonical or lower.endswith(PROJECT_SUFFIXES):
-                findings.append(path + ": audit-lint selected input must be a regular committed blob")
+                findings_by_path.append((path, path + ": audit-lint selected input must be a regular committed blob"))
             continue
-        data = snapshot.read(path)
-        rules = _response(data) if response else _xml(data, canonical=canonical)
-        findings.extend(path + ": " + rule for rule in rules)
-    if findings:
-        raise ExpectedStateError(*findings)
+        by_oid.setdefault(item.oid, []).append((path, response, canonical))
+
+    def inspect_blob(oid: str, data: bytes) -> None:
+        results: dict[tuple[bool, bool], list[str]] = {}
+        for path, response, canonical in by_oid[oid]:
+            key = (response, canonical)
+            rules = results.get(key)
+            if rules is None:
+                rules = _response(data) if response else _xml(data, canonical=canonical)
+                results[key] = rules
+            for rule in rules:
+                findings_by_path.append((path, path + ": " + rule))
+
+    cached = getattr(snapshot, "_blobs", {})
+    missing: list[str] = []
+    for oid in by_oid:
+        if oid in cached:
+            inspect_blob(oid, cached[oid])
+        else:
+            missing.append(oid)
+    if missing:
+        git = getattr(snapshot, "git", None)
+        if git is not None and hasattr(git, "iter_blobs"):
+            for oid, data in git.iter_blobs(missing):
+                inspect_blob(oid, data)
+        else:
+            for oid in missing:
+                inspect_blob(oid, snapshot.read(by_oid[oid][0][0]))
+    if findings_by_path:
+        findings_by_path.sort(key=lambda entry: entry[0])
+        raise ExpectedStateError(*(message for _, message in findings_by_path))

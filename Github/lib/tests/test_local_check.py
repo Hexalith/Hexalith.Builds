@@ -100,12 +100,12 @@ class LocalCheckTests(unittest.TestCase):
         self.installations.append(Path(directory))
         return FixtureTools(self.calls)
 
-    def run_check(self):
+    def run_check(self, **kwargs):
         with patch.dict(os.environ, self.environment, clear=True):
-            local.run(self.module.root, transport=self.transport, tool_factory=self.tools)
+            local.run(self.module.root, transport=self.transport, tool_factory=self.tools, **kwargs)
 
-    def invoke(self, **environment):
-        return subprocess.run([sys.executable, "-I", "-S", str(self.builds_path / "check.py")],
+    def invoke(self, *args, **environment):
+        return subprocess.run([sys.executable, "-I", "-S", str(self.builds_path / "check.py"), *args],
                               cwd=self.module.root, env=dict(self.environment, **environment),
                               text=True, capture_output=True, check=False)
 
@@ -243,8 +243,10 @@ else:
         self.assertEqual(before, self.unchanged())
         self.assertEqual("unchanged\n", output.read_text())
         self.assertEqual([], self.commands())
+        self.assertTrue(self.transport.calls)
         self.assertFalse(any(call[0] == "commitlint" for call in self.calls))
-        self.assertEqual(1, len(self.installations))
+        # Empty commit range with no custom actions skips npm tool installation.
+        self.assertEqual(0, len(self.installations))
 
     def test_cli_success_and_product_failure_run_real_guard_and_preserve_status(self):
         for failure in (None, "test/A.Tests.csproj"):
@@ -258,15 +260,15 @@ else:
             self.module.commit()
             before = self.unchanged()
             result = self.invoke(GITHUB_EVENT_PATH="/missing", CI_REPOSITORY="untrusted/context")
-            with self.subTest(failure=failure):
+            with self.subTest(failure=failure, mode="parallel"):
                 self.assertEqual(23 if failure else 0, result.returncode, result.stdout + result.stderr)
                 self.assertIn("guard policy passed", result.stdout)
                 self.assertEqual(["restore", "build"], [args[0] for args in self.commands()[:2]])
-                expected = ["test/A.Tests.csproj"] + ([] if failure else ["test/Z.Tests.csproj"])
-                self.assertEqual(expected, [args[1] for args in self.commands() if args[0] == "test"])
+                self.assertCountEqual(["test/A.Tests.csproj", "test/Z.Tests.csproj"],
+                                      [args[1] for args in self.commands() if args[0] == "test"])
                 completed = (self.module.root / "tests-completed").read_text().splitlines()
-                self.assertEqual([project + suffix for project in expected
-                                  for suffix in (":failing-test-completed", ":passing-test-completed")], completed)
+                self.assertCountEqual([project + suffix for project in ("test/A.Tests.csproj", "test/Z.Tests.csproj")
+                                       for suffix in (":failing-test-completed", ":passing-test-completed")], completed)
                 self.assertEqual(before, self.unchanged())
                 calls = [json.loads(line) for line in self.ledger.read_text().splitlines()]
                 self.assertEqual([["ci", "--ignore-scripts"], ["audit", "signatures"]],
@@ -276,6 +278,16 @@ else:
                 self.assertTrue(any("https://github.com/Hexalith/Hexalith.CiCd.git" in call["args"] for call in calls))
                 self.assertTrue(any("https://github.com/Hexalith/Hexalith.Builds.git" in call["args"] for call in calls))
                 self.assertFalse(list(self.builds_path.rglob("*.pyc")))
+            if failure:
+                for name in ("commands.jsonl", "tests-completed", "build-completed"):
+                    (self.module.root / name).unlink(missing_ok=True)
+                self.ledger.unlink(missing_ok=True)
+                result_seq = self.invoke("--sequential-tests", GITHUB_EVENT_PATH="/missing", CI_REPOSITORY="untrusted/context")
+                with self.subTest(failure=failure, mode="sequential"):
+                    self.assertEqual(23, result_seq.returncode, result_seq.stdout + result_seq.stderr)
+                    self.assertEqual(["test/A.Tests.csproj"], [args[1] for args in self.commands() if args[0] == "test"])
+                    self.assertEqual(["test/A.Tests.csproj:failing-test-completed", "test/A.Tests.csproj:passing-test-completed"],
+                                     (self.module.root / "tests-completed").read_text().splitlines())
 
     def test_cli_none_success_uses_real_guard_without_sdk(self):
         self.cli_controls()
@@ -386,9 +398,12 @@ else:
         before = self.unchanged()
         self.run_check()
         self.assertEqual(before, self.unchanged())
-        self.assertEqual(1, len(self.installations))
+        self.assertTrue(self.transport.calls)
+        self.assertEqual(0, len(self.installations))
 
     def test_guard_time_source_edit_refuses_product_stages_and_preserves_caller_edit(self):
+        self.module.write("pending-change", "ahead of origin/main")
+        self.module.commit()
         path = self.module.root / ".gitignore"
         changed = path.read_bytes() + b"caller edit\n"
         original = self.tools
@@ -404,6 +419,8 @@ else:
         self.assertEqual([], self.commands())
 
     def test_guard_time_head_change_refuses_product_stages_without_reverting_caller(self):
+        self.module.write("pending-change", "ahead of origin/main")
+        self.module.commit()
         original = self.tools
         changed = []
 
@@ -420,6 +437,8 @@ else:
         self.assertEqual([], self.commands())
 
     def test_guard_time_builds_pin_change_refuses_product_stages_without_retargeting(self):
+        self.module.write("pending-change", "ahead of origin/main")
+        self.module.commit()
         self.source.write("new", "next Builds revision")
         tip = self.source.commit()
         self.module.command("-C", str(self.builds_path), "fetch", "-q", "origin")
@@ -538,8 +557,8 @@ else:
         commands = self.commands()
         self.assertEqual(["restore", "build"], [command[0] for command in commands[:2]])
         self.assertEqual(1, sum(command[0] == "restore" for command in commands))
-        self.assertEqual(["test/A.Tests.csproj", "test/Z.Tests.csproj"],
-                         [command[1] for command in commands if command[0] == "test"])
+        self.assertCountEqual(["test/A.Tests.csproj", "test/Z.Tests.csproj"],
+                              [command[1] for command in commands if command[0] == "test"])
         for command in commands:
             if command[0] != "sln":
                 for flag in (*EXPECTED_PROPERTIES, *EXPECTED_ENGINE_FLAGS):
@@ -550,11 +569,18 @@ else:
         self.build_fixture(fail_project="test/A.Tests.csproj")
         before = self.unchanged()
         with self.assertRaises(ci_pipeline.PipelineError) as raised:
-            self.run_check()
+            self.run_check(parallel_tests=False)
         self.assertEqual(23, raised.exception.returncode)
         self.assertEqual(["test/A.Tests.csproj:failing-test-completed", "test/A.Tests.csproj:passing-test-completed"],
                          (self.module.root / "tests-completed").read_text().splitlines())
         self.assertEqual(before, self.unchanged())
+        # Default parallel mode still preserves the earliest failing project's status.
+        (self.module.root / "tests-completed").unlink()
+        with self.assertRaises(ci_pipeline.PipelineError) as raised:
+            self.run_check()
+        self.assertEqual(23, raised.exception.returncode)
+        self.assertIn("test/A.Tests.csproj:failing-test-completed", (self.module.root / "tests-completed").read_text().splitlines())
+        self.assertIn("test/A.Tests.csproj:passing-test-completed", (self.module.root / "tests-completed").read_text().splitlines())
 
     def test_local_check_uses_identical_count_and_skip_policy_and_failure_order(self):
         self.build_fixture(xunit=True, skipped=True)
@@ -565,7 +591,7 @@ else:
         self.record()
         before = self.unchanged()
         with self.assertRaises(ci_pipeline.PipelineError) as raised:
-            self.run_check()
+            self.run_check(parallel_tests=False)
         self.assertEqual(25, raised.exception.returncode)
         tests = [command for command in self.commands() if command[0] == "test"]
         self.assertEqual(1, len(tests))
@@ -588,10 +614,11 @@ else:
         self.run_check()
         self.assertEqual(before, self.unchanged())
         tests = [command for command in self.commands() if command[0] == "test"]
-        self.assertEqual(["test/A.Tests.csproj", "test/Z.Tests.csproj"], [command[2] for command in tests])
+        by_project = {command[2]: command for command in tests}
+        self.assertEqual({"test/A.Tests.csproj", "test/Z.Tests.csproj"}, set(by_project))
         self.assertTrue(all("--report-xunit-trx" in command for command in tests))
-        self.assertIn("--coverage", tests[0])
-        self.assertNotIn("--coverage", tests[1])
+        self.assertIn("--coverage", by_project["test/A.Tests.csproj"])
+        self.assertNotIn("--coverage", by_project["test/Z.Tests.csproj"])
         self.assertFalse((self.module.root / "TestResults/shared-ci/integration.json").exists())
 
     def test_local_missing_required_report_fails_at_the_same_project_as_ci(self):
@@ -600,9 +627,13 @@ else:
         self.document["tests"]["reports"] = {"trx": True}
         self.record()
         with self.assertRaisesRegex(ci_pipeline.ci_reports.ReportError, "missing required"):
-            self.run_check()
+            self.run_check(parallel_tests=False)
         tests = [command for command in self.commands() if command[0] == "test"]
         self.assertEqual(["test/A.Tests.csproj"], [command[1] for command in tests])
+        # Parallel mode also fails closed with ReportError on missing reports.
+        (self.module.root / "commands.jsonl").unlink()
+        with self.assertRaisesRegex(ci_pipeline.ci_reports.ReportError, "missing required"):
+            self.run_check()
 
     def test_guard_and_build_failures_stop_successors(self):
         self.build_fixture(failure="build")
@@ -759,7 +790,8 @@ else:
         with patch.dict(os.environ, self.environment, clear=True):
             local.run(self.module.root / ".github", transport=self.transport, tool_factory=self.tools)
         self.assertEqual(before, self.unchanged())
-        self.assertEqual(1, len(self.installations))
+        self.assertTrue(self.transport.calls)
+        self.assertEqual(0, len(self.installations))
 
     def test_outside_work_tree_refuses_without_guard_ownership_message(self):
         outside = self.root / "outside"
@@ -933,6 +965,29 @@ else:
         self.run_check()
         self.assertEqual(before, self.unchanged())
         self.assertTrue((self.module.root / "src/bin/Release/net11.0/Library.dll").is_file())
+
+    def test_no_readme_samples_skips_duplicate_post_unit_revalidation(self):
+        self.build_fixture()
+        calls = []
+        original = local.revalidate
+
+        def count(*args, **kwargs):
+            calls.append(args)
+            return original(*args, **kwargs)
+
+        with patch.object(local, "revalidate", side_effect=count):
+            self.run_check()
+        # Once after guard, once after build, once after unit tests (no extra no-op sample revalidation).
+        self.assertEqual(3, len(calls))
+
+    def test_cli_sequential_env_and_max_workers_validation(self):
+        self.build_fixture(fail_project="test/A.Tests.csproj")
+        self.cli_controls()
+        result = self.invoke(HEXALITH_CHECK_SEQUENTIAL_TESTS="1")
+        self.assertEqual(23, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(["test/A.Tests.csproj"], [args[1] for args in self.commands() if args[0] == "test"])
+        bad = self.invoke("--max-workers", "0")
+        self.assertEqual(2, bad.returncode)
 
 
 if __name__ == "__main__":

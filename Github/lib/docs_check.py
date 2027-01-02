@@ -97,16 +97,20 @@ class Checkout:
                         if self.action_path(path):
                             self.actions.add(path)
         # Cache only within this run. A second local run must see edits.
+        self.safe = lru_cache(maxsize=4096)(self.safe)
         self.read = lru_cache(maxsize=256)(self.read)
+        self.scanned = lru_cache(maxsize=256)(self.scanned)
         self.anchors = lru_cache(maxsize=256)(self.anchors)
 
     def safe(self, name):
         path = self.root
+        rel = ""
         for part in name.split("/"):
             if part in SKIP or part in ("", ".", "..") or "\\" in part or "\0" in part:
                 return False
-            path /= part
-            if path.is_symlink() or path.relative_to(self.root).as_posix() in self.gitlinks:
+            path = path / part
+            rel = part if not rel else f"{rel}/{part}"
+            if path.is_symlink() or rel in self.gitlinks:
                 return False
         return True
 
@@ -129,8 +133,12 @@ class Checkout:
             pass
         return None
 
+    def scanned(self, name):
+        text = self.read(name)
+        return tuple(md.scan_markdown(text)) if text is not None else ()
+
     def anchors(self, name):
-        return md.heading_slugs(self.read(name) or "")
+        return md.heading_slugs_from_items(self.scanned(name))
 
     def resolve(self, page, url):
         """Return a local destination, None for remote resources or raise for a broken link."""
@@ -200,9 +208,9 @@ class Checkout:
         if profile == "org":
             checked.update(community)
         for root in roots:
-            if (text := self.read(root)) is not None:
+            if self.read(root) is not None:
                 checked.add(root)
-                for _, url, image in md.extract_links(text):
+                for _, url, image in md.extract_links_from_items(self.scanned(root)):
                     if not image:
                         try:
                             dest = self.resolve(root, url)
@@ -251,9 +259,10 @@ class Checkout:
         return pins
 
 
-def structure(markdown):
+def structure(markdown, *, items=None):
     lines = markdown.splitlines()
-    visible = [item for item in md.scan_markdown(markdown) if isinstance(item, md.VisibleLine)]
+    scanned = md.scan_markdown(markdown) if items is None else items
+    visible = [item for item in scanned if isinstance(item, md.VisibleLine)]
     headings = [item.heading for item in visible if item.heading]
     if not headings or headings[0].level != 1 or not headings[0].title:
         yield 1, "D-README", "Start the README with one level-one title."
@@ -352,8 +361,9 @@ def prerequisites(tree):
                 yield path, number, "D-PREREQUISITES", "Use the pinned platform tooling for Aspire and Dapr versions."
 
 
-def check_links(tree, page, markdown, readme):
-    for line, url, image in md.extract_links(markdown):
+def check_links(tree, page, markdown, readme, *, items=None):
+    links = md.extract_links(markdown) if items is None else md.extract_links_from_items(items)
+    for line, url, image in links:
         try:
             parts = urlsplit(url)
             if readme and (image or not url.startswith("#")):
@@ -367,12 +377,13 @@ def check_links(tree, page, markdown, readme):
             yield line, "D-LINK", hint
 
 
-def inspect_page(tree, page, content, checked):
+def inspect_page(tree, page, content, checked, *, items=None):
     readme = page.endswith("README.md")
     pilot = page == "README.md" or page.startswith("src/libraries/")
     if readme and len(content.splitlines()) > 150:
         yield 151, "D-LENGTH", "Move detail into linked pages to stay within 150 lines.", pilot, ""
-    for item in md.scan_markdown(content):
+    scanned = tuple(md.scan_markdown(content)) if items is None else items
+    for item in scanned:
         if isinstance(item, md.FencedBlock):
             if not item.closed:
                 yield item.line, "D-RENDER", "Close the code fence.", False, ""
@@ -397,7 +408,7 @@ def inspect_page(tree, page, content, checked):
         for key, pattern in PLANNING_PATTERNS:
             for match in pattern.finditer(item.text):
                 yield item.line, "D-PLANNING", PLANNING_HINTS[key], checked and key in PROMOTED_PLANNING, match[0]
-    for line, rule, hint in check_links(tree, page, content, readme):
+    for line, rule, hint in check_links(tree, page, content, readme, items=scanned):
         yield line, rule, hint, False, ""
 
 
@@ -409,10 +420,11 @@ def inspect(tree, profile="module"):
             pilot = page == "README.md" or page.startswith("src/libraries/")
             yield page, 1, "D-README", "Supply a regular, readable UTF-8 page.", pilot, ""
             continue
-        for finding in inspect_page(tree, page, content, page in checked):
+        items = tree.scanned(page)
+        for finding in inspect_page(tree, page, content, page in checked, items=items):
             yield page, *finding
         if page == "README.md" and profile != "org":
-            for finding in structure(content):
+            for finding in structure(content, items=items):
                 yield page, *finding, False, ""
     if profile != "org":
         if tree.read(".github/README.md") is not None:

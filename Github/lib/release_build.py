@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -144,9 +145,10 @@ def discover_projects(prepared: PreparedConfig, flags: list[str], *, memories=Fa
     container_property = "EnableContainer" if memories else "HexalithPublishContainer"
     properties = (*PROPERTIES, "EnableContainer") if memories else PROPERTIES
     compatibility = {case["project"] for case in prepared.document.get("buildProjects", [])}
-    for path in solution_projects(prepared.root, prepared.document["solution"]):
-        if path in compatibility:
-            continue
+    paths = [path for path in solution_projects(prepared.root, prepared.document["solution"])
+             if path not in compatibility]
+
+    def evaluate_one(path: str) -> Project:
         outer = evaluated_properties(prepared.root, path, properties=properties, flags=flags)
         frameworks = target_frameworks(outer)
         if outer["IsCrossTargetingBuild"].lower() == "true" and not frameworks:
@@ -166,13 +168,13 @@ def discover_projects(prepared: PreparedConfig, flags: list[str], *, memories=Fa
         if len(policies) != 1:
             raise PipelineError(f"{path}: published package verification differs across target frameworks")
         verify_published = policies.pop()
-        packable, package, test, container, name = identities[0]
+        packable, package, test, container, _ = identities[0]
         if verify_published and (not packable or test):
             raise PipelineError(f"{path}: published package verification requires a real packable non-test project")
         package = package if packable else ""
         enabled_container = container and not test
         name = ""
-        if package and (not PACKAGE_ID.fullmatch(package) or package.casefold() in packages):
+        if package and not PACKAGE_ID.fullmatch(package):
             raise PipelineError(f"{path}: invalid or duplicate package identity")
         if enabled_container and len(values) != 1:
             raise PipelineError(f"{path}: container requires one evaluated target framework")
@@ -182,7 +184,7 @@ def discover_projects(prepared: PreparedConfig, flags: list[str], *, memories=Fa
             effective = evaluated_properties(prepared.root, path, framework=values[0]["TargetFramework"],
                 properties=properties, flags=flags, targets=("ComputeContainerConfig",))
             name = effective["ContainerRepository"]
-            if not CONTAINER_NAME.fullmatch(name) or name in containers:
+            if not CONTAINER_NAME.fullmatch(name):
                 raise PipelineError(f"{path}: invalid or duplicate container identity")
             rids = ("linux-x64", "linux-arm64") if memories else runtime_ids(effective)
         else:
@@ -192,11 +194,27 @@ def discover_projects(prepared: PreparedConfig, flags: list[str], *, memories=Fa
             for rid in value[property_name].split(";") if rid.strip())]))
         if any(not re.fullmatch(r"[A-Za-z0-9_.-]+", rid) for rid in restore_rids):
             raise PipelineError(f"{path}: invalid restore runtime metadata")
-        if package:
-            packages.add(package.casefold())
-        if name:
-            containers.add(name)
-        result.append(Project(path, package, name, values[0]["TargetFramework"] if name else "", rids, restore_rids, verify_published))
+        return Project(path, package, name, values[0]["TargetFramework"] if name else "", rids, restore_rids, verify_published)
+
+    if len(paths) > 1:
+        workers = max(1, min(len(paths), os.cpu_count() or 4, 16))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(evaluate_one, path) for path in paths]
+            evaluated = [future.result() for future in futures]
+    else:
+        evaluated = [evaluate_one(path) for path in paths]
+
+    for project in evaluated:
+        if project.package:
+            folded = project.package.casefold()
+            if folded in packages:
+                raise PipelineError(f"{project.path}: invalid or duplicate package identity")
+            packages.add(folded)
+        if project.container:
+            if project.container in containers:
+                raise PipelineError(f"{project.path}: invalid or duplicate container identity")
+            containers.add(project.container)
+        result.append(project)
     return tuple(result)
 
 

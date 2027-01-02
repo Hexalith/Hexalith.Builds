@@ -131,14 +131,19 @@ def scan_markdown(markdown: str) -> Iterator[VisibleLine | FencedBlock]:
         yield VisibleLine(lineno, visible, sections, heading, raw_pre)
 
 
-def visible_lines(markdown: str) -> Iterator[str]:
+def visible_lines_from_items(items) -> Iterator[str]:
     """Keep original line numbers while hiding comments, pre blocks and fences."""
-    for item in scan_markdown(markdown):
+    for item in items:
         if isinstance(item, FencedBlock):
             for _ in range(item.line, item.end_line + 1):
                 yield ""
         else:
             yield item.text
+
+
+def visible_lines(markdown: str) -> Iterator[str]:
+    """Keep original line numbers while hiding comments, pre blocks and fences."""
+    yield from visible_lines_from_items(scan_markdown(markdown))
 
 
 MARKDOWN_LINK_RE = re.compile(r"(?<![\\])(!?)\[([^\[\]\n]*(?:\[[^\[\]\n]*\][^\[\]\n]*)*)\]\(([^)\n]+)\)")
@@ -184,9 +189,9 @@ def clean_link_destination(raw: str) -> str:
     return decode_entities(parts[0]) if parts else ""
 
 
-def extract_links(markdown: str):
-    """Yield (line_no, raw_url, is_image) from visible Markdown outside code blocks."""
-    lines = list(visible_lines(markdown))
+def extract_links_from_items(items):
+    """Yield (line_no, raw_url, is_image) from pre-scanned Markdown items."""
+    lines = list(visible_lines_from_items(items))
     image_refs = {(match[2] or match[1]).casefold() for text in lines
                   for match in re.finditer(r"(?<![\\])!\[([^\]]*)\]\[([^\]]*)\]", strip_inline_code(text))}
     for lineno, line in enumerate(lines, 1):
@@ -221,6 +226,11 @@ def extract_links(markdown: str):
                 yield lineno, target, name == "img"
 
 
+def extract_links(markdown: str):
+    """Yield (line_no, raw_url, is_image) from visible Markdown outside code blocks."""
+    yield from extract_links_from_items(scan_markdown(markdown))
+
+
 def slugify_heading(text: str) -> str:
     """Compute a GitHub-compatible heading slug."""
     cleaned = re.sub(r"<[^>]+>", "", text)
@@ -236,11 +246,11 @@ def slugify_heading(text: str) -> str:
     return cleaned.replace(" ", "-")
 
 
-def heading_slugs(markdown: str) -> set[str]:
-    """Return all GitHub heading slugs and explicit HTML anchors in Markdown."""
+def heading_slugs_from_items(items) -> set[str]:
+    """Return all GitHub heading slugs and explicit HTML anchors from scanned items."""
     slugs: set[str] = set()
     counts: dict[str, int] = {}
-    for item in scan_markdown(markdown):
+    for item in items:
         if isinstance(item, FencedBlock):
             continue
         for _, name, attrs in html_tags(item.text):
@@ -263,3 +273,8 @@ def heading_slugs(markdown: str) -> set[str]:
             counts[base] = index
             slugs.add(candidate)
     return slugs
+
+
+def heading_slugs(markdown: str) -> set[str]:
+    """Return all GitHub heading slugs and explicit HTML anchors in Markdown."""
+    return heading_slugs_from_items(scan_markdown(markdown))

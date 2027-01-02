@@ -9,6 +9,7 @@ All commands run with the module as cwd so its global.json controls the SDK.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import ctypes
 from dataclasses import dataclass
@@ -40,6 +41,48 @@ DEFAULT_TEST_PROJECT_TIMEOUT_SECONDS = 900.0
 README_TFM = "net11.0"
 SDK_VERSION = re.compile(r"11\.0\.[0-9]{3}")
 TEST_PROJECT_TIMEOUT_ENV = "HEXALITH_CI_TEST_PROJECT_TIMEOUT_SECONDS"
+_SUBREAPER_LOCK = threading.Lock()
+_SUBREAPER_COUNT = 0
+_SUBREAPER_PREVIOUS: int | None = None
+_ACTIVE_DIRECT_PIDS: set[int] = set()
+_OUTPUT_LOCK = threading.Lock()
+_XUNIT_CONFIG_LOCK = threading.Lock()
+
+
+def _evaluation_workers(count: int) -> int:
+    """Bound concurrent MSBuild evaluations without oversubscribing."""
+    return max(1, min(count, os.cpu_count() or 4, 16))
+
+
+class _EvaluationCache:
+    """Thread-safe per-run cache of evaluated MSBuild project properties."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._values: dict[tuple[Any, ...], dict[str, str]] = {}
+
+    def get(self, root: Path, project: str, *, framework: str = "",
+            properties: tuple[str, ...] = PROPERTIES,
+            flags: list[str] | None = None,
+            targets: tuple[str, ...] = ()) -> dict[str, str]:
+        key = (root.resolve(), project, framework, properties,
+               tuple(flags) if flags is not None else None, targets)
+        with self._lock:
+            cached = self._values.get(key)
+        if cached is not None:
+            return cached
+        kwargs: dict[str, Any] = {}
+        if framework:
+            kwargs["framework"] = framework
+        if properties != PROPERTIES:
+            kwargs["properties"] = properties
+        if flags is not None:
+            kwargs["flags"] = flags
+        if targets:
+            kwargs["targets"] = targets
+        value = evaluated_properties(root, project, **kwargs)
+        with self._lock:
+            return self._values.setdefault(key, value)
 
 
 class PipelineError(ConfigError):
@@ -201,6 +244,33 @@ def _process_state(pid: int) -> str | None:
     return fields[0] if fields else None
 
 
+def _acquire_subreaper(libc) -> None:
+    """Reference-count Linux subreaper ownership across concurrent bounded commands."""
+    global _SUBREAPER_COUNT, _SUBREAPER_PREVIOUS
+    with _SUBREAPER_LOCK:
+        if _SUBREAPER_COUNT == 0:
+            previous = ctypes.c_int()
+            if (libc.prctl(37, ctypes.byref(previous), 0, 0, 0) != 0
+                    or libc.prctl(36, 1, 0, 0, 0) != 0):
+                raise OSError(ctypes.get_errno(), "cannot contain the command's forwarded children")
+            _SUBREAPER_PREVIOUS = previous.value
+        _SUBREAPER_COUNT += 1
+
+
+def _release_subreaper(libc) -> int:
+    """Restore previous Linux subreaper state once the last bounded command finishes."""
+    global _SUBREAPER_COUNT, _SUBREAPER_PREVIOUS
+    with _SUBREAPER_LOCK:
+        if _SUBREAPER_COUNT <= 0:
+            return 0
+        _SUBREAPER_COUNT -= 1
+        if _SUBREAPER_COUNT == 0 and _SUBREAPER_PREVIOUS is not None:
+            previous = _SUBREAPER_PREVIOUS
+            _SUBREAPER_PREVIOUS = None
+            return libc.prctl(36, previous, 0, 0, 0)
+        return 0
+
+
 def _reap_adopted_zombies(direct_pid: int) -> None:
     """Collect exited adopted children so callers can observe that a kill finished.
 
@@ -215,6 +285,8 @@ def _reap_adopted_zombies(direct_pid: int) -> None:
         threads = os.listdir(task_root)
     except OSError:
         return
+    with _SUBREAPER_LOCK:
+        protected = _ACTIVE_DIRECT_PIDS | {direct_pid}
     seen: set[int] = set()
     for tid in threads:
         try:
@@ -226,11 +298,14 @@ def _reap_adopted_zombies(direct_pid: int) -> None:
             if not text.isdigit():
                 continue
             pid = int(text)
-            if pid == direct_pid or pid in seen:
+            if pid in protected or pid in seen:
                 continue
             seen.add(pid)
             if _process_state(pid) != "Z":
                 continue
+            with _SUBREAPER_LOCK:
+                if pid in _ACTIVE_DIRECT_PIDS:
+                    continue
             try:
                 os.waitpid(pid, os.WNOHANG)
             except ChildProcessError:
@@ -308,18 +383,15 @@ def run_command(arguments: list[str], root: Path, *, capture: bool = False,
 
     bounded_timeout = _positive_timeout(timeout, "command timeout")
     libc = None
-    previous_subreaper = None
+    subreaper_acquired = False
     if sys.platform.startswith("linux"):
         # Linux subreaping lets us wait for adopted grandchildren after their
         # immediate parent exits; process-group signals alone leave orphan zombies.
         # Those adopted exits are reaped while the command runs, so a killed
         # orphan does not remain a zombie until this process itself exits.
         libc = ctypes.CDLL(None, use_errno=True)
-        previous = ctypes.c_int()
-        if (libc.prctl(37, ctypes.byref(previous), 0, 0, 0) != 0
-                or libc.prctl(36, 1, 0, 0, 0) != 0):
-            raise OSError(ctypes.get_errno(), "cannot contain the command's forwarded children")
-        previous_subreaper = previous.value
+        _acquire_subreaper(libc)
+        subreaper_acquired = True
 
     process = None
     reaper: threading.Thread | None = None
@@ -330,10 +402,12 @@ def run_command(arguments: list[str], root: Path, *, capture: bool = False,
                                     if os.name == "nt" else {"start_new_session": True})
     try:
         try:
-            process = subprocess.Popen(arguments, cwd=root, env=environment, text=True,
-                                       stdout=subprocess.PIPE if capture else None,
-                                       stderr=subprocess.PIPE if capture else None,
-                                       **popen_kwargs)
+            with _SUBREAPER_LOCK:
+                process = subprocess.Popen(arguments, cwd=root, env=environment, text=True,
+                                           stdout=subprocess.PIPE if capture else None,
+                                           stderr=subprocess.PIPE if capture else None,
+                                           **popen_kwargs)
+                _ACTIVE_DIRECT_PIDS.add(process.pid)
         except OSError as error:
             raise PipelineError(f"cannot execute {arguments[0]}: {error}") from error
         if libc is not None:
@@ -361,14 +435,16 @@ def run_command(arguments: list[str], root: Path, *, capture: bool = False,
                 reaper.join()
             if process is not None:
                 _stop_command_tree(process)
+                with _SUBREAPER_LOCK:
+                    _ACTIVE_DIRECT_PIDS.discard(process.pid)
                 _reap_adopted_zombies(process.pid)
                 for stream in (process.stdout, process.stderr):
                     if stream is not None:
                         stream.close()
         finally:
             restored = 0
-            if libc is not None and previous_subreaper is not None:
-                restored = libc.prctl(36, previous_subreaper, 0, 0, 0)
+            if libc is not None and subreaper_acquired:
+                restored = _release_subreaper(libc)
             if mask is not None:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)
             if restored != 0:
@@ -376,17 +452,20 @@ def run_command(arguments: list[str], root: Path, *, capture: bool = False,
 
     if timeout_error is not None:
         if capture:
+            chunks = []
             for chunk in (timeout_error.stdout, timeout_error.stderr):
                 if chunk:
-                    text = chunk.decode("utf-8", errors="replace") if isinstance(chunk, bytes) else chunk
-                    print(text, end="", file=sys.stderr)
+                    chunks.append(chunk.decode("utf-8", errors="replace") if isinstance(chunk, bytes) else chunk)
+            if chunks:
+                with _OUTPUT_LOCK:
+                    print("".join(chunks), end="", file=sys.stderr, flush=True)
         raise CommandTimeoutError(
             f"{shlex.join(arguments)} timed out after {_format_timeout(bounded_timeout)}"
         ) from timeout_error
     if process.returncode:
         if capture:
-            print(stdout, end="", file=sys.stderr)
-            print(stderr, end="", file=sys.stderr)
+            with _OUTPUT_LOCK:
+                print(stdout + stderr, end="", file=sys.stderr, flush=True)
         raise PipelineError(f"{shlex.join(arguments)} failed ({process.returncode})", process.returncode)
     return stdout if capture else ""
 
@@ -567,32 +646,49 @@ def evaluated_properties(root: Path, project: str, *, framework: str = "",
         raise PipelineError(f"{project}: invalid MSBuild discovery metadata: {error}") from error
 
 
-def discover_test_projects(root: Path, solution: str, additional: tuple[str, ...] = ()) -> tuple[str, ...]:
+def _eval_project(root: Path, project: str, *, framework: str = "",
+                  eval_cache: _EvaluationCache | None = None) -> dict[str, str]:
+    if eval_cache is not None:
+        return eval_cache.get(root, project, framework=framework)
+    return evaluated_properties(root, project, framework=framework) if framework else evaluated_properties(root, project)
+
+
+def discover_test_projects(root: Path, solution: str, additional: tuple[str, ...] = (), *,
+                           eval_cache: _EvaluationCache | None = None) -> tuple[str, ...]:
     """Evaluate every solution project, including each cross-targeting inner build."""
-    tests = []
     members = solution_projects(root, solution)
     for project in additional:
         if not contained_path(root, project, kind="additional test project").is_file():
             raise PipelineError(f"additional test project does not exist: {project}")
-    for project in sorted(set(members) | set(additional)):
-        outer = evaluated_properties(root, project)
+    candidates = sorted(set(members) | set(additional))
+    additional_set = set(additional)
+
+    def inspect_project(project: str) -> tuple[str, bool]:
+        outer = _eval_project(root, project, eval_cache=eval_cache)
         frameworks = target_frameworks(outer)
         if outer["IsCrossTargetingBuild"].lower() not in ("", "true", "false"):
             raise PipelineError(f"{project}: invalid IsCrossTargetingBuild")
         if outer["IsCrossTargetingBuild"].lower() == "true" and not frameworks:
             raise PipelineError(f"{project}: cross-targeting build has no TargetFrameworks")
-        values = [evaluated_properties(root, project, framework=framework) for framework in frameworks]
+        values = [_eval_project(root, project, framework=framework, eval_cache=eval_cache)
+                  for framework in frameworks]
         flags = [value["IsTestProject"].lower() == "true" for value in values]
         if flags and len(set(flags)) != 1:
             raise PipelineError(f"{project}: IsTestProject differs across target frameworks")
         is_test = flags[0] if flags else outer["IsTestProject"].lower() == "true"
         if flags and outer["IsTestProject"] and (outer["IsTestProject"].lower() == "true") != is_test:
             raise PipelineError(f"{project}: outer and inner IsTestProject disagree")
-        if is_test:
-            tests.append(project)
-        elif project in additional:
+        if not is_test and project in additional_set:
             raise PipelineError(f"additional project is not an evaluated test project: {project}")
-    return tuple(tests)
+        return project, is_test
+
+    if len(candidates) > 1:
+        with ThreadPoolExecutor(max_workers=_evaluation_workers(len(candidates))) as pool:
+            futures = [pool.submit(inspect_project, project) for project in candidates]
+            evaluated = [future.result() for future in futures]
+    else:
+        evaluated = [inspect_project(project) for project in candidates]
+    return tuple(project for project, is_test in evaluated if is_test)
 
 
 def classify_projects(projects: tuple[str, ...], document: dict[str, Any], *,
@@ -739,7 +835,8 @@ def validate_qualification_request(digest: str, ci_source: str, source: str) -> 
 
 
 @contextmanager
-def complete_xunit_vstest_configuration(root: Path, project: str, properties: dict[str, str]):
+def complete_xunit_vstest_configuration(root: Path, project: str, properties: dict[str, str], *,
+                                        eval_cache: _EvaluationCache | None = None):
     """Override only generated output configs, restoring exact bytes on failure.
 
     The xUnit v3 VSTest adapter forwards false as an absent executable switch;
@@ -747,39 +844,42 @@ def complete_xunit_vstest_configuration(root: Path, project: str, properties: di
     the inline RunSettings override. Keep the source configuration untouched.
     """
     originals = {}
-    try:
-        frameworks = target_frameworks(properties)
-        targets = [evaluated_properties(root, project, framework=value) for value in frameworks] if frameworks else [properties]
-        for values in targets:
-            if not values["TargetPath"]:
-                raise PipelineError(f"{project}: missing evaluated test TargetPath")
-            assembly = Path(values["TargetPath"])
-            specific = assembly.with_name(assembly.stem + ".xunit.runner.json")
-            config = specific if specific.is_file() else assembly.parent / "xunit.runner.json"
-            if not config.is_file() or config in originals:
-                continue
-            output_directory = assembly.parent.resolve()
-            resolved = config.resolve()
-            source_directory = (root / project).resolve().parent
-            if (resolved.parent != output_directory or not resolved.is_relative_to(root.resolve())
-                    or source_directory.is_relative_to(output_directory)):
-                raise PipelineError(f"{config}: refusing to override a source runner configuration")
-            if run_command(["git", "ls-files", "--", resolved.name], output_directory, capture=True):
-                raise PipelineError(f"{config}: refusing to override a tracked runner configuration")
-            document = _read_json(config)
-            if not isinstance(document, dict):
-                raise PipelineError(f"{config}: xUnit configuration must be an object")
-            originals[config] = config.read_bytes()
-            document["stopOnFail"] = False
-            config.write_text(json.dumps(document), encoding="utf-8")
-        yield
-    finally:
-        for path, content in originals.items():
-            path.write_bytes(content)
+    with _XUNIT_CONFIG_LOCK:
+        try:
+            frameworks = target_frameworks(properties)
+            targets = ([_eval_project(root, project, framework=value, eval_cache=eval_cache) for value in frameworks]
+                       if frameworks else [properties])
+            for values in targets:
+                if not values["TargetPath"]:
+                    raise PipelineError(f"{project}: missing evaluated test TargetPath")
+                assembly = Path(values["TargetPath"])
+                specific = assembly.with_name(assembly.stem + ".xunit.runner.json")
+                config = specific if specific.is_file() else assembly.parent / "xunit.runner.json"
+                if not config.is_file() or config in originals:
+                    continue
+                output_directory = assembly.parent.resolve()
+                resolved = config.resolve()
+                source_directory = (root / project).resolve().parent
+                if (resolved.parent != output_directory or not resolved.is_relative_to(root.resolve())
+                        or source_directory.is_relative_to(output_directory)):
+                    raise PipelineError(f"{config}: refusing to override a source runner configuration")
+                if run_command(["git", "ls-files", "--", resolved.name], output_directory, capture=True):
+                    raise PipelineError(f"{config}: refusing to override a tracked runner configuration")
+                document = _read_json(config)
+                if not isinstance(document, dict):
+                    raise PipelineError(f"{config}: xUnit configuration must be an object")
+                originals[config] = config.read_bytes()
+                document["stopOnFail"] = False
+                config.write_text(json.dumps(document), encoding="utf-8")
+            yield
+        finally:
+            for path, content in originals.items():
+                path.write_bytes(content)
 
 
 def validate_test_policy(root: Path, projects: tuple[str, ...], *, runner: str,
-                         minimum_expected_tests: dict[str, int], fail_skips: bool) -> None:
+                         minimum_expected_tests: dict[str, int], fail_skips: bool,
+                         eval_cache: _EvaluationCache | None = None) -> None:
     """Reject unsupported count/skip policies before any project starts testing."""
     if (not isinstance(minimum_expected_tests, dict) or type(fail_skips) is not bool
             or any(not isinstance(project, str) or type(minimum) is not int or minimum <= 0
@@ -788,24 +888,39 @@ def validate_test_policy(root: Path, projects: tuple[str, ...], *, runner: str,
     selected = projects if fail_skips else tuple(project for project in projects if project in minimum_expected_tests)
     if selected and runner != "Microsoft.Testing.Platform":
         raise PipelineError("minimumExpectedTests and failSkips require Microsoft.Testing.Platform with xUnit")
-    for project in selected:
-        properties = evaluated_properties(root, project)
-        targets = [evaluated_properties(root, project, framework=framework)
+
+    def check_project(project: str) -> None:
+        properties = _eval_project(root, project, eval_cache=eval_cache)
+        targets = [_eval_project(root, project, framework=framework, eval_cache=eval_cache)
                    for framework in target_frameworks(properties)] or [properties]
         if not all(values["XunitTestProject"].lower() == "true" for values in targets):
             raise PipelineError(f"{project}: minimumExpectedTests and failSkips require Microsoft.Testing.Platform with xUnit")
+
+    if len(selected) > 1:
+        with ThreadPoolExecutor(max_workers=_evaluation_workers(len(selected))) as pool:
+            futures = [pool.submit(check_project, project) for project in selected]
+            for future in futures:
+                future.result()
+    else:
+        for project in selected:
+            check_project(project)
 
 
 def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str, stage: str,
                           minimum_expected_tests: dict[str, int] | None = None, fail_skips: bool = False,
                           reports: dict | None = None,
-                          job_timeout_minutes: int | float | None = None) -> None:
+                          job_timeout_minutes: int | float | None = None,
+                          parallel: bool = False,
+                          max_workers: int | None = None,
+                          eval_cache: _EvaluationCache | None = None) -> None:
     """Finish every test in a project; stop before the next failing-project successor."""
     if runner not in ("VSTest", "Microsoft.Testing.Platform"):
         raise PipelineError(f"unsupported test runner: {runner!r}")
     minimum_expected_tests = {} if minimum_expected_tests is None else minimum_expected_tests
+    cache = eval_cache if eval_cache is not None else _EvaluationCache()
     validate_test_policy(root, projects, runner=runner,
-                         minimum_expected_tests=minimum_expected_tests, fail_skips=fail_skips)
+                         minimum_expected_tests=minimum_expected_tests, fail_skips=fail_skips,
+                         eval_cache=cache)
     coverage = (reports or {}).get("coverage", {})
     if coverage.get("collector") == "coverlet-mtp" and runner != "Microsoft.Testing.Platform":
         raise PipelineError("coverlet-mtp requires Microsoft.Testing.Platform")
@@ -813,14 +928,21 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
     per_project_limit = test_project_timeout_seconds(budget_seconds)
     budget_deadline = _job_budget_deadline(job_timeout_minutes, budget_seconds=budget_seconds)
     session = ci_reports.ReportSession(root, stage, projects, reports) if reports is not None else None
-    for project in sorted(projects):
-        print(f"{stage} tests: {project}", flush=True)
+    ordered_projects = tuple(sorted(projects))
+    run_parallel = parallel and len(ordered_projects) > 1
+    stop_starting = threading.Event()
+
+    def run_one(project: str) -> tuple[BaseException | None, BaseException | None]:
+        if run_parallel and stop_starting.is_set():
+            return None, None
+        if not run_parallel:
+            print(f"{stage} tests: {project}", flush=True)
         selector = ["--project", project] if runner == "Microsoft.Testing.Platform" else [project]
         options = []
-        properties = evaluated_properties(root, project)
+        properties = _eval_project(root, project, eval_cache=cache)
         # A cross-targeting outer evaluation has no package-imported xUnit
         # identity; each inner build carries it.
-        targets = [evaluated_properties(root, project, framework=framework)
+        targets = [_eval_project(root, project, framework=framework, eval_cache=cache)
                    for framework in target_frameworks(properties)] or [properties]
         xunit = any(values["XunitTestProject"].lower() == "true" for values in targets)
         if xunit:
@@ -836,8 +958,9 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
         # and output directory for every TFM; complete tests still run unfiltered.
         frameworks = target_frameworks(properties) if session else []
         project_deadline = time.monotonic() + per_project_limit
-        first_failure = None
-        first_product_failure = None
+        first_failure: BaseException | None = None
+        first_product_failure: BaseException | None = None
+        captured_chunks: list[str] = []
         for framework in frameworks or [""]:
             target = f"{project} ({framework})" if framework else project
             now = time.monotonic()
@@ -847,8 +970,12 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
                     f"{stage} tests exceeded remaining job timeout budget before starting {target}"
                 )
                 if first_product_failure is not None:
-                    print(budget_error, file=sys.stderr)
+                    with _OUTPUT_LOCK:
+                        print(budget_error, file=sys.stderr, flush=True)
                     break
+                if run_parallel:
+                    stop_starting.set()
+                    return budget_error, budget_error
                 raise budget_error
             remaining_project = project_deadline - now
             if remaining_project <= 0:
@@ -856,8 +983,12 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
                     f"{stage} tests exceeded per-project timeout ({_format_timeout(per_project_limit)}) before starting {target}"
                 )
                 if first_product_failure is not None:
-                    print(project_error, file=sys.stderr)
+                    with _OUTPUT_LOCK:
+                        print(project_error, file=sys.stderr, flush=True)
                     break
+                if run_parallel:
+                    stop_starting.set()
+                    return project_error, project_error
                 raise project_error
             invocation_timeout = remaining_project if remaining_job is None else min(remaining_project, remaining_job)
             directory = session.directory_for(project, framework) if session else None
@@ -866,12 +997,17 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
             if framework:
                 arguments.extend(("--framework", framework))
             arguments.extend((*reporting, *options))
+            cmd_kwargs: dict[str, Any] = {"timeout": invocation_timeout}
+            if run_parallel:
+                cmd_kwargs["capture"] = True
             try:
                 if xunit and runner == "VSTest":
-                    with complete_xunit_vstest_configuration(root, project, properties):
-                        run_command(arguments, root, timeout=invocation_timeout)
+                    with complete_xunit_vstest_configuration(root, project, properties, eval_cache=cache):
+                        out = run_command(arguments, root, **cmd_kwargs)
                 else:
-                    run_command(arguments, root, timeout=invocation_timeout)
+                    out = run_command(arguments, root, **cmd_kwargs)
+                if run_parallel and out:
+                    captured_chunks.append(out)
             except CommandTimeoutError as timeout_error:
                 formatted_timeout = CommandTimeoutError(
                     f"{stage} tests timed out after {_format_timeout(invocation_timeout)}: {target}"
@@ -880,14 +1016,18 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
                 if first_product_failure is None:
                     first_product_failure = formatted_timeout
                 else:
-                    print(formatted_timeout, file=sys.stderr)
+                    with _OUTPUT_LOCK:
+                        print(formatted_timeout, file=sys.stderr, flush=True)
                 if session:
                     try:
                         session.record(project, framework, directory, success=False)
                     except ConfigError as report_error:
-                        print(f"Test report diagnostics: {report_error}", file=sys.stderr)
+                        with _OUTPUT_LOCK:
+                            print(f"Test report diagnostics: {report_error}", file=sys.stderr, flush=True)
                 if first_failure is None:
                     first_failure = formatted_timeout
+                if run_parallel:
+                    stop_starting.set()
                 break  # Stop immediately once a project invocation times out.
             except ConfigError as product_error:
                 if first_product_failure is None:
@@ -896,9 +1036,12 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
                     try:
                         session.record(project, framework, directory, success=False)
                     except ConfigError as report_error:
-                        print(f"Test report diagnostics: {report_error}", file=sys.stderr)
+                        with _OUTPUT_LOCK:
+                            print(f"Test report diagnostics: {report_error}", file=sys.stderr, flush=True)
                 if first_failure is None:
                     first_failure = product_error
+                if run_parallel:
+                    stop_starting.set()
                 continue  # Complete the same project's remaining frameworks.
             if session:
                 try:
@@ -906,10 +1049,32 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
                 except ConfigError as report_error:
                     if first_failure is None:
                         first_failure = report_error
-        if first_product_failure is not None:
-            raise first_product_failure
-        if first_failure is not None:
-            raise first_failure
+                    if run_parallel:
+                        stop_starting.set()
+        if run_parallel:
+            with _OUTPUT_LOCK:
+                print(f"{stage} tests: {project}", flush=True)
+                if captured_chunks:
+                    print("".join(captured_chunks), end="", flush=True)
+        return first_product_failure, first_failure
+
+    if run_parallel:
+        workers = max(1, min(len(ordered_projects), max_workers or min(os.cpu_count() or 4, 4)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(run_one, project) for project in ordered_projects]
+            outcomes = [future.result() for future in futures]
+        for first_product_failure, first_failure in outcomes:
+            if first_product_failure is not None:
+                raise first_product_failure
+            if first_failure is not None:
+                raise first_failure
+    else:
+        for project in ordered_projects:
+            first_product_failure, first_failure = run_one(project)
+            if first_product_failure is not None:
+                raise first_product_failure
+            if first_failure is not None:
+                raise first_failure
     if session:
         session.finish()
 
@@ -917,39 +1082,63 @@ def execute_test_projects(root: Path, projects: tuple[str, ...], *, runner: str,
 def execute_unit_projects(root: Path, projects: tuple[str, ...], *, runner: str,
                           minimum_expected_tests: dict[str, int] | None = None, fail_skips: bool = False,
                           reports: dict | None = None,
-                          job_timeout_minutes: int | float | None = None) -> None:
+                          job_timeout_minutes: int | float | None = None,
+                          parallel: bool = False,
+                          max_workers: int | None = None,
+                          eval_cache: _EvaluationCache | None = None) -> None:
     """Keep the stages 1–3 Python API while sharing complete-project semantics."""
+    extra: dict[str, Any] = {}
+    if reports is not None:
+        extra["reports"] = reports
+    if job_timeout_minutes is not None:
+        extra["job_timeout_minutes"] = job_timeout_minutes
+    if parallel:
+        extra["parallel"] = True
+    if max_workers is not None:
+        extra["max_workers"] = max_workers
+    if eval_cache is not None:
+        extra["eval_cache"] = eval_cache
     execute_test_projects(root, projects, runner=runner, stage="Unit",
-                          minimum_expected_tests=minimum_expected_tests, fail_skips=fail_skips,
-                          **({"reports": reports} if reports is not None else {}),
-                          **({"job_timeout_minutes": job_timeout_minutes} if job_timeout_minutes is not None else {}))
+                          minimum_expected_tests=minimum_expected_tests, fail_skips=fail_skips, **extra)
 
 
-def classified_projects(prepared: PreparedConfig, *, repository: str, module_root: str = "") -> TestProjects:
+def classified_projects(prepared: PreparedConfig, *, repository: str, module_root: str = "",
+                        eval_cache: _EvaluationCache | None = None) -> TestProjects:
     """Discover and validate the one AD-13 classification shared by both stages."""
     if prepared.solution == "none":
         return TestProjects((), (), ())
+    cache = eval_cache if eval_cache is not None else _EvaluationCache()
     additional = tuple(prepared.document["tests"].get("additional", []))
-    projects = discover_test_projects(prepared.root, prepared.document["solution"], additional) if additional else discover_test_projects(prepared.root, prepared.document["solution"])
+    projects = (discover_test_projects(prepared.root, prepared.document["solution"], additional, eval_cache=cache)
+                if additional else discover_test_projects(prepared.root, prepared.document["solution"], eval_cache=cache))
     classified = classify_projects(projects, prepared.document, repository=repository, module_root=module_root)
     validate_test_policy(prepared.root, classified.unit + classified.integration, runner=test_runner(prepared.root),
                          minimum_expected_tests=prepared.document["tests"]["minimumExpectedTests"],
-                         fail_skips=prepared.document["tests"]["failSkips"])
+                         fail_skips=prepared.document["tests"]["failSkips"], eval_cache=cache)
     print(json.dumps({"unit": classified.unit, "integration": classified.integration,
                       "excluded": classified.excluded}), flush=True)
     return classified
 
 
-def run_unit_tests(prepared: PreparedConfig, *, repository: str, module_root: str = "") -> TestProjects:
+def run_unit_tests(prepared: PreparedConfig, *, repository: str, module_root: str = "",
+                   parallel: bool = False, max_workers: int | None = None) -> TestProjects:
     """Discover, classify and execute only stage 3, retaining local-check behavior."""
-    classified = classified_projects(prepared, repository=repository, module_root=module_root)
+    cache = _EvaluationCache()
+    classified = classified_projects(prepared, repository=repository, module_root=module_root, eval_cache=cache)
     if prepared.solution == "none":
         return classified
+    extra: dict[str, Any] = {"eval_cache": cache}
+    if "reports" in prepared.document["tests"]:
+        extra["reports"] = prepared.document["tests"]["reports"]
+    if parallel:
+        extra["parallel"] = True
+    if max_workers is not None:
+        extra["max_workers"] = max_workers
     execute_unit_projects(prepared.root, classified.unit, runner=test_runner(prepared.root),
                           minimum_expected_tests=prepared.document["tests"]["minimumExpectedTests"],
                           fail_skips=prepared.document["tests"]["failSkips"],
                           job_timeout_minutes=prepared.document.get("job-timeout-minutes", prepared.document.get("ciTimeoutMinutes")),
-                          **({"reports": prepared.document["tests"]["reports"]} if "reports" in prepared.document["tests"] else {}))
+                          **extra)
     reports = prepared.document["tests"].get("reports")
     if reports is not None:
         coverage = reports.get("coverage")
@@ -1099,7 +1288,8 @@ def run_integration_tests(prepared: PreparedConfig, *, repository: str, module_r
     """Execute stage 4 projects without checkout, restore, build or setup."""
     if prepared.document.get("nativeBuildReuse") and expected_state is None:
         raise PipelineError("runner-owned integration requires the successful unit stage state")
-    classified = classified_projects(prepared, repository=repository, module_root=module_root)
+    cache = _EvaluationCache()
+    classified = classified_projects(prepared, repository=repository, module_root=module_root, eval_cache=cache)
     if "reports" in prepared.document["tests"]:
         ci_reports.stage_manifest(prepared.root, "Unit", prepared.document["tests"]["reports"])
     if expected_state is not None and stage_state(prepared, classified) != expected_state:
@@ -1110,6 +1300,7 @@ def run_integration_tests(prepared: PreparedConfig, *, repository: str, module_r
                        minimum_expected_tests=prepared.document["tests"]["minimumExpectedTests"],
                        fail_skips=prepared.document["tests"]["failSkips"],
                        job_timeout_minutes=prepared.document.get("job-timeout-minutes", prepared.document.get("ciTimeoutMinutes")),
+                       eval_cache=cache,
                        **({"reports": prepared.document["tests"]["reports"]} if "reports" in prepared.document["tests"] else {}))
         if owned is None:
             execute_test_projects(prepared.root, classified.integration, **options)

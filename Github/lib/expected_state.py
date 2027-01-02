@@ -7,6 +7,8 @@ an executable Git repository, a remote override, or an ownership path list.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 import difflib
@@ -65,23 +67,42 @@ class Git(perimeter.Git):
             GIT_ASKPASS="/bin/false", SSH_ASKPASS="/bin/false", GIT_LFS_SKIP_SMUDGE="1",
             GIT_NO_REPLACE_OBJECTS="1", GIT_LITERAL_PATHSPECS="1")
 
-    def run(self, *arguments: str, data: bytes | None = None,
-            environment: dict[str, str] | None = None, check: bool = True) -> bytes:
-        if environment is not None:
-            raise ExpectedStateError("Git environment overrides are unavailable in read-only comparison")
-        result = subprocess.run(["git", "-c", "core.hooksPath=" + GIT_NULL,
+    def _git_command(self, *arguments: str) -> list[str]:
+        return ["git", "-c", "core.hooksPath=" + GIT_NULL,
             "-c", "credential.helper=", "-c", "http.extraHeader=",
             "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
             "-c", "protocol.file.allow=never", "-c", "protocol.ext.allow=never",
             "-c", "submodule.recurse=false", "-c", "fetch.recurseSubmodules=false",
             "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false",
-            "-c", "index.sparse=false", "-C", str(self.root), *arguments],
+            "-c", "index.sparse=false", "-C", str(self.root), *arguments]
+
+    def _command_error(self, operation: str, stderr: bytes) -> Exception:
+        # Git stderr may include credentials, server commands, or authored
+        # config. A fixed operation diagnostic is sufficient and safe.
+        return ExpectedStateError("Git object/anonymous source operation failed: " + operation)
+
+    def run(self, *arguments: str, data: bytes | None = None,
+            environment: dict[str, str] | None = None, check: bool = True) -> bytes:
+        if environment is not None:
+            raise ExpectedStateError("Git environment overrides are unavailable in read-only comparison")
+        result = subprocess.run(self._git_command(*arguments),
             input=data, capture_output=True, env=self.environment, check=False)
         if result.returncode and check:
-            # Git stderr may include credentials, server commands, or authored
-            # config. A fixed operation diagnostic is sufficient and safe.
-            raise ExpectedStateError("Git object/anonymous source operation failed: " + arguments[0])
+            raise self._command_error(arguments[0], result.stderr)
         return result.stdout if check or result.returncode == 0 else b""
+
+    def prefetch_blobs(self, oids: Iterable[str]) -> None:
+        """Fetch multiple missing blobs from a promisor remote in one HTTPS round-trip."""
+        unique = list(dict.fromkeys(oids))
+        if len(unique) <= 1 or type(self).blob is not perimeter.Git.blob:
+            return
+        if self.run("config", "--local", "--get", "remote.origin.promisor", check=False).strip() != b"true":
+            return
+        if any(not oid or any(char in oid for char in "\r\n \t\0") for oid in unique):
+            return
+        self.run("-c", "fetch.negotiationAlgorithm=noop", "fetch", "origin", "--no-tags",
+                 "--no-write-fetch-head", "--recurse-submodules=no", "--stdin",
+                 data=("\n".join(unique) + "\n").encode("ascii"), check=False)
 
 
 class AnonymousTransport:
@@ -101,7 +122,7 @@ class AnonymousTransport:
         directory.mkdir()
         git = Git(directory)
         git.run("init", "--bare", "--template=")
-        git.run("fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", BUILDS_REMOTE,
+        git.run("fetch", "--depth=1", "--filter=tree:0", "--no-tags", "--no-recurse-submodules", BUILDS_REMOTE,
                 *("+refs/tags/" + tag + ":refs/tags/" + tag for tag in tags))
         return git
 
@@ -218,6 +239,31 @@ class AcceptedState:
     builds: Git
 
 
+def _expected_owned_oids(expected: perimeter.Snapshot, document: dict, rendered_root: str,
+                         repository: str, module_root: str) -> tuple[str, ...]:
+    """Enumerate regular owned blobs that comparison and approvals will read."""
+    if module_root:
+        return ()
+    prefix = rendered_root + "/" if rendered_root else ""
+    oids: list[str] = []
+    for entry in document["entries"]:
+        kind = entry["kind"]
+        if kind == "whole":
+            item = expected.items.get(prefix + entry["path"])
+            if item is not None and item.mode != "160000":
+                oids.append(item.oid)
+        elif kind == "whole-dir":
+            dir_prefix = prefix + entry["path"] + "/"
+            for path, item in expected.items.items():
+                if path.startswith(dir_prefix) and item.mode != "160000":
+                    oids.append(item.oid)
+    approvals_path = "policies/maintainer-approvals/" + repository.split("/")[1] + ".json"
+    approvals = expected.items.get(approvals_path)
+    if approvals is not None and approvals.mode in {"100644", "100755"}:
+        oids.append(approvals.oid)
+    return tuple(dict.fromkeys(oid for oid in oids if oid not in expected._blobs))
+
+
 @contextmanager
 def acquire_expected(*, repository: str, workspace: perimeter.Snapshot | None = None,
                      module_root: str = "", expected_source: str = "", delivered_sha: str = "",
@@ -275,15 +321,27 @@ def acquire_expected(*, repository: str, workspace: perimeter.Snapshot | None = 
             if item is None or item.mode not in {"100644", "100755"}:
                 raise ExpectedStateError("missing or non-regular expected perimeter: " + manifest)
             document = perimeter_config.load_bytes(read_bounded(expected, manifest), source=manifest)
+            rendered_root = "rendered/" + name
             tags = tuple(sorted({entry["buildsTag"] for entry in document["entries"]
                                  if entry["kind"] == "gitlink"} | set(additional_tags)))
+            owned_oids = _expected_owned_oids(expected, document, rendered_root, repository, module_root)
+            prefetch = (len(owned_oids) > 1 and hasattr(expected.git, "prefetch_blobs"))
             try:
-                builds = transport.builds(temporary / "builds", tags) if tags else expected.git
+                if tags and prefetch:
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        builds_future = pool.submit(transport.builds, temporary / "builds", tags)
+                        prefetch_future = pool.submit(expected.git.prefetch_blobs, owned_oids)
+                        builds = builds_future.result()
+                        prefetch_future.result()
+                else:
+                    if prefetch:
+                        expected.git.prefetch_blobs(owned_oids)
+                    builds = transport.builds(temporary / "builds", tags) if tags else expected.git
             except ExpectedStateError as error:
                 raise ExpectedStateError("trusted Builds tag objects are unavailable: " + ", ".join(tags),
                                          *error.diagnostics) from error
             yielded = True
-            yield AcceptedState(expected, document, "rendered/" + name, pinned, builds)
+            yield AcceptedState(expected, document, rendered_root, pinned, builds)
     except ExpectedStateError:
         raise
     except (perimeter.PerimeterError, perimeter_config.ConfigError, OSError, UnicodeError, ValueError) as error:
@@ -305,14 +363,20 @@ def approved_revisions(expected: perimeter.Snapshot, repository: str) -> frozens
 
 def compare_repository(actual: perimeter.Git, *, repository: str, ref: str = "HEAD",
                        module_root: str = "", expected_source: str = "",
-                       delivered_sha: str = "", transport: AnonymousTransport | None = None) -> Comparison | None:
+                       delivered_sha: str = "", transport: AnonymousTransport | None = None,
+                       workspace: perimeter.Snapshot | None = None) -> Comparison | None:
     """Compare an exact tree to a pinned accepted branch or committed sample."""
     validate_context(repository, module_root, expected_source)
     if repository == BUILDS_REPOSITORY and not module_root:
         return None
     git = Git(actual.root)
     try:
-        workspace = tree_snapshot(git, ref)
+        if workspace is None or workspace.git.root != git.root:
+            workspace = tree_snapshot(git, ref)
+        else:
+            expected_tree = git.run("rev-parse", "--verify", "--end-of-options", ref + "^{tree}").decode().strip()
+            if workspace.ref != expected_tree:
+                workspace = tree_snapshot(git, ref)
         actual_tree = git.run("rev-parse", "--verify", workspace.ref + ":" + module_root).decode().strip() if module_root else workspace.ref
         actual_snapshot = git.snapshot(actual_tree) if module_root else workspace
         with acquire_expected(repository=repository, workspace=workspace, module_root=module_root,

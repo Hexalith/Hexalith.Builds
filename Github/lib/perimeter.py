@@ -8,6 +8,7 @@ this engine. There are no implicit ownership paths or network operations.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from copy import copy
 from dataclasses import dataclass
 import importlib.util
@@ -18,7 +19,8 @@ import re
 import string
 import subprocess
 import tempfile
-from typing import Any, Iterable
+import threading
+from typing import Any
 
 
 # Absolute sibling loading works under python -I without accepting a module's
@@ -72,15 +74,20 @@ class Git:
         if index_file is not None:
             self.environment["GIT_INDEX_FILE"] = str(Path(index_file).resolve())
 
+    def _git_command(self, *arguments: str) -> list[str]:
+        return ["git", "-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false",
+                "-c", "index.sparse=false", "-C", str(self.root), *arguments]
+
+    def _command_error(self, operation: str, stderr: bytes) -> Exception:
+        message = stderr.decode("utf-8", "backslashreplace").strip()
+        return PerimeterError(f"git {operation}: {message or 'command failed'}")
+
     def run(self, *arguments: str, data: bytes | None = None,
             environment: dict[str, str] | None = None, check: bool = True) -> bytes:
-        result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false",
-                                 "-c", "index.sparse=false",
-                                 "-C", str(self.root), *arguments], input=data, capture_output=True,
+        result = subprocess.run(self._git_command(*arguments), input=data, capture_output=True,
                                 env=self.environment if environment is None else environment, check=False)
         if check and result.returncode:
-            message = result.stderr.decode("utf-8", "backslashreplace").strip()
-            raise PerimeterError(f"git {arguments[0]}: {message or 'command failed'}")
+            raise self._command_error(arguments[0], result.stderr)
         return result.stdout if check or not result.returncode else b""
 
     def with_index(self, index_file: str | Path) -> Git:
@@ -91,6 +98,73 @@ class Git:
 
     def blob(self, oid: str) -> bytes:
         return self.run("cat-file", "blob", oid)
+
+    def iter_blobs(self, oids: Iterable[str]) -> Iterator[tuple[str, bytes]]:
+        """Stream multiple blobs through one cat-file --batch process without caching all bytes."""
+        ordered = list(dict.fromkeys(oids))
+        if not ordered:
+            return
+        if type(self).blob is not Git.blob:
+            for oid in ordered:
+                yield oid, self.blob(oid)
+            return
+        if any(not oid or any(char in oid for char in "\r\n \t\0") for oid in ordered):
+            raise self._command_error("cat-file", b"invalid object identity")
+        process = subprocess.Popen(self._git_command("cat-file", "--batch"),
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   env=self.environment)
+        assert process.stdin is not None and process.stdout is not None and process.stderr is not None
+
+        def feed() -> None:
+            try:
+                process.stdin.write(("\n".join(ordered) + "\n").encode("ascii"))
+            except OSError:
+                pass
+            finally:
+                try:
+                    process.stdin.close()
+                except OSError:
+                    pass
+
+        writer = threading.Thread(target=feed, name="hexalith-git-cat-file", daemon=True)
+        writer.start()
+        completed = False
+        try:
+            for expected_oid in ordered:
+                header = process.stdout.readline()
+                parts = header.rstrip(b"\r\n").split()
+                if len(parts) != 3 or parts[1] != b"blob" or parts[0].decode("ascii", "replace") != expected_oid:
+                    raise self._command_error("cat-file", header)
+                size = int(parts[2])
+                data = process.stdout.read(size)
+                if len(data) != size or process.stdout.read(1) != b"\n":
+                    raise self._command_error("cat-file", b"truncated blob stream")
+                yield expected_oid, data
+            completed = True
+        finally:
+            if not completed:
+                try:
+                    process.terminate()
+                except OSError:
+                    pass
+            try:
+                process.stdout.close()
+            except OSError:
+                pass
+            stderr = b""
+            try:
+                stderr = process.stderr.read()
+            except OSError:
+                pass
+            finally:
+                try:
+                    process.stderr.close()
+                except OSError:
+                    pass
+            writer.join()
+            returncode = process.wait()
+        if returncode:
+            raise self._command_error("cat-file", stderr)
 
     def snapshot(self, ref: str = "HEAD") -> Snapshot:
         return Snapshot(self, ref)

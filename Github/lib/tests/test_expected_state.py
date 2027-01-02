@@ -449,6 +449,46 @@ raise SystemExit(subprocess.call([{REAL_GIT!r}, *arguments]))
         with self.assertRaisesRegex(state.ExpectedStateError, "committed Git tree"):
             self.compare(ref="index")
 
+    def test_filtered_transport_batch_prefetches_multiple_owned_blobs_without_historical_blobs(self):
+        self.delivered.command("config", "uploadpack.allowFilter", "true")
+        self.delivered.command("config", "uploadpack.allowAnySHA1InWant", "true")
+        self.delivered.write("unrelated/historical.bin", "unrelated historical payload")
+        historical = self.publish()
+        unrelated = self.delivered.command("rev-parse", historical + ":unrelated/historical.bin")
+        (self.delivered.root / "unrelated/historical.bin").unlink()
+        self.module.write(".github/dependabot.yml", "version: 2\n")
+        self.module.write(".github/workflows/ci.yml", "name: CI\n")
+        self.module.commit()
+        self.delivered.write("rendered/Fixture/.github/dependabot.yml", "version: 2\n")
+        self.delivered.write("rendered/Fixture/.github/workflows/ci.yml", "name: CI\n")
+        self.document["entries"].extend([
+            {"kind": "whole", "path": ".github/dependabot.yml"},
+            {"kind": "whole-dir", "path": ".github/workflows"},
+        ])
+        tip = self.publish()
+        wrapper = self.root / "transport-bin-batch/git"
+        wrapper.parent.mkdir()
+        ledger = self.root / "batch-git.jsonl"
+        wrapper.write_text(f"#!{sys.executable}\n" + f'''
+import json, subprocess, sys
+arguments=[{self.delivered.root.as_uri()!r} if value=={state.CICD_REMOTE!r}
+           else value.replace("protocol.file.allow=never", "protocol.file.allow=always")
+           for value in sys.argv[1:]]
+with open({str(ledger)!r}, "a") as stream:
+    stream.write(json.dumps(arguments) + "\\n")
+raise SystemExit(subprocess.call([{REAL_GIT!r}, *arguments]))
+''')
+        wrapper.chmod(0o755)
+        with patch.dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"]):
+            comparison = state.compare_repository(state.Git(self.module.root), repository=REPOSITORY,
+                                                  transport=state.AnonymousTransport())
+        self.assertEqual((), comparison.drift)
+        self.assertEqual(tip, comparison.delivered_sha)
+        commands = [json.loads(line) for line in ledger.read_text().splitlines()]
+        batch_fetches = [cmd for cmd in commands if "fetch" in cmd and "--stdin" in cmd]
+        self.assertEqual(1, len(batch_fetches))
+        self.assertFalse(any(unrelated in arg for cmd in commands for arg in cmd))
+
 
 class CheckedInSampleTests(unittest.TestCase):
     def test_actual_sample_document_matches_committed_expectation_and_timeout_drift_is_rejected(self):

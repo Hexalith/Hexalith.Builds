@@ -172,7 +172,8 @@ def _load_event_payload(event_path: str, event, commit_range) -> dict:
 
 def run(workspace: str | Path, *, repository: str, module_root: str = "",
         expected_source: str = "", ref: str = "HEAD", transport=None, emit=outputs,
-        event_name: str = "workflow_dispatch", event=None, event_path="", commit_range=None, tool_factory=Tools):
+        event_name: str = "workflow_dispatch", event=None, event_path="", commit_range=None,
+        tool_factory=Tools, actual_snapshot=None):
     emit({"drift": "false"})
     expected_state.validate_context(repository, module_root, expected_source)
     if ref == "index":
@@ -181,7 +182,8 @@ def run(workspace: str | Path, *, repository: str, module_root: str = "",
     # Freeze content and dispatch identity together before any successor tools.
     frozen_head = git.run("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
     comparison = expected_state.compare_repository(git, repository=repository, ref=frozen_head,
-        module_root=module_root, expected_source=expected_source, transport=transport)
+        module_root=module_root, expected_source=expected_source, transport=transport,
+        workspace=actual_snapshot)
     if comparison is not None:
         if comparison.drift:
             # Never authorize automated restore when the evaluated commit range
@@ -202,7 +204,8 @@ def run(workspace: str | Path, *, repository: str, module_root: str = "",
                     with tempfile.TemporaryDirectory(prefix="hexalith-guard-tools-") as directory:
                         tools = tool_factory(Path(directory))
                         guard_commitlint.lint(git, tools, event_name=event_name, event=payload,
-                                              frozen_head=frozen_head, commit_range=commit_range)
+                                              frozen_head=frozen_head, commit_range=commit_range,
+                                              selection=(commits, title))
             except expected_state.ExpectedStateError as error:
                 raise expected_state.ExpectedStateError(*comparison.report, *error.diagnostics) from error
             emit({"drift": "true"})
@@ -226,17 +229,22 @@ def run(workspace: str | Path, *, repository: str, module_root: str = "",
         payload = _load_event_payload(event_path, event, commit_range)
         # Validate event endpoints before a network install. A malformed event
         # never silently becomes dispatch/HEAD or a one-commit range.
-        commits, _ = guard_commitlint.select(git, event_name=event_name, event=payload,
-                                             frozen_head=frozen_head, commit_range=commit_range)
+        commits, title = guard_commitlint.select(git, event_name=event_name, event=payload,
+                                                 frozen_head=frozen_head, commit_range=commit_range)
         if not module_root:
             check_protected_changes(git, commits, comparison.approved_revisions,
                                     single_commit_dispatch=(commit_range is None and event_name == "workflow_dispatch"))
         audit_lint.lint(actual)
-        with tempfile.TemporaryDirectory(prefix="hexalith-guard-tools-") as directory:
-            tools = tool_factory(Path(directory))
-            guard_actions.lint(workspace_snapshot, tools)
-            guard_commitlint.lint(git, tools, event_name=event_name, event=payload,
-                                 frozen_head=frozen_head, commit_range=commit_range)
+        actions_present = guard_actions.has_actions(workspace_snapshot)
+        if actions_present or commits or title is not None:
+            with tempfile.TemporaryDirectory(prefix="hexalith-guard-tools-") as directory:
+                tools = tool_factory(Path(directory))
+                if actions_present:
+                    guard_actions.lint(workspace_snapshot, tools)
+                if commits or title is not None:
+                    guard_commitlint.lint(git, tools, event_name=event_name, event=payload,
+                                          frozen_head=frozen_head, commit_range=commit_range,
+                                          selection=(commits, title))
     print("CI/CD owned content and enabled actions match; guard policy passed.")
     return comparison
 

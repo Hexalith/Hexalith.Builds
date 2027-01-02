@@ -280,3 +280,78 @@ class RealPinnedToolsTests(unittest.TestCase):
                           emit=outputs.update, event_name="push", event={"before": base, "after": head},
                           tool_factory=lambda _directory: self.tools)
             self.assertEqual({"drift": "true"}, outputs)
+
+    def test_batch_lint_messages_and_parse_yaml_match_single_item_policy(self):
+        self.assertTrue(self.tools._has_real_batch_runtime())
+        self.tools.lint_messages([
+            ("fix: first valid commit\n", "commit 1"),
+            ("feat(scope): second valid commit\n\nRefs: FR-123\n", "commit 2"),
+        ])
+        for items, expected in (
+            ([("fix: ok\n", "commit 1"), ("chore: bad type\n", "commit 2")], "commit 2: commitlint type-enum"),
+            ([("fix: ok\n", "commit 1"), ("docs: implement story 2.7\n", "commit 2")], "commit 2: commitlint no-planning-id"),
+            ([("fix: ok\n\n[skip ci]\n", "commit 1"), ("fix: second\n", "commit 2")], "commit 1: commitlint no-skip-ci"),
+            ([("   \n", "commit 1")], "commit 1: commitlint tool failed"),
+        ):
+            with self.subTest(expected=expected), self.assertRaisesRegex(state.ExpectedStateError, expected):
+                self.tools.lint_messages(items)
+
+        bomb = "a0: &a0 [x,x,x,x,x]\n"
+        for number in range(1, 8):
+            bomb += f"a{number}: &a{number} [" + ",".join([f"*a{number - 1}"] * 5) + "]\n"
+        outcomes = self.tools.parse_yaml_batch([
+            'runs: {using: composite, steps: [{run: "echo yes", shell: bash}]}',
+            'runs: x\nruns: y',
+            '[]',
+            bomb,
+        ])
+        self.assertTrue(outcomes[0][0])
+        self.assertIsInstance(outcomes[0][1], dict)
+        self.assertFalse(outcomes[1][0])
+        self.assertFalse(outcomes[2][0])
+        self.assertIn("one mapping document", str(outcomes[2][1]))
+        self.assertFalse(outcomes[3][0])
+        self.assertIn("output exceeds size limit", str(outcomes[3][1]))
+
+    def test_local_verified_cache_reuses_install_and_detects_tampering(self):
+        with tempfile.TemporaryDirectory(prefix="hexalith-guard-cache-test-") as cache_root:
+            cache_path = Path(cache_root) / "cache"
+            factory = guard_tools.local_tool_factory(cache_dir=cache_path)
+            # First invocation populates the verified cache via real npm ci + audit signatures.
+            with tempfile.TemporaryDirectory() as scratch1:
+                tools1 = factory(Path(scratch1))
+                tools1.lint_messages([("fix: cold install\n", "commit 1")])
+            entries = [p for p in cache_path.iterdir() if p.is_dir() and not p.name.startswith(".")]
+            self.assertEqual(1, len(entries))
+            entry_dir = entries[0]
+            self.assertTrue((entry_dir / guard_tools.MANIFEST_NAME).is_file())
+
+            # Second invocation reuses the verified cache without running npm at all.
+            with tempfile.TemporaryDirectory() as scratch2, \
+                    patch.object(guard_tools.Tools, "__init__", side_effect=AssertionError("unexpected reinstall")):
+                tools2 = factory(Path(scratch2))
+                tools2.lint_messages([("feat: warm cache hit\n", "commit 2")])
+                self.assertIsInstance(tools2.parse_yaml("runs: {using: composite, steps: []}"), dict)
+
+            # Tampering a cached file invalidates the manifest and forces a clean reinstall.
+            target = entry_dir / "node_modules/js-yaml/package.json"
+            original_bytes = target.read_bytes()
+            target.write_bytes(original_bytes + b" ")
+            reinstalls = []
+            real_init = guard_tools.Tools.__init__
+
+            def spy_init(self_tool, directory):
+                reinstalls.append(directory)
+                return real_init(self_tool, directory)
+
+            with tempfile.TemporaryDirectory() as scratch3, \
+                    patch.object(guard_tools.Tools, "__init__", spy_init):
+                tools3 = factory(Path(scratch3))
+                tools3.lint_messages([("fix: reinstalled after tamper\n", "commit 3")])
+            self.assertEqual(1, len(reinstalls))
+            self.assertEqual(original_bytes, target.read_bytes())
+
+            # Disabling cache via env or flag returns the disposable Tools class directly.
+            self.assertIs(guard_tools.Tools, guard_tools.local_tool_factory(cache_dir=cache_path, use_cache=False))
+            with patch.dict(os.environ, {guard_tools.NO_CACHE_ENV: "1"}):
+                self.assertIs(guard_tools.Tools, guard_tools.local_tool_factory(cache_dir=cache_path))

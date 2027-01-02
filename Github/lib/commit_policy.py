@@ -18,10 +18,16 @@ def allows(message: str) -> bool:
 
 
 if __name__ == "__main__":
-    message = sys.stdin.read()
-    if sys.argv[1:] == ["--header"]:
-        print("false" if PLANNING_ID.search(message) else "true")
-    elif not sys.argv[1:]:
-        print("true" if allows(message) else "false")
+    if sys.argv[1:] == ["--batch"]:
+        import json
+        items = json.loads(sys.stdin.read())
+        results = [[allows(item["raw"]), not PLANNING_ID.search(item["header"])] for item in items]
+        print(json.dumps(results))
     else:
-        raise SystemExit("unknown commit policy check")
+        message = sys.stdin.read()
+        if sys.argv[1:] == ["--header"]:
+            print("false" if PLANNING_ID.search(message) else "true")
+        elif not sys.argv[1:]:
+            print("true" if allows(message) else "false")
+        else:
+            raise SystemExit("unknown commit policy check")

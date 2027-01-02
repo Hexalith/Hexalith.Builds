@@ -2142,5 +2142,77 @@ class NuGetTrustPolicyTests(unittest.TestCase):
                         self.assertIn(error, output)
 
 
+class PerformanceOptimizationTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="ci-perf-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve()
+        self.document = configuration()
+        self.document["tests"]["failSkips"] = True
+        self.document["tests"]["minimumExpectedTests"] = {"test/A.Tests.csproj": 1}
+        self.data = {"projects": {"test/A.Tests.csproj": True, "test/B.Tests.csproj": True,
+                                  "test/Z.Tests.csproj": True, "src/Core.csproj": False}, "xunit": True}
+        for project in self.data["projects"]:
+            path = self.root / project
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("<Project />", encoding="utf-8")
+        (self.root / "Fixture.slnx").write_text("<Solution />", encoding="utf-8")
+        (self.root / "global.json").write_text(json.dumps({"sdk": {"version": "11.0.100"},
+                                                           "test": {"runner": "Microsoft.Testing.Platform"}}))
+        (self.root / ".github").mkdir()
+        (self.root / ".github/hexalith-ci.json").write_text(json.dumps(self.document))
+        (self.root / "fake-sdk.json").write_text(json.dumps(self.data))
+        self.bin = self.root / "sdk"
+        self.bin.mkdir()
+        fake = self.bin / "dotnet"
+        fake.write_text(f"#!{sys.executable}\n" + FAKE_DOTNET, encoding="utf-8")
+        fake.chmod(0o755)
+        self.environment = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ.get("PATH", ""))
+
+    def test_evaluation_cache_evaluates_each_project_once_across_unit_stage(self):
+        prepared = PIPE.prepare_config(self.root, repository=BUILDS)
+        with mock.patch.dict(os.environ, self.environment):
+            PIPE.run_unit_tests(prepared, repository=BUILDS)
+        commands = [json.loads(line) for line in (self.root / "commands.jsonl").read_text().splitlines()]
+        msbuild_projects = [cmd[1] for cmd in commands if cmd[0] == "msbuild"]
+        # Each project in the solution must be evaluated exactly once across discovery, policy and execution.
+        self.assertEqual(sorted(self.data["projects"]), sorted(msbuild_projects))
+
+    def test_parallel_execute_test_projects_runs_concurrently_and_reports_deterministic_first_failure(self):
+        barrier = threading.Barrier(2, timeout=5)
+        started = []
+        lock = threading.Lock()
+        props = {"IsTestProject": "true", "TargetFramework": "net11.0", "TargetFrameworks": "",
+                 "IsCrossTargetingBuild": "", "XunitTestProject": "true", "TargetPath": str(self.root / "a.dll")}
+
+        def fake_run(arguments, root, *, capture=False, timeout=None):
+            project = arguments[3]
+            with lock:
+                started.append(project)
+            if project in ("test/A.Tests.csproj", "test/B.Tests.csproj"):
+                barrier.wait()
+            if project == "test/A.Tests.csproj":
+                raise PIPE.PipelineError("A failed", 21)
+            if project == "test/B.Tests.csproj":
+                raise PIPE.PipelineError("B failed", 22)
+            return f"passed {project}\n"
+
+        with (mock.patch.object(PIPE, "evaluated_properties", return_value=props),
+              mock.patch.object(PIPE, "run_command", side_effect=fake_run)):
+            with self.assertRaises(PIPE.PipelineError) as raised:
+                PIPE.execute_test_projects(
+                    self.root,
+                    ("test/Z.Tests.csproj", "test/B.Tests.csproj", "test/A.Tests.csproj"),
+                    runner="Microsoft.Testing.Platform",
+                    stage="Unit",
+                    parallel=True,
+                    max_workers=2,
+                )
+        # Deterministic sorted-order failure wins even under parallel execution.
+        self.assertEqual(21, raised.exception.returncode)
+        self.assertIn("test/A.Tests.csproj", started)
+        self.assertIn("test/B.Tests.csproj", started)
+
+
 if __name__ == "__main__":
     unittest.main()

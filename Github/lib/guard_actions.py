@@ -225,9 +225,18 @@ def _deny(text: str, document: object) -> list[str]:
     return findings
 
 
+def has_actions(snapshot) -> bool:
+    """Whether the pinned workspace snapshot contains any custom action metadata paths."""
+    return any(
+        path.startswith(PREFIX) and path.rsplit("/", 1)[-1] in {"action.yml", "action.yaml"}
+        for path in snapshot.items
+    )
+
+
 def lint(snapshot, tools) -> None:
     """Inspect every metadata blob in the pinned full workspace snapshot."""
     findings = []
+    entries: list[tuple[str, str]] = []
     for path, item in sorted(snapshot.items.items()):
         if not path.startswith(PREFIX) or path.rsplit("/", 1)[-1] not in {"action.yml", "action.yaml"}:
             continue
@@ -239,13 +248,24 @@ def lint(snapshot, tools) -> None:
         except UnicodeError:
             findings.append(path + ": action-yaml must be valid UTF-8")
             continue
-        try:
-            document = tools.parse_yaml(text)
-        except ExpectedStateError as error:
+        entries.append((path, text))
+
+    if len(entries) > 1 and hasattr(tools, "parse_yaml_batch"):
+        parsed_results = tools.parse_yaml_batch([text for _, text in entries])
+    else:
+        parsed_results = []
+        for _, text in entries:
+            try:
+                parsed_results.append((True, tools.parse_yaml(text)))
+            except ExpectedStateError as error:
+                parsed_results.append((False, error))
+
+    for (path, text), (ok, result) in zip(entries, parsed_results):
+        if not ok:
             findings.append(path + ": action-yaml parser failed")
-            findings.extend(path + ": " + diagnostic for diagnostic in error.diagnostics)
+            findings.extend(path + ": " + diagnostic for diagnostic in result.diagnostics)
             continue
-        findings.extend(path + ": action-structure: " + finding for finding in _structure(document, snapshot))
-        findings.extend(path + ": " + finding for finding in _deny(text, document))
+        findings.extend(path + ": action-structure: " + finding for finding in _structure(result, snapshot))
+        findings.extend(path + ": " + finding for finding in _deny(text, result))
     if findings:
         raise ExpectedStateError(*findings)
