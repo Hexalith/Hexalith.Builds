@@ -251,6 +251,13 @@
     "source": "module/hexalith.module-manifest.v2.json",
     "sha256": "cc81780f0d8343e67387ee916c824df08f9a7eb0c805cedb8accd9de6c26bb53"
   },
+  "eventstore/8.2.2": {
+    "repository": "Hexalith.EventStore",
+    "version": "8.2.2",
+    "commit": "8661a6bb00d325b47e5790bdee3bf254c1a3d1ea",
+    "source": "module/hexalith.module-manifest.v2.json",
+    "sha256": "cc81780f0d8343e67387ee916c824df08f9a7eb0c805cedb8accd9de6c26bb53"
+  },
   "folders/2.1.0": {
     "repository": "Hexalith.Folders",
     "version": "2.1.0",
