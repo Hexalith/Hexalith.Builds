@@ -73,7 +73,8 @@ class PackageReadmeTests(unittest.TestCase):
         environment = {key: value for key, value in os.environ.items()
                        if key.upper() not in removed and not key.upper().startswith("VSCODE_")}
         environment.update(GITHUB_ACTIONS="true", DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER="1",
-                           MSBUILDDISABLENODEREUSE="1")
+                           MSBUILDDISABLENODEREUSE="1", DOTNET_CLI_TELEMETRY_OPTOUT="1",
+                           DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="1")
         return subprocess.run(["dotnet", *arguments], cwd=directory, env=environment,
                               text=True, capture_output=True, check=False, timeout=120)
 

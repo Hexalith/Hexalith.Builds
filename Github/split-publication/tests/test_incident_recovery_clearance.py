@@ -5,8 +5,12 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import timedelta
 import json
+from pathlib import Path
+import sys
 import unittest
 from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import incident_clearance as clearance
 import incident_recovery as recovery
@@ -248,63 +252,81 @@ class IncidentClearanceTests(unittest.TestCase):
         variants = ("missing-ref", "unreadable-ref", "missing-receipt", "missing-status", "malformed-receipt",
                     "malformed-status", "invalid-signature", "expired", "key-revoked", "attempt-revoked",
                     "replaced", "audience", "review", "main")
-        for boundary in range(len(expected)):
-            for variant in variants:
-                with self.subTest(variant=variant, boundary=boundary):
-                    replay = fixture()
-                    replay.approve(raw)
-                    observed = 0
-                    changed = False
+        # Ed25519 verification is a pure deterministic check; invoke the real Node verifier
+        # once per distinct (public_key, canonical_payload, signature) tuple across the matrix.
+        real_signature = clearance._signature
+        verified_signatures = {}
 
-                    def lose_authority(url):
-                        nonlocal observed, changed
-                        if url == SECURITY_REF:
-                            observed += 1
-                            if observed <= 2:
+        def cached_signature(public_key, payload, signature):
+            key = (public_key, clearance.canonical_bytes(payload), signature)
+            if key not in verified_signatures:
+                try:
+                    real_signature(public_key, payload, signature)
+                    verified_signatures[key] = None
+                except Exception as error:
+                    verified_signatures[key] = error
+            outcome = verified_signatures[key]
+            if outcome is not None:
+                raise outcome
+
+        with mock.patch.object(clearance, "_signature", side_effect=cached_signature):
+            for boundary in range(len(expected)):
+                for variant in variants:
+                    with self.subTest(variant=variant, boundary=boundary):
+                        replay = fixture()
+                        replay.approve(raw)
+                        observed = 0
+                        changed = False
+
+                        def lose_authority(url):
+                            nonlocal observed, changed
+                            if url == SECURITY_REF:
+                                observed += 1
+                                if observed <= 2:
+                                    return
+                            if observed < 2 or changed or len(replay.github.calls) != boundary:
                                 return
-                        if observed < 2 or changed or len(replay.github.calls) != boundary:
-                            return
-                        changed = True
-                        files = {replay.prepared.scope.path: raw, REVOCATIONS: data(LIVE)}
-                        if variant in ("missing-ref", "unreadable-ref"):
-                            replay.port.set(SECURITY_REF, status=404 if variant == "missing-ref" else 503)
-                        elif variant == "missing-receipt":
-                            del files[replay.prepared.scope.path]
-                            replay.security_branch(files)
-                        elif variant == "missing-status":
-                            del files[REVOCATIONS]
-                            replay.security_branch(files)
-                        elif variant in ("malformed-receipt", "invalid-signature", "replaced", "attempt-revoked"):
-                            files[replay.prepared.scope.path] = {
-                                "malformed-receipt": b'{"broken":', "invalid-signature": bad_signature,
-                                "replaced": replacement, "attempt-revoked": attempt_revoked,
-                            }[variant]
-                            replay.security_branch(files)
-                        elif variant in ("malformed-status", "key-revoked"):
-                            files[REVOCATIONS] = (b'{"revoked_keys":[]}' if variant == "malformed-status" else
-                                                  data({**LIVE, "revoked_keys": [ISSUER]}))
-                            replay.security_branch(files)
-                        elif variant == "expired":
-                            replay.now += timedelta(minutes=10)
-                        elif variant == "audience":
-                            repo = replay.port.json(REPO)
-                            replay.port.set(REPO, {**repo, "private": True, "visibility": "private"})
-                        elif variant == "review":
-                            replay.port.set(APPROVALS, [])
-                        else:
-                            replay.port.set(MAIN, {"ref": "refs/heads/main",
-                                                   "object": {"type": "commit", "sha": OTHER}})
+                            changed = True
+                            files = {replay.prepared.scope.path: raw, REVOCATIONS: data(LIVE)}
+                            if variant in ("missing-ref", "unreadable-ref"):
+                                replay.port.set(SECURITY_REF, status=404 if variant == "missing-ref" else 503)
+                            elif variant == "missing-receipt":
+                                del files[replay.prepared.scope.path]
+                                replay.security_branch(files)
+                            elif variant == "missing-status":
+                                del files[REVOCATIONS]
+                                replay.security_branch(files)
+                            elif variant in ("malformed-receipt", "invalid-signature", "replaced", "attempt-revoked"):
+                                files[replay.prepared.scope.path] = {
+                                    "malformed-receipt": b'{"broken":', "invalid-signature": bad_signature,
+                                    "replaced": replacement, "attempt-revoked": attempt_revoked,
+                                }[variant]
+                                replay.security_branch(files)
+                            elif variant in ("malformed-status", "key-revoked"):
+                                files[REVOCATIONS] = (b'{"revoked_keys":[]}' if variant == "malformed-status" else
+                                                      data({**LIVE, "revoked_keys": [ISSUER]}))
+                                replay.security_branch(files)
+                            elif variant == "expired":
+                                replay.now += timedelta(minutes=10)
+                            elif variant == "audience":
+                                repo = replay.port.json(REPO)
+                                replay.port.set(REPO, {**repo, "private": True, "visibility": "private"})
+                            elif variant == "review":
+                                replay.port.set(APPROVALS, [])
+                            else:
+                                replay.port.set(MAIN, {"ref": "refs/heads/main",
+                                                       "object": {"type": "commit", "sha": OTHER}})
 
-                    replay.before_read = lose_authority
-                    with self.assertRaises(ValueError):
-                        replay.write()
-                    self.assertTrue(changed)
-                    self.assertEqual(replay.github.calls, expected[:boundary])
-                    self.assertEqual(len(replay.github.refs), int(boundary >= 1))
-                    self.assertEqual(len(replay.github.releases), int(boundary >= 2))
-                    self.assertEqual(len(replay.github.bodies), max(0, boundary - 2))
-                    if boundary >= 2:
-                        self.assertTrue(replay.github.releases[5001]["draft"])
+                        replay.before_read = lose_authority
+                        with self.assertRaises(ValueError):
+                            replay.write()
+                        self.assertTrue(changed)
+                        self.assertEqual(replay.github.calls, expected[:boundary])
+                        self.assertEqual(len(replay.github.refs), int(boundary >= 1))
+                        self.assertEqual(len(replay.github.releases), int(boundary >= 2))
+                        self.assertEqual(len(replay.github.bodies), max(0, boundary - 2))
+                        if boundary >= 2:
+                            self.assertTrue(replay.github.releases[5001]["draft"])
 
     def test_live_ref_must_still_name_the_single_snapshot(self):
         replay = fixture()

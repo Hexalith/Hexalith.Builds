@@ -264,7 +264,7 @@ os.execv(sys.executable, [sys.executable, *args])
                     env["HARNESS_COMMAND_PATH"] = env["PATH"]
                     env["PATH"] = os.environ["PATH"]
                     body = ("$ErrorActionPreference = 'Stop'; $env:PATH = $env:HARNESS_COMMAND_PATH;\n"
-                            + step["run"] + "\nif (Test-Path -LiteralPath variable:\\LASTEXITCODE) { exit $LASTEXITCODE }")
+                            + step["run"] + "\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }")
                     command = [shutil.which("pwsh"), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", body]
                 else:
                     command = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]]

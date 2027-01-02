@@ -354,19 +354,25 @@ committed policies and online audits enabled; missing prerequisites fail tests.
 
 The runner invokes each `Tools/test-*.py` and `Tools/test_*.py` as a separate
 script, then discovers every `Github/*/tests` group and the mandatory
-`Tools/ci/tests` group in separate processes. This preserves
-hyphenated and assertion-based `__main__` suites as well as local module imports.
-`--no-cache` gives concurrent interpreter runs independent uv environments.
-Every group uses the selected interpreter and all failures contribute to the
-exit status. Unit tests use temporary Git repositories and synthetic API/tool
-fixtures. Existing shell execution/output tests remain; workflow-source text
-assertions have been removed. Builds CI retains the shared .NET product tests,
-sample, dependent Windows sample, catalog, quality and both Python interpreter
-lanes. Each retained job determines the workflow conclusion directly. The
-aggregator, legacy contracts/qualification job and push/PR CodeQL call are
-retired; release still runs the shared current-dispatch CodeQL gate. CI triggers
-on push/PR to main and manual dispatch. Only PR runs cancel by ref; push/manual
-concurrency uses the source SHA and never cancels those exact-source runs.
+`Tools/ci/tests` group in separate processes. By default it executes discovered
+units concurrently in isolated worker subprocesses (keeping `setUpClass`/
+`tearDownClass` classes and custom `load_tests` modules intact while sharding
+stateless test modules, and opting out of .NET/PowerShell telemetry flushes);
+pass `--sequential` (or set `HEXALITH_PYTHON_TESTS_SEQUENTIAL=1`) for single-
+process per-group execution, or `--max-workers N` to bound concurrency. This
+preserves hyphenated and assertion-based `__main__` suites as well as local
+module imports. `--no-cache` gives concurrent interpreter runs independent uv
+environments. Every group uses the selected interpreter and all failures
+contribute to the exit status. Unit tests use temporary Git repositories and
+synthetic API/tool fixtures. Existing shell execution/output tests remain;
+workflow-source text assertions have been removed. Builds CI retains the shared
+.NET product tests, sample, dependent Windows sample, catalog, quality and both
+Python interpreter lanes. Each retained job determines the workflow conclusion
+directly. The aggregator, legacy contracts/qualification job and push/PR CodeQL
+call are retired; release still runs the shared current-dispatch CodeQL gate.
+CI triggers on push/PR to main and manual dispatch. Only PR runs cancel by ref;
+push/manual concurrency uses the source SHA and never cancels those exact-source
+runs.
 
 The catalog job retains all fifteen product checks, with the existing command,
 arguments and language. SDK 11 from `global.json` and SDK 10.0.404 for offline

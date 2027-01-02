@@ -1012,9 +1012,9 @@ class IntegrationTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "The CI helper targets disposable Linux runners.")
     def test_helper_timeout_kills_a_tool_that_ignores_its_interrupt(self):
-        with self.fake_tool("ignore-all"), patch.object(helper, "verify_tool"), patch.object(helper, "TIMEOUT_STOP_SECONDS", 1):
+        with self.fake_tool("ignore-all"), patch.object(helper, "verify_tool"), patch.object(helper, "TIMEOUT_STOP_SECONDS", 0.4):
             self.assertEqual(helper.execute_integration(helper.TOOL + ["test", "--ci-owner-receipt=" + str(self.receipt)],
-                                                        self.root, self.receipt, self.evidence, 3), 124)
+                                                        self.root, self.receipt, self.evidence, 0.8), 124)
         execution = json.loads((self.evidence / "execution.json").read_text())
         self.assertEqual((execution["timedOut"], execution["cancelled"], execution["processExitCode"]),
                          (True, False, -signal.SIGKILL))
@@ -1611,8 +1611,8 @@ class IntegrationTests(unittest.TestCase):
     def test_cancellation_escalates_on_a_tool_that_ignores_interrupt_and_terminate(self):
         for runner_signals in (1, 2):
             with self.subTest(runner_signals=runner_signals), self.fake_tool("ignore-all"), patch.object(
-                helper, "CANCELLATION_ESCALATION_SECONDS", 2.5
-            ), patch.object(helper, "CANCELLATION_FINAL_SECONDS", 4.0), tempfile.TemporaryFile() as output, \
+                helper, "CANCELLATION_ESCALATION_SECONDS", 0.6
+            ), patch.object(helper, "CANCELLATION_FINAL_SECONDS", 1.2), tempfile.TemporaryFile() as output, \
                     tempfile.TemporaryFile() as errors:
                 self.reset_job_records()
                 session = helper.ToolSession()
@@ -1628,9 +1628,9 @@ class IntegrationTests(unittest.TestCase):
                 self.assertEqual([int(number) for number, _ in logged], [signal.SIGINT, signal.SIGTERM])
                 terminated = float(logged[1][1]) - started
                 if runner_signals == 2:
-                    self.assertLess(terminated, 2.0, "A second runner signal escalates to SIGTERM at once.")
+                    self.assertLess(terminated, 0.45, "A second runner signal escalates to SIGTERM at once.")
                 else:
-                    self.assertGreaterEqual(terminated, 2.5, "SIGTERM waits for the in-grace escalation time.")
+                    self.assertGreaterEqual(terminated, 0.6, "SIGTERM waits for the in-grace escalation time.")
 
     @unittest.skipUnless(os.name == "posix", "The CI helper targets disposable Linux runners.")
     def test_a_reused_or_other_boot_session_is_never_signalled(self):
@@ -1735,7 +1735,7 @@ class IntegrationTests(unittest.TestCase):
                 "open(sys.argv[1], 'w').write(str(child.pid))\n"
                 "time.sleep(60)\n")
         with self.assertRaises(subprocess.TimeoutExpired):
-            helper.run_down([sys.executable, "-c", code, str(marker)], cwd=self.root, env=os.environ.copy(), timeout=2)
+            helper.run_down([sys.executable, "-c", code, str(marker)], cwd=self.root, env=os.environ.copy(), timeout=0.6)
         grandchild = int(marker.read_text())
         self.wait_until(lambda: helper.process_identity(grandchild) is None)
 
@@ -1792,7 +1792,7 @@ class IntegrationTests(unittest.TestCase):
     def test_helper_timeout_interrupts_the_tool_so_withdrawal_precedes_every_composed_stop(self):
         with self.fake_tool("muxer-apphost"), patch.object(helper, "verify_tool"):
             code = helper.execute_integration(helper.TOOL + ["test", "--ci-owner-receipt=" + str(self.receipt)],
-                                              self.root, self.receipt, self.evidence, 10)
+                                              self.root, self.receipt, self.evidence, 1.5)
         self.assertEqual(code, 124)
         self.assertEqual((self.root / "actual-tool-signal").read_text(), str(signal.SIGINT))
         withdrawn = int((self.root / "actual-withdrawn").read_text())
@@ -1855,8 +1855,8 @@ class IntegrationTests(unittest.TestCase):
                 "time.sleep(60)\n")
         started = time.monotonic()
         try:
-            with patch.object(helper, "POST_KILL_WAIT_SECONDS", 1), self.assertRaises(subprocess.TimeoutExpired) as raised:
-                helper.run_down([sys.executable, "-c", code, str(marker)], cwd=self.root, env=os.environ.copy(), timeout=2)
+            with patch.object(helper, "POST_KILL_WAIT_SECONDS", 0.4), self.assertRaises(subprocess.TimeoutExpired) as raised:
+                helper.run_down([sys.executable, "-c", code, str(marker)], cwd=self.root, env=os.environ.copy(), timeout=0.6)
             self.assertLess(time.monotonic() - started, 15)
             self.assertIn(b"down stalled: lock held", raised.exception.stderr, "Stderr read before the abandoned wait is kept.")
             self.assertTrue(marker.exists() and marker.read_text().strip(), "The escaped descendant must hold the pipes here.")

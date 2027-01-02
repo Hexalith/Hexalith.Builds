@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import json
 from pathlib import Path
 import subprocess
@@ -19,28 +20,85 @@ ROOT = Path(__file__).resolve().parents[3]
 PIN = "a" * 40
 VALID = "name: Fixture\ndescription: Exercise a custom action\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo passed\n"
 
+_JS_YAML_WORKER_SCRIPT = r"""
+import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
+
+const { loadAll } = await import(pathToFileURL(process.argv[1]).href);
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+for await (const line of rl) {
+  if (!line) continue;
+  const text = JSON.parse(line);
+  try {
+    const output = [];
+    loadAll('# YAML data\n' + text, (doc) => { output.push(doc); }, {});
+    const value = output.length === 0 ? null : output.length === 1 ? output[0] : output;
+    process.stdout.write(JSON.stringify({ ok: true, value }) + '\n');
+  } catch {
+    process.stdout.write(JSON.stringify({ ok: false }) + '\n');
+  }
+}
+"""
+
+
+class _JsYamlWorker:
+    """Persistent Node process bound to the root-verified pinned js-yaml module."""
+
+    def __init__(self):
+        self.cli = ROOT / "node_modules/js-yaml/bin/js-yaml.mjs"
+        self.module = ROOT / "node_modules/js-yaml/dist/js-yaml.mjs"
+        expected = json.loads((ROOT / "package.json").read_text())["devDependencies"]["js-yaml"]
+        package = json.loads((self.cli.parents[1] / "package.json").read_text())
+        if package["version"] != expected:
+            raise AssertionError(f"action tests require the committed js-yaml {expected} pin")
+        self.process = subprocess.Popen(
+            ["node", "--input-type=module", "-e", _JS_YAML_WORKER_SCRIPT, str(self.module)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        atexit.register(self.close)
+
+    def parse(self, text):
+        if self.process.poll() is not None:
+            raise state.ExpectedStateError("pinned YAML parser exited unexpectedly")
+        self.process.stdin.write(json.dumps(text) + "\n")
+        self.process.stdin.flush()
+        line = self.process.stdout.readline()
+        if not line:
+            raise state.ExpectedStateError("pinned YAML parser did not return a single JSON value")
+        payload = json.loads(line)
+        if not payload.get("ok"):
+            raise state.ExpectedStateError("pinned YAML parser rejected input")
+        return payload["value"]
+
+    def close(self):
+        if self.process.poll() is None:
+            try:
+                self.process.stdin.close()
+                self.process.wait(timeout=5)
+            except Exception:
+                self.process.kill()
+                self.process.wait()
+
+
+_SHARED_JS_YAML_WORKER: _JsYamlWorker | None = None
+
 
 class PinnedParser:
     """A test adapter to root's already signature-verified, integrity lock pin."""
 
     def __init__(self):
-        self.cli = ROOT / "node_modules/js-yaml/bin/js-yaml.mjs"
-        expected = json.loads((ROOT / "package.json").read_text())["devDependencies"]["js-yaml"]
-        package = json.loads((self.cli.parents[1] / "package.json").read_text())
-        if package["version"] != expected:
-            raise AssertionError(f"action tests require the committed js-yaml {expected} pin")
+        global _SHARED_JS_YAML_WORKER
+        if _SHARED_JS_YAML_WORKER is None or _SHARED_JS_YAML_WORKER.process.poll() is not None:
+            _SHARED_JS_YAML_WORKER = _JsYamlWorker()
+        self.worker = _SHARED_JS_YAML_WORKER
         self.calls = 0
 
     def parse_yaml(self, text):
         self.calls += 1
-        result = subprocess.run(["node", str(self.cli)], input="# YAML data\n" + text,
-                                text=True, capture_output=True, timeout=30, check=False)
-        if result.returncode:
-            raise state.ExpectedStateError("pinned YAML parser rejected input")
-        try:
-            return json.loads(result.stdout)
-        except ValueError as error:
-            raise state.ExpectedStateError("pinned YAML parser did not return a single JSON value") from error
+        return self.worker.parse(text)
 
 
 class ActionLintTests(unittest.TestCase):

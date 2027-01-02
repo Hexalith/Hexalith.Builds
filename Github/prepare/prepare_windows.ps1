@@ -14,7 +14,7 @@ function Invoke-Checked {
         $result = & $Executable @Arguments
     }
     else {
-        & $Executable @Arguments | Out-Host
+        & $Executable @Arguments
     }
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
@@ -32,22 +32,37 @@ function Format-SafeDiagnostic {
     })
 }
 
+function Test-ReparsePoint {
+    param([string]$Path)
+    if ([IO.File]::Exists($Path) -or [IO.Directory]::Exists($Path)) {
+        return [bool]([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint)
+    }
+    try {
+        return [bool]([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint)
+    }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+        return $false
+    }
+}
+
 function Resolve-OwnedPath {
     param([string]$Value, [string]$Kind)
     if ([string]::IsNullOrEmpty($Value) -or $Value.StartsWith('/') -or
         $Value.Contains('\') -or $Value.Contains('${{') -or $Value -match '^[A-Za-z]:' -or
-        $Value -match '[\x00-\x1f\x7f-\x9f]' -or
-        @($Value.Split('/') | Where-Object { $_ -in @('', '.', '..') }).Count -gt 0) {
+        $Value -match '[\x00-\x1f\x7f-\x9f]') {
         throw "Unsafe $Kind path: $(Format-SafeDiagnostic $Value)"
     }
+    $segments = $Value.Split('/')
+    foreach ($segment in $segments) {
+        if ($segment -eq '' -or $segment -eq '.' -or $segment -eq '..') {
+            throw "Unsafe $Kind path: $(Format-SafeDiagnostic $Value)"
+        }
+    }
     $candidate = $workspace
-    foreach ($part in $Value.Split('/')) {
-        $candidate = Join-Path $candidate $part
-        if (Test-Path -LiteralPath $candidate) {
-            $item = Get-Item -Force -LiteralPath $candidate
-            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-                throw "$Kind path contains a symbolic link or junction: $(Format-SafeDiagnostic $Value)"
-            }
+    foreach ($part in $segments) {
+        $candidate = [IO.Path]::Combine($candidate, $part)
+        if (Test-ReparsePoint $candidate) {
+            throw "$Kind path contains a symbolic link or junction: $(Format-SafeDiagnostic $Value)"
         }
     }
     return [IO.Path]::GetFullPath($candidate)
@@ -57,74 +72,97 @@ try {
     if ($env:CI_PREPARE_SOLUTION -eq 'none') {
         exit 0
     }
-    $workspace = (Get-Item -Force -LiteralPath $env:GITHUB_WORKSPACE).FullName
+    if ([string]::IsNullOrEmpty($env:GITHUB_WORKSPACE) -or -not [IO.Directory]::Exists($env:GITHUB_WORKSPACE)) {
+        throw 'Workspace directory does not exist'
+    }
+    $workspace = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($env:GITHUB_WORKSPACE))
     $solution = Resolve-OwnedPath $env:CI_PREPARE_SOLUTION 'solution'
     $globalJson = Resolve-OwnedPath $env:CI_PREPARE_GLOBAL_JSON 'global-json'
-    if (-not (Test-Path -LiteralPath $solution -PathType Leaf) -or
+    if (-not [IO.File]::Exists($solution) -or
         [IO.Path]::GetExtension($solution) -cne '.slnx') {
         throw 'Solution must be an existing .slnx file'
     }
-    if (-not (Test-Path -LiteralPath $globalJson -PathType Leaf) -or
+    if (-not [IO.File]::Exists($globalJson) -or
         [IO.Path]::GetFileName($globalJson) -cne 'global.json') {
         throw 'SDK path must be an existing global.json file'
     }
     # The module SDK directory, never the possibly nested solution directory,
     # controls SDK selection and the working directory for both product commands.
-    $moduleRoot = Split-Path -Parent $globalJson
+    $moduleRoot = [IO.Path]::GetDirectoryName($globalJson)
     $relativeSolution = [IO.Path]::GetRelativePath($moduleRoot, $solution)
     if ($relativeSolution -eq '..' -or $relativeSolution.StartsWith("..$([IO.Path]::DirectorySeparatorChar)") -or
         [IO.Path]::IsPathRooted($relativeSolution)) {
         throw 'Solution escapes the module SDK directory'
     }
-    $additionalProjects = @()
+    $additionalProjects = [Collections.Generic.List[string]]::new()
     if (-not [string]::IsNullOrEmpty($env:CI_PREPARE_ADDITIONAL_TEST_PROJECTS)) {
-        $requested = ConvertFrom-Json -InputObject $env:CI_PREPARE_ADDITIONAL_TEST_PROJECTS -NoEnumerate
-        if ($requested -isnot [array]) {
-            throw 'Additional test projects must be a JSON array'
+        $seenProjects = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $jsonDocument = [Text.Json.JsonDocument]::Parse($env:CI_PREPARE_ADDITIONAL_TEST_PROJECTS)
+        try {
+            if ($jsonDocument.RootElement.ValueKind -ne [Text.Json.JsonValueKind]::Array) {
+                throw 'Additional test projects must be a JSON array'
+            }
+            foreach ($element in $jsonDocument.RootElement.EnumerateArray()) {
+                if ($element.ValueKind -ne [Text.Json.JsonValueKind]::String) {
+                    throw 'Additional test projects must contain string paths'
+                }
+                $project = Resolve-OwnedPath $element.GetString() 'additional test project'
+                if (-not [IO.File]::Exists($project) -or
+                    [IO.Path]::GetExtension($project) -cne '.csproj') {
+                    throw 'Additional test project must be an existing .csproj file'
+                }
+                $relativeProject = [IO.Path]::GetRelativePath($moduleRoot, $project)
+                if ($relativeProject -eq '..' -or $relativeProject.StartsWith("..$([IO.Path]::DirectorySeparatorChar)") -or
+                    [IO.Path]::IsPathRooted($relativeProject)) {
+                    throw 'Additional test project escapes the module SDK directory'
+                }
+                if (-not $seenProjects.Add($project)) {
+                    throw 'Duplicate additional test project paths'
+                }
+                $additionalProjects.Add($project)
+            }
         }
-        foreach ($path in $requested) {
-            if ($path -isnot [string]) {
-                throw 'Additional test projects must contain string paths'
-            }
-            $project = Resolve-OwnedPath $path 'additional test project'
-            if (-not (Test-Path -LiteralPath $project -PathType Leaf) -or
-                [IO.Path]::GetExtension($project) -cne '.csproj') {
-                throw 'Additional test project must be an existing .csproj file'
-            }
-            $relativeProject = [IO.Path]::GetRelativePath($moduleRoot, $project)
-            if ($relativeProject -eq '..' -or $relativeProject.StartsWith("..$([IO.Path]::DirectorySeparatorChar)") -or
-                [IO.Path]::IsPathRooted($relativeProject)) {
-                throw 'Additional test project escapes the module SDK directory'
-            }
-            $additionalProjects += $project
-        }
-        if (@($additionalProjects | Select-Object -Unique -CaseInsensitive).Count -ne $additionalProjects.Count) {
-            throw 'Duplicate additional test project paths'
+        finally {
+            $jsonDocument.Dispose()
         }
     }
     $submodules = @()
     if (-not [string]::IsNullOrEmpty($env:CI_PREPARE_SUBMODULES)) {
         $submodules = @($env:CI_PREPARE_SUBMODULES.Split("`n"))
     }
-    if (@($submodules | Select-Object -Unique -CaseInsensitive).Count -ne $submodules.Count) {
-        throw 'Duplicate direct submodule paths'
+    $seenSubmodules = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($submodulePath in $submodules) {
+        if (-not $seenSubmodules.Add($submodulePath)) {
+            throw 'Duplicate direct submodule paths'
+        }
     }
-    Push-Location -LiteralPath $workspace
-    try {
-        if ($submodules.Count -gt 0) {
+    if ($submodules.Count -gt 0) {
+        $currentDirectory = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($PWD.ProviderPath))
+        $pushedWorkspace = $currentDirectory -cne $workspace
+        if ($pushedWorkspace) {
+            Push-Location -LiteralPath $workspace
+        }
+        try {
             # Use NUL records so quoted Git names and whitespace remain literal.
             $records = (Invoke-Checked git @('config', '-z', '--file', '.gitmodules', '--get-regexp', '^submodule\..*\.path$') -Capture) -join "`n"
-            $declared = @($records.Split([char]0) | Where-Object { $_ -ne '' } | ForEach-Object { $_.Substring($_.IndexOf("`n") + 1) })
-            if (@($declared | Select-Object -Unique).Count -ne $declared.Count) {
-                throw 'Duplicate paths in root .gitmodules'
+            $declaredSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($record in $records.Split([char]0)) {
+                if ($record -eq '') { continue }
+                $declaredPath = $record.Substring($record.IndexOf("`n") + 1)
+                if (-not $declaredSet.Add($declaredPath)) {
+                    throw 'Duplicate paths in root .gitmodules'
+                }
             }
             foreach ($path in $submodules) {
                 $null = Resolve-OwnedPath $path 'submodule'
-                if ($path -cnotin $declared) {
+                if (-not $declaredSet.Contains($path)) {
                     throw "Submodule is not declared in root .gitmodules: $path"
                 }
                 $entry = (Invoke-Checked git @('--literal-pathspecs', 'ls-files', '-z', '--stage', '--', $path) -Capture) -join "`n"
-                $entries = @($entry.Split([char]0) | Where-Object { $_ -ne '' })
+                $entries = [Collections.Generic.List[string]]::new()
+                foreach ($item in $entry.Split([char]0)) {
+                    if ($item -ne '') { $entries.Add($item) }
+                }
                 if ($entries.Count -ne 1 -or -not $entries[0].StartsWith('160000 ') -or
                     $entries[0].Substring($entries[0].IndexOf("`t") + 1) -cne $path) {
                     throw "Declared submodule is not a direct root gitlink: $path"
@@ -135,21 +173,27 @@ try {
                     'submodule', 'update', '--init', '--checkout', '--') + $submodules)
             }
         }
-    }
-    finally {
-        Pop-Location
+        finally {
+            if ($pushedWorkspace) {
+                Pop-Location
+            }
+        }
     }
     if ($Phase -in @('Validate', 'Dependencies')) {
         exit 0
     }
-    $nugetConfig = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../NuGet.ci.Config'))
+    $nugetConfig = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '../../NuGet.ci.Config'))
     $flags = @('-noAutoResponse', '-p:Configuration=Release', '-warnaserror',
         '-p:UseHexalithProjectReferences=false', '-p:ShouldUnsetParentConfigurationAndPlatform=false',
         '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low', "-p:RestoreConfigFile=$nugetConfig",
         '-p:EnableNETAnalyzers=true', '-p:RunAnalyzers=true', '-p:RunAnalyzersDuringBuild=true')
     $env:DOTNET_CLI_UI_LANGUAGE = 'en-US'
     $env:DOTNET_NOLOGO = '1'
-    Push-Location -LiteralPath $moduleRoot
+    $currentDirectory = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($PWD.ProviderPath))
+    $pushedModule = $currentDirectory -cne $moduleRoot
+    if ($pushedModule) {
+        Push-Location -LiteralPath $moduleRoot
+    }
     try {
         Invoke-Checked dotnet (@('restore', $solution) + $flags)
         Invoke-Checked dotnet (@('build', $solution, '--no-restore') + $flags)
@@ -159,23 +203,26 @@ try {
                 $members[1].Trim() -notmatch '^-+$') {
                 throw 'Unsupported solution membership output for additional test preparation'
             }
-            $solutionDirectory = Split-Path -Parent $solution
-            $memberPaths = @($members | Select-Object -Skip 2 | ForEach-Object {
-                [IO.Path]::GetFullPath((Join-Path $solutionDirectory $_.Trim().Replace('\', '/')))
-            })
+            $solutionDirectory = [IO.Path]::GetDirectoryName($solution)
+            $memberPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            for ($i = 2; $i -lt $members.Count; $i++) {
+                $null = $memberPaths.Add([IO.Path]::GetFullPath([IO.Path]::Combine($solutionDirectory, $members[$i].Trim().Replace('\', '/'))))
+            }
             foreach ($project in $additionalProjects) {
-                if ($project -in $memberPaths) { continue }
+                if ($memberPaths.Contains($project)) { continue }
                 Invoke-Checked dotnet (@('restore', $project) + $flags)
                 Invoke-Checked dotnet (@('build', $project, '--no-restore') + $flags)
             }
         }
     }
     finally {
-        Pop-Location
+        if ($pushedModule) {
+            Pop-Location
+        }
     }
     exit 0
 }
 catch {
-    Write-Error $_
+    [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
 }

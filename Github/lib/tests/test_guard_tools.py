@@ -96,14 +96,22 @@ class RealPinnedToolsTests(unittest.TestCase):
         with self.assertRaisesRegex(state.ExpectedStateError, "parser output exceeds size limit"):
             self.tools.parse_yaml(text)
 
+    def _batch_outcomes(self, messages):
+        payload = json.dumps({
+            "mode": "lint-messages",
+            "items": [{"message": message, "identity": f"item {index}"} for index, message in enumerate(messages)],
+        })
+        output = self.tools._run(["node", str(guard_tools.SOURCE / "guard_batch.mjs")], "commitlint", payload)
+        return json.loads(output)["outcomes"]
+
     def test_real_effective_conventional_rules_and_length_boundaries(self):
         good = [f"{kind}: subject\n" for kind in ("build", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test")]
         good += ["fix: " + "x" * 195, "fix: subject\n\n" + "x" * 200,
                  "fix: subject\n\nRefs: " + "x" * 94,
                  "fix: subject\n\nhttps://example.invalid/" + "x" * 220]
-        for message in good:
-            with self.subTest(message=message):
-                self.tools.lint_message(message, "valid fixture")
+        # Prove single-message CLI invocation alongside batch evaluation of all cases.
+        self.tools.lint_message(good[0], "valid fixture")
+        self.tools.lint_messages([(message, f"valid fixture {index}") for index, message in enumerate(good)])
         bad = [("chore: subject", "type-enum"), ("FIX: subject", "type-case"),
                ("fix: Subject", "subject-case"), ("fix: subject.", "subject-full-stop"),
                ("fix:", "subject-empty"), ("subject", "type-empty"),
@@ -111,9 +119,13 @@ class RealPinnedToolsTests(unittest.TestCase):
                ("fix: subject\n\n" + "x" * 201, "body-max-line-length"),
                ("fix: subject\n\nRefs: " + "x" * 95, "footer-max-line-length"),
                ("Merge branch topic", "type-empty")]
-        for message, rule in bad:
-            with self.subTest(rule=rule), self.assertRaisesRegex(state.ExpectedStateError, rule):
-                self.tools.lint_message(message, "invalid fixture")
+        with self.assertRaisesRegex(state.ExpectedStateError, bad[0][1]):
+            self.tools.lint_message(bad[0][0], "invalid fixture")
+        outcomes = self._batch_outcomes([message for message, _ in bad])
+        for (message, rule), outcome in zip(bad, outcomes, strict=True):
+            with self.subTest(rule=rule, message=message):
+                self.assertFalse(outcome["valid"])
+                self.assertIn(rule, outcome["rules"])
 
     def test_module_npm_and_commitlint_code_cannot_execute(self):
         with tempfile.TemporaryDirectory(prefix="hexalith-poison-module-") as module:
@@ -193,25 +205,68 @@ class RealPinnedToolsTests(unittest.TestCase):
 
     def test_planning_ids_are_rejected_in_scope_or_subject_by_both_configs(self):
         root = guard_tools.SOURCE.parents[1]
-        for identifier in ("Story 2.7", "epic-2", "FR-13", "nfr-9", "UJ-2", "SM-1", "story-2-7"):
-            for message in (f"docs: update guide for {identifier}", f"fix({identifier.lower()}): update guide"):
-                with self.subTest(message=message):
-                    with self.assertRaisesRegex(state.ExpectedStateError, "no-planning-id"):
-                        self.tools.lint_message(message, "commit fixture")
-                    result = subprocess.run(["node", str(root / "node_modules/@commitlint/cli/cli.js"),
-                        "--config", str(root / "commitlint.config.mjs"), "--color=false"], cwd=root,
-                        input=message, text=True, capture_output=True)
-                    self.assertNotEqual(0, result.returncode)
-                    self.assertIn("no-planning-id", result.stdout)
-        for message in ("docs(readme): describe SDK 11.0.101", "fix(history): retain v2.7.0",
-                        "fix(storybook): update examples", "build: update dependencies\n\nRefs: FR-123"):
-            self.tools.lint_message(message, "allowed fixture")
+        rejected = [
+            message
+            for identifier in ("Story 2.7", "epic-2", "FR-13", "nfr-9", "UJ-2", "SM-1", "story-2-7")
+            for message in (f"docs: update guide for {identifier}", f"fix({identifier.lower()}): update guide")
+        ]
+        # Verify real single-message CLI wiring for both guard and root configs.
+        with self.assertRaisesRegex(state.ExpectedStateError, "no-planning-id"):
+            self.tools.lint_message(rejected[0], "commit fixture")
+        cli_result = subprocess.run(["node", str(root / "node_modules/@commitlint/cli/cli.js"),
+            "--config", str(root / "commitlint.config.mjs"), "--color=false"], cwd=root,
+            input=rejected[0], text=True, capture_output=True)
+        self.assertNotEqual(0, cli_result.returncode)
+        self.assertIn("no-planning-id", cli_result.stdout)
+
+        # Evaluate every planning-ID pattern against both guard and root commitlint configs in one batch each.
+        guard_outcomes = self._batch_outcomes(rejected)
+        root_probe = (
+            "import { createRequire } from 'node:module';\n"
+            "import { pathToFileURL } from 'node:url';\n"
+            "const req = createRequire(process.argv[1]);\n"
+            "const load = (await import(pathToFileURL(req.resolve('@commitlint/load')).href)).default;\n"
+            "const lint = (await import(pathToFileURL(req.resolve('@commitlint/lint')).href)).default;\n"
+            "const loaded = await load({}, { file: process.argv[2], cwd: process.cwd() });\n"
+            "const opts = { parserOpts: loaded.parserPreset?.parserOpts || {}, plugins: loaded.plugins || {}, "
+            "ignores: loaded.ignores || [], defaultIgnores: loaded.defaultIgnores !== false };\n"
+            "const messages = JSON.parse(process.argv[3]);\n"
+            "const out = [];\n"
+            "for (const message of messages) {\n"
+            "  const report = await lint(message, loaded.rules, opts);\n"
+            "  out.push({ valid: report.valid, rules: report.errors.map((e) => e.name) });\n"
+            "}\n"
+            "process.stdout.write(JSON.stringify(out));\n"
+        )
+        root_eval = subprocess.run(
+            ["node", "--input-type=module", "-e", root_probe,
+             str(root / "package.json"), str(root / "commitlint.config.mjs"), json.dumps(rejected)],
+            cwd=root, text=True, capture_output=True, check=True,
+        )
+        root_outcomes = json.loads(root_eval.stdout)
+        for message, guard_outcome, root_outcome in zip(rejected, guard_outcomes, root_outcomes, strict=True):
+            with self.subTest(message=message):
+                self.assertFalse(guard_outcome["valid"])
+                self.assertIn("no-planning-id", guard_outcome["rules"])
+                self.assertFalse(root_outcome["valid"])
+                self.assertIn("no-planning-id", root_outcome["rules"])
+
+        allowed = ("docs(readme): describe SDK 11.0.101", "fix(history): retain v2.7.0",
+                   "fix(storybook): update examples", "build: update dependencies\n\nRefs: FR-123")
+        self.tools.lint_messages([(message, f"allowed fixture {index}") for index, message in enumerate(allowed)])
 
     def test_real_skip_rule_uses_raw_message_and_root_uses_same_policy(self):
-        for marker in ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]", "skip-checks: false"):
-            for message in ("fix: subject\n\n" + marker, "Merge branch topic\n\n" + marker):
-                with self.subTest(marker=marker), self.assertRaisesRegex(state.ExpectedStateError, "no-skip-ci"):
-                    self.tools.lint_message(message, "commit fixture")
+        skip_messages = [
+            message
+            for marker in ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]", "skip-checks: false")
+            for message in ("fix: subject\n\n" + marker, "Merge branch topic\n\n" + marker)
+        ]
+        with self.assertRaisesRegex(state.ExpectedStateError, "no-skip-ci"):
+            self.tools.lint_message(skip_messages[0], "commit fixture")
+        for message, outcome in zip(skip_messages, self._batch_outcomes(skip_messages), strict=True):
+            with self.subTest(message=message):
+                self.assertFalse(outcome["valid"])
+                self.assertIn("no-skip-ci", outcome["rules"])
         root = guard_tools.SOURCE.parents[1]
         result = subprocess.run(["node", str(root / "node_modules/@commitlint/cli/cli.js"),
             "--config", str(root / "commitlint.config.mjs"), "--color=false"], cwd=root,

@@ -14,7 +14,8 @@ import subprocess
 import sys
 import unittest
 
-from test_ci_environment import CompositeHarness, EnvironmentTests
+import test_ci_environment
+from test_ci_environment import CompositeHarness
 import test_ci_pipeline as FIXTURE
 
 
@@ -52,9 +53,10 @@ class PrepareTests(unittest.TestCase):
             self.fail(f"unexpected external action: {reference}")
         return 47 if reference.startswith(self.fail_external) and self.fail_external else 0
 
-    def invoke(self, os_name="Windows", *, inputs=None, dapr_archive=None):
+    def invoke(self, os_name="Windows", *, inputs=None, dapr_archive=None, runner_environment="github-hosted"):
         self.save()
         return CompositeHarness(self.root, self.environment, runner_os=os_name,
+                                runner_environment=runner_environment,
                                 dapr_archive=dapr_archive,
                                 external_action=self.external_control).run_action(
                                     ACTION, self.inputs if inputs is None else inputs)
@@ -198,11 +200,12 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(["restore", "build", "sln"], [args[0] for args in self.commands()])
 
     def test_platform_additional_paths_fail_before_sdk_or_product(self):
-        for value in ("null", "{}", "[true]", '["../outside.csproj"]', '["missing.csproj"]',
-                      '["global.json"]', '["test/Z.Tests/Z.Tests.csproj","test/Z.Tests/Z.Tests.csproj"]'):
+        for index, value in enumerate(("null", "{}", "[true]", '["../outside.csproj"]', '["missing.csproj"]',
+                                       '["global.json"]', '["test/Z.Tests/Z.Tests.csproj","test/Z.Tests/Z.Tests.csproj"]')):
             with self.subTest(value=value):
                 self.external.clear()
-                result = self.invoke(inputs=dict(self.inputs, **{"additional-test-projects": value}))
+                result = self.invoke(inputs=dict(self.inputs, **{"additional-test-projects": value}),
+                                     runner_environment="github-hosted" if index == 0 else "self-hosted")
                 self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
                 self.assertEqual(1, len(self.external))
                 self.assertEqual([], self.commands())
@@ -251,21 +254,23 @@ class PrepareTests(unittest.TestCase):
         self.assertTrue(all(args[1] == str(solution) for args in self.commands()))
 
     def test_windows_unsafe_missing_or_outside_paths_fail_before_sdk_and_product(self):
-        for key, value in (("solution", "../outside.slnx"), ("solution", "/tmp/a.slnx"),
-                           ("solution", "C:/a.slnx"), ("solution", "a\\b.slnx"),
-                           ("solution", "bad\nname.slnx"), ("solution", "missing.slnx"),
-                           ("solution", "global.json"), ("global-json", "../global.json"),
-                           ("global-json", "Fixture.slnx"), ("global-json", "missing/global.json")):
+        for index, (key, value) in enumerate((("solution", "../outside.slnx"), ("solution", "/tmp/a.slnx"),
+                                              ("solution", "C:/a.slnx"), ("solution", "a\\b.slnx"),
+                                              ("solution", "bad\nname.slnx"), ("solution", "missing.slnx"),
+                                              ("solution", "global.json"), ("global-json", "../global.json"),
+                                              ("global-json", "Fixture.slnx"), ("global-json", "missing/global.json"))):
             with self.subTest(key=key, value=value):
                 self.external.clear()
-                result = self.invoke(inputs=dict(self.inputs, **{key: value}))
+                result = self.invoke(inputs=dict(self.inputs, **{key: value}),
+                                     runner_environment="github-hosted" if index == 0 else "self-hosted")
                 self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
                 self.assertEqual(1, len(self.external))
                 self.assertEqual([], self.commands())
         (self.root / "another").mkdir()
         shutil.copy(self.root / "global.json", self.root / "another/global.json")
         self.external.clear()
-        result = self.invoke(inputs=dict(self.inputs, **{"global-json": "another/global.json"}))
+        result = self.invoke(inputs=dict(self.inputs, **{"global-json": "another/global.json"}),
+                             runner_environment="self-hosted")
         self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("Solution escapes the module SDK directory", result.stderr)
         self.assertEqual(1, len(self.external))
@@ -405,11 +410,12 @@ os.execv(REAL_GIT, [REAL_GIT, *args])
         (self.root / "ordinary").write_text("ordinary")
         self.git("add", "ordinary")
         self.git("config", "--file", ".gitmodules", "submodule.ordinary.path", "ordinary")
-        for paths in (["references/Missing"], ["ordinary"], ["references"],
-                      ["../outside"], ["references/A space", "references/A space"], ["references/B\nordinary"]):
+        for index, paths in enumerate((["references/Missing"], ["ordinary"], ["references"],
+                                       ["../outside"], ["references/A space", "references/A space"], ["references/B\nordinary"])):
             with self.subTest(paths=paths):
                 self.external.clear()
-                result = self.invoke(inputs=dict(self.inputs, submodules=json.dumps(paths)))
+                result = self.invoke(inputs=dict(self.inputs, submodules=json.dumps(paths)),
+                                     runner_environment="github-hosted" if index == 0 else "self-hosted")
                 self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
                 self.assertEqual([], self.commands())
                 self.assertEqual(1, len(self.external))
@@ -417,15 +423,16 @@ os.execv(REAL_GIT, [REAL_GIT, *args])
 
     def test_windows_control_characters_fail_as_unsafe_before_sdk_or_update(self):
         self.submodule_controls()
-        for key, value, message, escaped in (
+        for index, (key, value, message, escaped) in enumerate((
             ("solution", "bad\nname.slnx", "Unsafe solution path", r"bad\u000aname.slnx"),
             ("solution", "bad\n::error::injected.slnx", "Unsafe solution path", r"bad\u000a::error::injected.slnx"),
             ("solution", "bad\x7fname.slnx", "Unsafe solution path", r"bad\u007fname.slnx"),
             ("submodules", json.dumps(["references/B\rx"]), "Unsafe submodule path", r"references/B\u000dx"),
-        ):
+        )):
             with self.subTest(key=key, value=value):
                 self.external.clear()
-                result = self.invoke(inputs=dict(self.inputs, **{key: value}))
+                result = self.invoke(inputs=dict(self.inputs, **{key: value}),
+                                     runner_environment="github-hosted" if index == 0 else "self-hosted")
                 self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
                 self.assertIn(message, result.stderr)
                 self.assertIn(escaped, result.stderr)
@@ -564,7 +571,7 @@ with (root / "setup-effects.jsonl").open("a") as stream:
                                 GITHUB_REPOSITORY=FIXTURE.BUILDS, GITHUB_RUN_ID="1234",
                                 GITHUB_RUN_ATTEMPT="2", GITHUB_JOB="ci")
         result = self.invoke("Linux", inputs={"module-root": prefix},
-                             dapr_archive=EnvironmentTests.controlled_dapr_archive(self))
+                             dapr_archive=test_ci_environment.EnvironmentTests.controlled_dapr_archive(self))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual(["init --runtime-version 1.19.3"], (module / "dapr-events").read_text().splitlines())
         self.assertEqual(f"{prefix}/global.json", self.external[1][1]["global-json-file"])

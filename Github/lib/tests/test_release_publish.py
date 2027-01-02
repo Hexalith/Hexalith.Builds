@@ -735,7 +735,34 @@ class NuGetVerificationTests(unittest.TestCase):
 
 class PublishCompositeTests(History):
     control = PublisherTests.control
-    def test_actual_composite_one_outcome_for_success_login_push_api_and_malformed_handoff(self):
+
+    def test_actual_composite_publish_success_and_empty_scenarios(self):
+        self._run_composite_scenarios(("success", "empty", "login", "push"))
+
+    def test_actual_composite_api_malformed_and_patch_scenarios(self):
+        self._run_composite_scenarios(("api", "malformed", "patch"))
+
+    def test_actual_composite_tag_scenarios(self):
+        self._run_composite_scenarios((
+            "tag-annotated", "tag-lightweight", "tag-noncommit",
+            "tag-correct-lightweight", "tag-correct-annotated",
+        ))
+
+    def test_actual_composite_state_fault_and_nuget_scenarios(self):
+        self._run_composite_scenarios((
+            "state-invalid", "state-missing", "state-truncated",
+            "nuget-missing", "nuget-source", "nuget-authorization",
+        ))
+
+    def test_actual_composite_ready_scenarios(self):
+        self._run_composite_scenarios(("ready", "ready-empty", "ready-unbound", "ready-upload-failed"))
+
+    def _run_composite_scenarios(self, scenarios):
+        from jsonschema import Draft202012Validator
+        outcome_schema = json.loads(
+            (Path(__file__).resolve().parents[3] / "schemas/hexalith.release-outcome.v1.json").read_text()
+        )
+        outcome_validator = Draft202012Validator(outcome_schema)
         actual_git = shutil.which("git")
         work = self.root / "adapter"
         work.mkdir()
@@ -778,10 +805,7 @@ raise SystemExit({0})
         state_faults = {"state-missing", "state-truncated", "state-invalid"}
         ready_scenarios = {"ready", "ready-empty", "ready-upload-failed", "ready-unbound"}
         empty_scenarios = {"empty", "ready-empty"}
-        for scenario in ("success", "login", "push", "api", "malformed", "empty", "patch",
-                         *sorted(tag_conflicts), "tag-correct-lightweight", "tag-correct-annotated",
-                         *sorted(state_faults), "nuget-missing", "nuget-source", "nuget-authorization",
-                         *sorted(ready_scenarios)):
+        for scenario in scenarios:
             with self.subTest(scenario=scenario):
                 if git_command(self.root, "tag", "--list", "v" + VERSION):
                     git_command(self.root, "tag", "-d", "v" + VERSION)
@@ -860,9 +884,7 @@ raise SystemExit({0})
                     self.assertEqual(arguments["name"], "hexalith-release-outcome")
                     self.assertEqual(arguments["overwrite"], "true")
                     self.assertEqual(path.name, "outcome.json")
-                    from jsonschema import Draft202012Validator
-                    schema = json.loads((Path(__file__).resolve().parents[3] / "schemas/hexalith.release-outcome.v1.json").read_text())
-                    Draft202012Validator(schema).validate(document)
+                    outcome_validator.validate(document)
                     uploads.append(validate_outcome(document))
                     return {}
                 with api_http(control, tls=tls) as signed, api_http(control) as base:
