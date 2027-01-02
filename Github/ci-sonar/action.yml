@@ -1,0 +1,31 @@
+name: Run shared SonarQube Cloud analysis phase
+description: Execute one isolated phase of the stdlib-only SonarQube Cloud analysis runtime.
+inputs:
+  phase:
+    description: Analysis phase to execute (gate, prepare, install-tool, preflight, begin, build-and-test, end).
+    required: true
+outputs:
+  run:
+    description: Whether subsequent SonarQube analysis steps should run (true or false).
+    value: ${{ steps.sonar.outputs.run }}
+  auth-region:
+    description: Validated SonarQube Cloud region for OIDC token exchange.
+    value: ${{ steps.sonar.outputs.auth-region }}
+  global-json:
+    description: Validated workspace-relative global.json path.
+    value: ${{ steps.sonar.outputs.global-json }}
+  tool-path:
+    description: Absolute path to the installed pinned dotnet-sonarscanner executable.
+    value: ${{ steps.sonar.outputs.tool-path }}
+  coverage-dir:
+    description: Workspace-relative directory containing validated Cobertura XML reports.
+    value: ${{ steps.sonar.outputs.coverage-dir }}
+runs:
+  using: composite
+  steps:
+    - name: Execute SonarQube analysis phase
+      id: sonar
+      shell: bash
+      env:
+        SONAR_PHASE: ${{ inputs.phase }}
+      run: exec python3 -I "$GITHUB_ACTION_PATH/../lib/ci_sonar.py"

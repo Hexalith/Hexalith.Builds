@@ -1,0 +1,148 @@
+name: Shared SonarQube Cloud analysis
+
+on:
+  workflow_call:
+    inputs:
+      organization:
+        description: Expected SonarQube Cloud organization key.
+        type: string
+        required: true
+      project-key:
+        description: Expected SonarQube Cloud project key (must match ^Hexalith_[A-Za-z0-9._-]+$).
+        type: string
+        required: true
+      solution:
+        description: Repository-relative .slnx solution path to build and analyze.
+        type: string
+        required: true
+      sonar-region:
+        description: Optional SonarQube Cloud region (empty or eu, us, au).
+        type: string
+        required: false
+        default: ''
+      job-timeout-minutes:
+        description: Maximum duration of the SonarQube analysis job in minutes.
+        type: number
+        required: false
+        default: 45
+      enabled:
+        description: Whether SonarQube Cloud analysis is enabled for this caller.
+        type: boolean
+        required: false
+        default: true
+      module-root:
+        description: Test-only Builds fixture root; rejected outside Builds and skipped when non-empty.
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+cache-mode: none
+
+jobs:
+  sonar:
+    name: SonarQube Cloud analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.job-timeout-minutes }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SONAR_ORGANIZATION: ${{ inputs.organization }}
+      SONAR_PROJECT_KEY: ${{ inputs.project-key }}
+      SONAR_SOLUTION: ${{ inputs.solution }}
+      SONAR_REGION_INPUT: ${{ inputs.sonar-region }}
+      SONAR_ENABLED: ${{ inputs.enabled }}
+      SONAR_MODULE_ROOT: ${{ inputs.module-root }}
+      SONAR_REPOSITORY: ${{ github.repository }}
+      SONAR_EVENT_NAME: ${{ github.event_name }}
+      SONAR_REF: ${{ github.ref }}
+      SONAR_SHA: ${{ github.sha }}
+      SONAR_IS_FORK: ${{ github.event.repository.fork == true }}
+      SONAR_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      SONAR_JOB_TIMEOUT_MINUTES: ${{ inputs.job-timeout-minutes }}
+    steps:
+      - name: Evaluate trusted main-branch analysis gate
+        id: gate
+        uses: $/Github/ci-sonar
+        with:
+          phase: gate
+
+      - name: Checkout repository
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: false
+          persist-credentials: false
+
+      - name: Prepare solution workspace and direct dependencies
+        id: prepare
+        if: steps.gate.outputs.run == 'true'
+        uses: $/Github/ci-sonar
+        with:
+          phase: prepare
+
+      - name: Setup module .NET SDK
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: ${{ steps.prepare.outputs.global-json }}
+
+      - name: Install pinned dotnet-sonarscanner tool
+        id: tool
+        if: steps.gate.outputs.run == 'true'
+        uses: $/Github/ci-sonar
+        with:
+          phase: install-tool
+
+      - name: Authenticate with SonarQube Cloud via OIDC
+        id: auth
+        if: steps.gate.outputs.run == 'true'
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        with:
+          project-key: ${{ inputs.project-key }}
+          sonar-region: ${{ steps.gate.outputs.auth-region }}
+          export-env: false
+
+      - name: Verify OIDC identity and check same-SHA deduplication
+        id: preflight
+        if: steps.gate.outputs.run == 'true'
+        uses: $/Github/ci-sonar
+        with:
+          phase: preflight
+        env:
+          SONAR_AUTH_ORGANIZATION: ${{ steps.auth.outputs.organization }}
+          SONAR_AUTH_PROJECT_KEY: ${{ steps.auth.outputs.project-key }}
+          SONAR_AUTH_REGION: ${{ steps.auth.outputs.sonar-region }}
+          SONAR_TOKEN: ${{ steps.auth.outputs.sonar-token }}
+
+      - name: Begin SonarQube analysis and verify token-free config
+        id: begin
+        if: steps.gate.outputs.run == 'true' && steps.preflight.outputs.run == 'true'
+        uses: $/Github/ci-sonar
+        with:
+          phase: begin
+        env:
+          SONAR_TOOL_PATH: ${{ steps.tool.outputs.tool-path }}
+          SONAR_TOKEN: ${{ steps.auth.outputs.sonar-token }}
+
+      - name: Build solution and collect Cobertura unit coverage
+        id: build
+        if: steps.gate.outputs.run == 'true' && steps.preflight.outputs.run == 'true'
+        uses: $/Github/ci-sonar
+        with:
+          phase: build-and-test
+        env:
+          SONAR_COVERAGE_DIR: ${{ steps.begin.outputs.coverage-dir }}
+
+      - name: End SonarQube analysis and poll Compute Engine result
+        id: end
+        if: steps.gate.outputs.run == 'true' && steps.preflight.outputs.run == 'true'
+        uses: $/Github/ci-sonar
+        with:
+          phase: end
+        env:
+          SONAR_TOOL_PATH: ${{ steps.tool.outputs.tool-path }}
+          SONAR_COVERAGE_DIR: ${{ steps.begin.outputs.coverage-dir }}
+          SONAR_TOKEN: ${{ steps.auth.outputs.sonar-token }}

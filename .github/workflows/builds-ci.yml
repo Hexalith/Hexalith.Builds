@@ -35,6 +35,19 @@ jobs:
       registry-pull-username: ${{ secrets.HEXALITH_REGISTRY_PULL_USERNAME }}
       registry-pull-password: ${{ secrets.HEXALITH_REGISTRY_PULL_PASSWORD }}
 
+  sonar:
+    name: SonarQube Cloud analysis
+    needs: dotnet
+    if: ${{ !cancelled() && needs.dotnet.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    uses: ./.github/workflows/sonar.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      organization: hexalith-a
+      project-key: Hexalith_Hexalith.Builds
+      solution: Hexalith.Builds.slnx
+
   sample:
     name: Sample module
     uses: ./.github/workflows/ci.yml
